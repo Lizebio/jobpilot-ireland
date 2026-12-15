@@ -1,0 +1,78 @@
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs";
+import path from "node:path";
+
+const DATA_DIR = process.env.DATA_DIR || path.resolve("data");
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+export const db = new DatabaseSync(path.join(DATA_DIR, "jobpilot.db"));
+db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL
+);
+-- Perfil mestre: tudo o que a pessoa sabe, mesmo o que nunca coube num CV.
+CREATE TABLE IF NOT EXISTS profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'job',            -- job | freelance
+  source TEXT NOT NULL,
+  external_id TEXT,
+  title TEXT NOT NULL,
+  company TEXT,
+  location TEXT,
+  url TEXT,
+  apply_email TEXT,
+  description TEXT,
+  salary TEXT,
+  remote INTEGER DEFAULT 0,
+  visa_sponsorship INTEGER,                    -- 1 sim, 0 nao, NULL desconhecido
+  posted_at TEXT,
+  match_score INTEGER,
+  match_data TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, source, external_id)
+);
+CREATE TABLE IF NOT EXISTS applications (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  job_id INTEGER NOT NULL UNIQUE REFERENCES jobs(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'draft',
+  cv_data TEXT,
+  cover_letter TEXT,
+  ai_mode TEXT,
+  notes TEXT,
+  applied_at TEXT,
+  responded_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id, kind);
+CREATE INDEX IF NOT EXISTS idx_apps_user ON applications(user_id, status);
+`);
+
+export const one = (sql, ...p) => db.prepare(sql).get(...p);
+export const all = (sql, ...p) => db.prepare(sql).all(...p);
+export const run = (sql, ...p) => db.prepare(sql).run(...p);
