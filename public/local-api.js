@@ -8,6 +8,11 @@ const FOLLOWUP_DAYS = 7;
 const STATUSES = ["draft", "ready", "applied", "screening", "interview", "offer", "rejected", "ghosted", "withdrawn"];
 const RESPONDED = ["screening", "interview", "offer", "rejected"];
 const now = () => new Date().toISOString();
+// Plano grátis só vale quando existe a versão Pro (site-config.js → appUrl). Sem ela, tudo liberado.
+const SITE = globalThis.JOBPILOT_SITE || {};
+const LIMITED = Boolean(SITE.appUrl);
+const FREE = Number(SITE.freeCredits ?? 3);
+const upgradeErr = () => Object.assign(err(`Você usou as ${FREE} candidaturas completas do plano grátis. Assine o Pro para continuar sem limite.`, 402), { upgrade: true });
 
 function emptyProfile() {
   return {
@@ -56,9 +61,16 @@ function saveJob(kind, j) {
   return row;
 }
 
+function plan() {
+  const used = db.creditsUsed || 0;
+  return { tier: LIMITED ? "free" : "pro", source: LIMITED ? null : "open", freeCredits: FREE, creditsUsed: used, creditsLeft: LIMITED ? Math.max(0, FREE - used) : null };
+}
 function prepare(jobId) {
   const j = db.jobs.find((x) => x.id === jobId);
   if (!j) throw err("Vaga não encontrada");
+  const charge = LIMITED && !appOf(j.id)?.cover_letter;
+  if (charge && (db.creditsUsed || 0) >= FREE) throw upgradeErr();
+  if (charge) db.creditsUsed = (db.creditsUsed || 0) + 1;
   const cv = j.kind === "freelance" ? null : heuristicTailor(db.profile, j);
   const letter = j.kind === "freelance" ? heuristicProposal(db.profile, j) : heuristicLetter(db.profile, j);
   let a = appOf(j.id);
@@ -113,7 +125,7 @@ function stats() {
 }
 
 const routes = [
-  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || "você", email: db.profile.personal.email, aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, isAdmin: false, local: true })],
+  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || "você", email: db.profile.personal.email, aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "" })],
   ["GET", /^\/api\/config$/, () => ({ inviteRequired: false })],
   ["GET", /^\/api\/profile$/, () => structuredClone(db.profile)],
   ["PUT", /^\/api\/profile$/, (b) => { db.profile = b; save(); return { ok: true }; }],
@@ -147,7 +159,13 @@ const routes = [
     Object.assign(j, { match_score: m.match_score, match_data: m }); save(); return m;
   }],
   ["POST", /^\/api\/jobs\/(\d+)\/prepare$/, (b, [, id]) => prepare(+id)],
-  ["POST", /^\/api\/jobs\/prepare-batch$/, (b) => (b.ids || []).slice(0, 50).map((id) => { try { return { id, ok: true, application: prepare(id) }; } catch (e) { return { id, ok: false, error: e.message }; } })],
+  ["POST", /^\/api\/jobs\/prepare-batch$/, (b) => (b.ids || []).slice(0, 50).map((id) => { try { return { id, ok: true, application: prepare(id) }; } catch (e) { return { id, ok: false, error: e.message, upgrade: !!e.upgrade }; } })],
+  ["POST", /^\/api\/jobs\/(\d+)\/track$/, (b, [, id]) => {
+    const j = db.jobs.find((x) => x.id === +id); if (!j) throw err("Vaga não encontrada");
+    let a = appOf(j.id);
+    if (!a) { a = { id: nextId(), job_id: j.id, status: "applied", notes: "", applied_at: now(), responded_at: null, cv_data: null, cover_letter: null, created_at: now(), updated_at: now() }; db.applications.push(a); logEvent(a.id, "status", "Candidatura registrada (enviada por fora)"); save(); }
+    return detail(a.id);
+  }],
   ["GET", /^\/api\/applications$/, () => {
     autoGhost();
     return db.applications.map((a) => { const j = db.jobs.find((x) => x.id === a.job_id) || {};
@@ -176,10 +194,12 @@ const routes = [
   ["POST", /^\/api\/applications\/(\d+)\/followup$/, (b, [, id]) => {
     const a = db.applications.find((x) => x.id === +id); if (!a) throw err("Candidatura não encontrada", 404);
     if (b?.sent) { logEvent(a.id, "followup_sent", "Follow-up enviado"); a.updated_at = now(); save(); return detail(a.id); }
+    if (LIMITED && !a.cover_letter) throw upgradeErr();
     return heuristicFollowup(db.profile, db.jobs.find((j) => j.id === a.job_id));
   }],
   ["POST", /^\/api\/applications\/(\d+)\/interview-prep$/, (b, [, id]) => {
     const a = db.applications.find((x) => x.id === +id); if (!a) throw err("Candidatura não encontrada", 404);
+    if (LIMITED && !a.cover_letter) throw upgradeErr();
     a.prep = { ...heuristicInterviewPrep(db.profile, db.jobs.find((j) => j.id === a.job_id)), mode: "heuristic" };
     logEvent(a.id, "prep", "Preparação para entrevista gerada"); save(); return a.prep;
   }],
@@ -189,7 +209,7 @@ export async function localApi(path, { method = "GET", body } = {}) {
   db = load(); // outra aba pode ter alterado
   for (const [m, re, fn] of routes) {
     const match = m === method && path.match(re);
-    if (match) return structuredClone(fn(body, match));
+    if (match) { const out = fn(body, match); save(); return structuredClone(out); }
   }
   throw err(`Rota não disponível na versão estática: ${method} ${path}`, 404);
 }

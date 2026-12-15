@@ -36,6 +36,8 @@ const PAYMENT_LINK_URL = process.env.PAYMENT_LINK_URL || "";
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
 const ACCESS_CONTROL = Boolean(INVITE_CODES.length || PAYMENT_LINK_URL || STRIPE_WEBHOOK_SECRET);
 const PRICE_LABEL = process.env.PRICE_LABEL || "";
+// Plano grátis: candidaturas completas (CV + carta + entrevista + follow-up) antes de pedir o Pro.
+const FREE_CREDITS = Math.max(0, Number(process.env.FREE_CREDITS ?? 3));
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || "";
 
 // Quem já tinha conta antes de ligar a cobrança continua com acesso.
@@ -43,7 +45,8 @@ if (ACCESS_CONTROL) run("INSERT OR IGNORE INTO entitlements(email,status,source)
 
 const isAdmin = (email) => ADMIN_EMAILS.includes((email || "").toLowerCase());
 const entitlement = (email) => one("SELECT * FROM entitlements WHERE email=?", (email || "").toLowerCase());
-const hasAccess = (email) => !ACCESS_CONTROL || isAdmin(email) || entitlement(email)?.status === "active";
+// Pro = sem cobrança configurada (uso pessoal), admin ou acesso ativo. Os demais usam o plano grátis.
+const isPro = (email) => !ACCESS_CONTROL || isAdmin(email) || entitlement(email)?.status === "active";
 function grant(email, source, customer = null) {
   run(`INSERT INTO entitlements(email,status,source,stripe_customer) VALUES(?,?,?,?)
        ON CONFLICT(email) DO UPDATE SET status='active', source=excluded.source,
@@ -53,6 +56,7 @@ const revoke = (email) => run("UPDATE entitlements SET status='canceled', update
 
 app.get("/api/config", (req, res) => res.json({
   inviteRequired: INVITE_CODES.length > 0 && !PAYMENT_LINK_URL, paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, contactEmail: CONTACT_EMAIL,
+  freeCredits: FREE_CREDITS, billing: ACCESS_CONTROL,
 }));
 
 // Webhook do Stripe: corpo bruto para conferir a assinatura (HMAC-SHA256).
@@ -79,7 +83,7 @@ app.post("/api/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), (req
 
 // JSON comum até 2 MB; upload de CV (base64) até 12 MB.
 const jsonSmall = express.json({ limit: "2mb" }), jsonLarge = express.json({ limit: "12mb" });
-app.use((req, res, next) => (req.path === "/api/profile/import-file" ? jsonLarge : jsonSmall)(req, res, next));
+app.use((req, res, next) => (["/api/profile/import-file", "/api/account/import-local"].includes(req.path) ? jsonLarge : jsonSmall)(req, res, next));
 
 // Limite de tentativas de login/cadastro por IP (contra força bruta).
 const attempts = new Map();
@@ -112,24 +116,29 @@ function startSession(res, userId) {
 }
 // Só sessão (perfil da conta, pagamento, exportar/excluir).
 function session(req, res, next) {
-  const s = one("SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at > datetime('now')", cookie(req, "sid") || "");
+  const s = one("SELECT u.id, u.email, u.name, u.credits_used FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at > datetime('now')", cookie(req, "sid") || "");
   if (!s) return res.status(401).json({ error: "Faça login" });
   req.uid = s.id; req.user = s;
   next();
 }
-// Sessão + acesso pago ativo.
-function auth(req, res, next) {
-  session(req, res, () => {
-    if (!hasAccess(req.user.email)) return res.status(402).json({ error: "Assinatura inativa", paywall: true, paymentLink: PAYMENT_LINK_URL });
-    next();
-  });
-}
+// Todas as contas entram; o que o plano grátis limita é checado em cada recurso (quota()).
+const auth = session;
 const admin = (req, res, next) => session(req, res, () => (isAdmin(req.user.email) ? next() : res.status(403).json({ error: "Só administradores" })));
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
   if (!e.status) console.error(e);
-  res.status(e.status || 500).json({ error: e.status ? e.message : "Erro interno. Tente de novo." });
+  res.status(e.status || 500).json({ error: e.status ? e.message : "Erro interno. Tente de novo.", ...(e.upgrade ? { upgrade: true, paymentLink: PAYMENT_LINK_URL } : {}) });
 });
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const upgradeErr = () => Object.assign(bad(`Você usou as ${FREE_CREDITS} candidaturas completas do plano grátis. Assine o Pro para continuar preparando CVs e cartas sem limite.`, 402), { upgrade: true });
+function planOf(user) {
+  const e = entitlement(user.email);
+  const used = one("SELECT credits_used FROM users WHERE id=?", user.id)?.credits_used ?? 0;
+  const pro = isPro(user.email);
+  return {
+    tier: pro ? "pro" : "free", status: e?.status || null, source: isAdmin(user.email) ? "admin" : e?.source || (ACCESS_CONTROL ? null : "open"),
+    freeCredits: FREE_CREDITS, creditsUsed: used, creditsLeft: pro ? null : Math.max(0, FREE_CREDITS - used),
+  };
+}
 
 app.post("/api/auth/register", rateLimit, wrap((req, res) => {
   const { email, password, name, invite } = req.body || {};
@@ -162,8 +171,8 @@ app.get("/api/me", session, (req, res) => {
   const e = entitlement(req.user.email);
   res.json({
     ...req.user, aiEnabled: ai.aiEnabled, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS,
-    hasAccess: hasAccess(req.user.email), isAdmin: isAdmin(req.user.email), plan: e ? { status: e.status, source: e.source } : null,
-    paymentLink: PAYMENT_LINK_URL,
+    hasAccess: true, pro: isPro(req.user.email), isAdmin: isAdmin(req.user.email), plan: planOf(req.user), entitlement: e ? { status: e.status, source: e.source } : null,
+    paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, billing: ACCESS_CONTROL,
   });
 });
 
@@ -190,6 +199,31 @@ app.get("/api/account/export", session, (req, res) => {
   res.setHeader("Content-Disposition", `attachment; filename="jobpilot-dados-${new Date().toISOString().slice(0, 10)}.json"`);
   res.json(data);
 });
+// Traz os dados da versão gratuita do navegador (backup JSON do GitHub Pages) para a conta.
+app.post("/api/account/import-local", session, wrap((req, res) => {
+  const d = req.body?.data;
+  if (!d?.profile || !Array.isArray(d.jobs) || !Array.isArray(d.applications)) throw bad("Arquivo de backup inválido");
+  const cur = getProfile(req.uid);
+  const empty = !cur.experience?.length && !cur.skills?.length;
+  if (empty) run("UPDATE profiles SET data=?, updated_at=datetime('now') WHERE user_id=?", JSON.stringify({ ...d.profile, personal: { ...d.profile.personal, email: d.profile.personal?.email || req.user.email } }), req.uid);
+  const jobIds = new Map(); let jobs = 0, apps = 0;
+  for (const j of d.jobs.slice(0, 2000)) {
+    const saved = saveJob(req.uid, j.kind === "freelance" ? "freelance" : "job", { ...j, external_id: j.external_id || `import-${j.id}` }, getProfile(req.uid));
+    jobIds.set(j.id, saved.id); jobs++;
+  }
+  for (const a of d.applications.slice(0, 2000)) {
+    const jobId = jobIds.get(a.job_id);
+    if (!jobId || one("SELECT 1 FROM applications WHERE job_id=?", jobId)) continue;
+    const st = STATUSES.includes(a.status) ? a.status : "ready";
+    const sql = (v) => (v ? new Date(v).toISOString().replace("T", " ").slice(0, 19) : null);
+    const { lastInsertRowid } = run(`INSERT INTO applications(user_id,job_id,status,cv_data,cover_letter,notes,ai_mode,prep,applied_at,responded_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`, req.uid, jobId, st, a.cv_data ? JSON.stringify(a.cv_data) : null, a.cover_letter ? JSON.stringify(a.cover_letter) : null,
+      a.notes || "", a.ai_mode || null, a.prep ? JSON.stringify(a.prep) : null, sql(a.applied_at), sql(a.responded_at));
+    for (const ev of (d.events || []).filter((e) => e.application_id === a.id)) logEvent(lastInsertRowid, ev.type, ev.detail);
+    apps++;
+  }
+  res.json({ ok: true, profile: empty, jobs, applications: apps });
+}));
 app.delete("/api/account", session, wrap((req, res) => {
   const u = one("SELECT password_hash FROM users WHERE id=?", req.uid);
   if (!verify(req.body?.password || "", u.password_hash)) throw bad("Senha incorreta", 403);
@@ -200,7 +234,7 @@ app.delete("/api/account", session, wrap((req, res) => {
 
 // ---------- Administração ----------
 app.get("/api/admin/users", admin, (req, res) => {
-  const users = all(`SELECT u.id, u.email, u.name, u.created_at,
+  const users = all(`SELECT u.id, u.email, u.name, u.created_at, u.credits_used,
     (SELECT COUNT(*) FROM applications a WHERE a.user_id=u.id AND a.applied_at IS NOT NULL) AS applied,
     (SELECT COUNT(*) FROM applications a WHERE a.user_id=u.id) AS prepared,
     (SELECT MAX(s.expires_at) FROM sessions s WHERE s.user_id=u.id) AS last_session
@@ -209,9 +243,10 @@ app.get("/api/admin/users", admin, (req, res) => {
   const pending = all("SELECT * FROM entitlements WHERE email NOT IN (SELECT email FROM users)");
   res.json({
     accessControl: ACCESS_CONTROL,
-    users: users.map((u) => ({ ...u, isAdmin: isAdmin(u.email), access: hasAccess(u.email), entitlement: ents[u.email] || null })),
-    pendingEntitlements: pending,
-    totals: { users: users.length, active: users.filter((u) => hasAccess(u.email)).length, applied: users.reduce((n, u) => n + u.applied, 0) },
+    users: users.map((u) => ({ ...u, isAdmin: isAdmin(u.email), access: isPro(u.email), entitlement: ents[u.email] || null })),
+    pendingEntitlements: pending, freeCredits: FREE_CREDITS,
+    totals: { users: users.length, active: users.filter((u) => isPro(u.email)).length, applied: users.reduce((n, u) => n + u.applied, 0),
+      prepared: users.reduce((n, u) => n + u.prepared, 0), freeOut: users.filter((u) => !isPro(u.email) && u.credits_used >= FREE_CREDITS).length },
   });
 });
 app.post("/api/admin/grant", admin, wrap((req, res) => {
@@ -303,7 +338,7 @@ app.post("/api/search", auth, wrap(async (req, res) => {
   const errors = [];
   const saved = [];
   results.forEach((r, i) => {
-    if (r.status === "rejected") return errors.push(`${chosen[i].label}: ${r.reason.message}`);
+    if (r.status === "rejected") { console.error(`busca ${chosen[i].id}:`, r.reason?.message); return errors.push(`Não conseguimos consultar ${chosen[i].label} agora. Mostramos os resultados dos outros sites.`); }
     for (const j of r.value) saved.push(saveJob(req.uid, kind, j, profile));
   });
   const withApp = saved.map((j) => ({ ...jobRow(j), application: one("SELECT id,status FROM applications WHERE job_id=?", j.id) || null }));
@@ -349,9 +384,22 @@ app.post("/api/jobs/:id/analyze", auth, wrap(async (req, res) => {
 // ---------- Candidaturas ----------
 const logEvent = (appId, type, detail = null) => run("INSERT INTO events(application_id,type,detail) VALUES(?,?,?)", appId, type, detail);
 
-async function prepare(uid, jobId) {
+// Plano grátis: cada candidatura completa NOVA consome 1 crédito. Regerar uma que já existe não consome.
+function needsCredit(user, jobId) {
+  if (isPro(user.email)) return false;
+  return !one("SELECT 1 FROM applications WHERE job_id=? AND cover_letter IS NOT NULL", jobId);
+}
+async function prepare(user, jobId) {
+  const uid = user.id;
   const j = one("SELECT * FROM jobs WHERE id=? AND user_id=?", jobId, uid);
   if (!j) throw bad("Vaga não encontrada");
+  // Reserva o crédito antes de gerar (atômico) e devolve se der erro.
+  const charge = needsCredit(user, j.id);
+  if (charge && !run("UPDATE users SET credits_used=credits_used+1 WHERE id=? AND credits_used < ?", uid, FREE_CREDITS).changes) throw upgradeErr();
+  try { return await generate(uid, j); }
+  catch (e) { if (charge) run("UPDATE users SET credits_used=MAX(0,credits_used-1) WHERE id=?", uid); throw e; }
+}
+async function generate(uid, j) {
   const profile = getProfile(uid);
   const { cv, mode } = j.kind === "freelance" ? { cv: null, mode: null } : await ai.tailorCV(profile, j);
   const letter = j.kind === "freelance" ? await ai.freelanceProposal(profile, j) : await ai.coverLetter(profile, j, cv);
@@ -385,18 +433,33 @@ function followupDue(a) {
   return !one("SELECT 1 FROM events WHERE application_id=? AND type='followup_sent'", a.id);
 }
 
-app.post("/api/jobs/:id/prepare", auth, wrap(async (req, res) => res.json(await prepare(req.uid, req.params.id))));
+app.post("/api/jobs/:id/prepare", auth, wrap(async (req, res) => res.json(await prepare(req.user, req.params.id))));
+
+// Só acompanhar: a pessoa já se candidatou por fora (grátis e ilimitado).
+app.post("/api/jobs/:id/track", auth, wrap((req, res) => {
+  const j = one("SELECT * FROM jobs WHERE id=? AND user_id=?", req.params.id, req.uid);
+  if (!j) throw bad("Vaga não encontrada");
+  let a = one("SELECT * FROM applications WHERE job_id=?", j.id);
+  if (!a) {
+    const { lastInsertRowid } = run("INSERT INTO applications(user_id,job_id,status,applied_at) VALUES(?,?,'applied',datetime('now'))", req.uid, j.id);
+    logEvent(lastInsertRowid, "status", "Candidatura registrada (enviada por fora)");
+    a = { id: lastInsertRowid };
+  }
+  res.json(appDetail(req.uid, a.id));
+}));
 
 // Fila em lote: prepara CV+carta para várias vagas (3 em paralelo).
 app.post("/api/jobs/prepare-batch", auth, wrap(async (req, res) => {
   const ids = (req.body?.ids || []).slice(0, 50);
   const out = [];
   const queue = [...ids];
-  await Promise.all(Array.from({ length: 3 }, async () => {
+  // No plano grátis, um por vez (para o limite de créditos valer exatamente).
+  const workers = isPro(req.user.email) ? 3 : 1;
+  await Promise.all(Array.from({ length: workers }, async () => {
     while (queue.length) {
       const id = queue.shift();
-      try { out.push({ id, ok: true, application: await prepare(req.uid, id) }); }
-      catch (e) { out.push({ id, ok: false, error: e.message }); }
+      try { out.push({ id, ok: true, application: await prepare(req.user, id) }); }
+      catch (e) { out.push({ id, ok: false, error: e.message, upgrade: !!e.upgrade }); }
     }
   }));
   res.json(out);
@@ -417,6 +480,8 @@ app.get("/api/applications", auth, (req, res) => {
                     FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? ORDER BY a.updated_at DESC`, req.uid);
   res.json(rows.map((r) => ({ ...r, followup_due: followupDue(r) })));
 });
+// Entrevista e follow-up: Pro, ou candidaturas completas feitas no teste grátis.
+const proFeatureAllowed = (user, d) => isPro(user.email) || Boolean(d.cover_letter);
 app.post("/api/applications/:id/followup", auth, wrap((req, res) => {
   const d = appDetail(req.uid, req.params.id);
   if (!d) throw bad("Candidatura não encontrada", 404);
@@ -425,11 +490,13 @@ app.post("/api/applications/:id/followup", auth, wrap((req, res) => {
     run("UPDATE applications SET updated_at=datetime('now') WHERE id=?", d.id);
     return res.json(appDetail(req.uid, d.id));
   }
+  if (!proFeatureAllowed(req.user, d)) throw upgradeErr();
   res.json(heuristicFollowup(getProfile(req.uid), d.job));
 }));
 app.post("/api/applications/:id/interview-prep", auth, wrap(async (req, res) => {
   const d = appDetail(req.uid, req.params.id);
   if (!d) throw bad("Candidatura não encontrada", 404);
+  if (!proFeatureAllowed(req.user, d)) throw upgradeErr();
   const prep = await ai.interviewPrep(getProfile(req.uid), d.job);
   run("UPDATE applications SET prep=? WHERE id=?", JSON.stringify(prep), d.id);
   logEvent(d.id, "prep", "Preparação para entrevista gerada");

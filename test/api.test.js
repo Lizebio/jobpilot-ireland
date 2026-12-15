@@ -100,23 +100,66 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
     return srv.client()("POST", "/api/stripe/webhook", body, { "Content-Type": "application/json", "Stripe-Signature": signStripePayload(body, secret) });
   };
 
-  test("sem pagar: cria conta mas vê paywall; pagamento libera; cancelamento bloqueia", async () => {
+  test("plano grátis: entra, usa 3 candidaturas completas, 4ª pede o Pro; pagamento libera; cancelamento volta ao grátis", async () => {
     const req = srv.client(), email = uniq();
     assert.equal((await req("POST", "/api/auth/register", { name: "C", email, password: "password123" })).status, 200);
     const me = (await req("GET", "/api/me")).json;
-    assert.equal(me.hasAccess, false);
+    assert.equal(me.pro, false);
+    assert.deepEqual([me.plan.tier, me.plan.creditsLeft, me.plan.freeCredits], ["free", 3, 3]);
     assert.equal(me.paymentLink, "https://buy.stripe.com/test");
-    const blocked = await req("GET", "/api/profile");
-    assert.equal(blocked.status, 402);
+    const p = (await req("GET", "/api/profile")).json;
+    assert.equal((await req("PUT", "/api/profile", sampleProfile(p))).status, 200, "grátis usa o perfil");
+
+    const jobs = (await req("POST", "/api/search", { keywords: "Support", kind: "job", sources: ["demo"] })).json.jobs;
+    const batch = (await req("POST", "/api/jobs/prepare-batch", { ids: jobs.slice(0, 4).map((j) => j.id) })).json;
+    assert.equal(batch.filter((b) => b.ok).length, 3, "3 grátis");
+    const blocked = batch.find((b) => !b.ok);
+    assert.equal(blocked.upgrade, true);
+    assert.equal((await req("GET", "/api/me")).json.plan.creditsLeft, 0);
+
+    const one = await req("POST", `/api/jobs/${jobs[4].id}/prepare`);
+    assert.equal(one.status, 402);
+    assert.equal(one.json.upgrade, true);
+    // Regerar uma do teste não consome nem bloqueia.
+    assert.equal((await req("POST", `/api/jobs/${batch[0].id}/prepare`)).status, 200);
+    // Entrevista nas candidaturas do teste: liberada.
+    const a1 = batch.find((b) => b.ok).application;
+    assert.equal((await req("POST", `/api/applications/${a1.id}/interview-prep`)).status, 200);
+    // Só acompanhar (enviada por fora): grátis e ilimitado, mas sem recursos Pro.
+    const tracked = (await req("POST", `/api/jobs/${jobs[4].id}/track`)).json;
+    assert.equal(tracked.status, "applied");
+    assert.ok(tracked.applied_at);
+    assert.equal((await req("POST", `/api/applications/${tracked.id}/interview-prep`)).status, 402);
+    assert.equal((await req("GET", "/api/stats")).json.applied, 1);
 
     assert.equal((await hook({ type: "checkout.session.completed", data: { object: { customer_details: { email }, customer: "cus_1", payment_status: "paid" } } }, "errado")).status, 400);
     assert.equal((await hook({ type: "checkout.session.completed", data: { object: { customer_details: { email: email.toUpperCase() }, customer: "cus_1", payment_status: "paid" } } })).status, 200);
-    assert.equal((await req("GET", "/api/profile")).status, 200);
+    assert.equal((await req("GET", "/api/me")).json.pro, true);
+    assert.equal((await req("POST", `/api/jobs/${jobs[4].id}/prepare`)).status, 200, "Pro prepara sem limite");
 
     await hook({ type: "customer.subscription.deleted", data: { object: { customer: "cus_1", status: "canceled" } } });
-    assert.equal((await req("GET", "/api/profile")).status, 402);
+    const after = (await req("GET", "/api/me")).json;
+    assert.deepEqual([after.pro, after.plan.tier], [false, "free"]);
+    assert.equal((await req("GET", "/api/applications")).status, 200, "dados continuam acessíveis");
     await hook({ type: "invoice.paid", data: { object: { customer: "cus_1" } } });
-    assert.equal((await req("GET", "/api/profile")).status, 200);
+    assert.equal((await req("GET", "/api/me")).json.pro, true);
+  });
+
+  test("importa o backup da versão gratuita (navegador) para a conta", async () => {
+    const req = srv.client();
+    await req("POST", "/api/auth/register", { name: "F", email: uniq(), password: "password123" });
+    const backup = {
+      profile: sampleProfile({ personal: {}, ireland: {}, experience: [], education: [], projects: [], knowledgeBank: [], skills: [], languages: [], certifications: [], targetRoles: [] }),
+      jobs: [{ id: 5, kind: "job", source: "manual", external_id: "x1", title: "Barista", company: "Cafe", description: "Coffee and customer service" }],
+      applications: [{ id: 9, job_id: 5, status: "applied", applied_at: "2026-11-01T10:00:00.000Z", cover_letter: { subject: "s", body: "b" }, notes: "n" }],
+      events: [{ application_id: 9, type: "status", detail: "ready → applied" }],
+    };
+    const r = (await req("POST", "/api/account/import-local", { data: backup })).json;
+    assert.deepEqual([r.jobs, r.applications, r.profile], [1, 1, true]);
+    const apps = (await req("GET", "/api/applications")).json;
+    assert.equal(apps[0].title, "Barista");
+    assert.equal(apps[0].applied_at, "2026-11-01 10:00:00");
+    assert.equal((await req("POST", "/api/account/import-local", { data: { nope: 1 } })).status, 400);
   });
 
   test("pagou antes de criar a conta: entra direto", async () => {
@@ -124,7 +167,7 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
     await hook({ type: "checkout.session.completed", data: { object: { customer_email: email, customer: "cus_2", payment_status: "paid" } } });
     const req = srv.client();
     await req("POST", "/api/auth/register", { name: "D", email, password: "password123" });
-    assert.equal((await req("GET", "/api/me")).json.hasAccess, true);
+    assert.equal((await req("GET", "/api/me")).json.pro, true);
   });
 
   test("admin libera, revoga e reseta senha; não-admin é barrado", async () => {
@@ -135,12 +178,13 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
     await user("POST", "/api/auth/register", { name: "E", email, password: "password123" });
     assert.equal((await user("GET", "/api/admin/users")).status, 403);
 
+    assert.equal((await user("GET", "/api/me")).json.pro, false);
     assert.equal((await adm("POST", "/api/admin/grant", { email })).status, 200);
-    assert.equal((await user("GET", "/api/profile")).status, 200);
+    assert.equal((await user("GET", "/api/me")).json.pro, true);
     const list = (await adm("GET", "/api/admin/users")).json;
     assert.ok(list.users.find((u) => u.email === email).access);
     await adm("POST", "/api/admin/revoke", { email });
-    assert.equal((await user("GET", "/api/profile")).status, 402);
+    assert.equal((await user("GET", "/api/me")).json.pro, false);
 
     const { tempPassword } = (await adm("POST", "/api/admin/reset-password", { email })).json;
     assert.equal((await user("GET", "/api/me")).status, 401, "sessões antigas caem");
@@ -169,6 +213,6 @@ describe("venda: só códigos de convite", () => {
     assert.equal((await req("POST", "/api/auth/register", { name: "G", email: uniq(), password: "password123" })).status, 403);
     assert.equal((await req("POST", "/api/auth/register", { name: "G", email: uniq(), password: "password123", invite: "nope" })).status, 403);
     assert.equal((await req("POST", "/api/auth/register", { name: "G", email: uniq(), password: "password123", invite: "XYZ" })).status, 200);
-    assert.equal((await req("GET", "/api/profile")).status, 200);
+    assert.equal((await req("GET", "/api/me")).json.pro, true, "código de convite dá o Pro");
   });
 });

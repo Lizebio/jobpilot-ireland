@@ -82,7 +82,10 @@ CREATE INDEX IF NOT EXISTS idx_apps_user ON applications(user_id, status);
 `);
 
 // Migrações simples para bancos criados por versões anteriores.
-for (const sql of ["ALTER TABLE applications ADD COLUMN prep TEXT"]) {
+for (const sql of [
+  "ALTER TABLE applications ADD COLUMN prep TEXT",
+  "ALTER TABLE users ADD COLUMN credits_used INTEGER NOT NULL DEFAULT 0", // candidaturas completas usadas no plano grátis
+]) {
   try { db.exec(sql); } catch { /* coluna já existe */ }
 }
 

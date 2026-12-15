@@ -1,6 +1,18 @@
-# ☘ JobPilot Ireland
+# JobPilot Ireland
+
+![JobPilot Ireland](public/og.png)
 
 Assistente de candidaturas para quem mora (ou vai morar) na Irlanda. Você cadastra **tudo o que sabe uma única vez** e o JobPilot monta um **CV sob medida para cada vaga**, escreve a carta, organiza as candidaturas e mostra seu funil: quantas enviou, quantas responderam, entrevistas e ofertas.
+
+Feito para ser vendido: página inicial com preços, **plano grátis** que mostra o valor (3 candidaturas completas para testar) e **Pro** por assinatura no Stripe, liberado automaticamente. O raciocínio por trás do produto, do preço e do visual está em [`docs/estudo-de-caso.md`](docs/estudo-de-caso.md).
+
+## Para quem é leigo
+
+- **Página inicial** explicando o produto, com preços e perguntas frequentes.
+- **Assistente de 3 passos** no primeiro acesso: enviar o CV (ou começar do zero, ou ver um exemplo) → visto e vagas que procura → primeira busca já feita.
+- **"Seu próximo passo"** sempre visível no início, e uma lista de 5 primeiros passos com progresso.
+- **Salva sozinho** enquanto a pessoa escreve. **Força do perfil** de 0 a 100% com dicas do que falta.
+- Palavras simples ("Enviada", "Em contato", "Não passou"), **4 passos numerados** para enviar cada candidatura e navegação inferior no celular.
 
 ## O que já funciona
 
@@ -22,7 +34,8 @@ Assistente de candidaturas para quem mora (ou vai morar) na Irlanda. Você cadas
 | **Painel** | Enviadas, enviadas na semana, taxa de resposta, entrevistas, dias até resposta, gráfico semanal, funil, resposta por fonte e **resposta por faixa de match** |
 | **Freelance** | Busca no Freelancer.com e gera propostas. SideShift, Upwork e Fiverr: cadastro manual ou por link (não têm API pública de busca) |
 | **Multiusuário** | Cadastro e login (scrypt + cookie httpOnly), dados isolados por usuário |
-| **Venda do acesso** | Link de pagamento do Stripe, liberação automática via webhook, tela de assinatura e **painel admin** (liberar/bloquear acesso, redefinir senha) |
+| **Plano grátis + Pro** | Grátis para sempre: perfil, busca, quadro de candidaturas, painel e registrar candidaturas feitas por fora. As primeiras `FREE_CREDITS` (padrão 3) candidaturas completas têm tudo do Pro; depois, o convite para assinar aparece na hora certa |
+| **Venda do acesso** | Link de pagamento do Stripe com e-mail pré-preenchido, liberação automática via webhook e **painel admin** (contas, quem é Pro, quem esgotou o grátis, dar/tirar o Pro, redefinir senha) |
 | **Conta e GDPR** | Trocar senha, baixar todos os dados (JSON), excluir a conta e página de privacidade/termos |
 
 ## Rodar
@@ -51,6 +64,7 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `ADMIN_EMAILS` | E-mails (separados por vírgula) que veem o painel **Admin** |
 | `CONTACT_EMAIL` | E-mail de suporte exibido no login e na página de privacidade |
 | `FOLLOWUP_DAYS` | Dias até sugerir o follow-up (padrão 7) |
+| `FREE_CREDITS` | Candidaturas completas no plano grátis (padrão 3; `0` = só o rastreador é grátis) |
 | `PORT`, `DATA_DIR`, `NODE_ENV=production` | Servidor. Em produção o cookie sai com `Secure` |
 
 ## Versão de demonstração (GitHub Pages)
@@ -59,12 +73,13 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 
 A cada push na `main`, o workflow `.github/workflows/pages.yml` roda `scripts/build-pages.sh` e publica uma versão que funciona inteira no navegador:
 
+- mesma página inicial, assistente e visual da versão com servidor;
 - sem login: os dados ficam no navegador de cada pessoa (menu **Meus dados** para baixar, restaurar ou apagar);
 - importação de CV por texto (.txt ou colado), perfil de exemplo, follow-up e preparação para entrevista funcionam;
 - CV e carta pelo modo heurístico, sem IA (uma chave de API num site estático ficaria exposta);
 - vagas de exemplo + "Colar vaga". Busca real, importação por link e busca de freelas precisam do servidor.
 
-Serve para mostrar o produto e para uso pessoal. Para vender o acesso, use a versão com servidor abaixo.
+Serve para divulgar e para uso gratuito. Para vender, use a versão com servidor abaixo e ligue as duas: edite **`public/site-config.js`** direto no GitHub e coloque o endereço do site Pro em `appUrl`. A partir daí a versão do navegador passa a ter o limite do plano grátis, e o botão "Assinar o Pro" leva para o site com servidor; a pessoa baixa o backup e importa na conta (Conta → Trazer dados da versão gratuita). Ali também se ajustam `priceLabel`, `contactEmail` e `freeCredits`.
 
 O workflow tenta ativar o Pages sozinho. Se o primeiro deploy falhar, ative uma vez em **Settings → Pages → Source: GitHub Actions** e rode o workflow de novo (aba **Actions → Publicar no GitHub Pages → Run workflow**).
 
@@ -90,9 +105,9 @@ Custo: plano Starter (US$ 7/mês) + disco (US$ 0,25/GB/mês). O plano gratuito n
 2. Em **Developers → Webhooks → Add endpoint**, use `https://SEU-SITE/api/stripe/webhook` com os eventos `checkout.session.completed`, `invoice.paid`, `customer.subscription.updated` e `customer.subscription.deleted`. Copie o *Signing secret*.
 3. No Render (Environment), preencha `PAYMENT_LINK_URL`, `STRIPE_WEBHOOK_SECRET`, `PRICE_LABEL`, `ADMIN_EMAILS` (seu e-mail) e `CONTACT_EMAIL`.
 
-Fluxo do cliente: cria a conta → vê a tela "Ative sua assinatura" → paga com **o mesmo e-mail** → o webhook libera o acesso → clica em "Já paguei — verificar". Se cancelar a assinatura, o acesso é bloqueado sozinho (os dados ficam guardados e ele pode baixar). Quem já tinha conta antes de ligar a cobrança continua com acesso.
+Fluxo do cliente: cria a conta grátis → monta o perfil → prepara 3 candidaturas completas → na 4ª aparece o convite para o Pro com o botão de pagamento (e-mail já preenchido) → paga → o webhook libera → clica em "Já paguei — atualizar". Se cancelar, a conta volta ao plano grátis: nada é apagado e o quadro de candidaturas continua funcionando. Quem já tinha conta antes de ligar a cobrança fica com o Pro.
 
-**Painel Admin** (menu, para os e-mails em `ADMIN_EMAILS`): liberar acesso manualmente (Pix, Revolut, cortesia, mesmo antes da pessoa criar a conta), bloquear, e gerar senha temporária para quem esqueceu.
+**Painel Admin** (menu, para os e-mails em `ADMIN_EMAILS`): números do negócio (contas, Pro, **quem já usou todo o grátis** — os mais prontos para assinar), dar o Pro manualmente (Pix, Revolut, cortesia, mesmo antes da pessoa criar a conta), tirar o Pro e gerar senha temporária para quem esqueceu.
 
 **Sem Stripe:** use `INVITE_CODES` (vários separados por vírgula). Só cria conta quem tem um código válido; você envia o código depois de receber o pagamento.
 
@@ -127,8 +142,14 @@ src/render.js           CV/carta em HTML A4 (salvar PDF)
 src/stripe.js           Verificação da assinatura do webhook do Stripe
 src/cvfile.js           Extração de texto de CV em PDF
 src/db.js               Esquema SQLite
-public/                 Frontend (SPA sem build) + privacy.html
+public/app.js           Aplicativo (SPA sem build): assistente, perfil, busca, candidaturas, painel, conta, admin
+public/landing.js       Página inicial de vendas
+public/ui.js            Ícones (SVG) e utilidades
+public/styles.css       Visual (fontes hospedadas em public/fonts, licença OFL)
+public/site-config.js   Configuração da versão do navegador (appUrl, preço, contato)
 public/local-api.js     "API" no navegador para a versão GitHub Pages
+public/privacy.html     Privacidade e termos
+docs/estudo-de-caso.md  Público, concorrentes, modelo de cobrança e princípios de design
 scripts/build-pages.sh  Monta a versão estática
 test/                   Testes (node:test)
 ```

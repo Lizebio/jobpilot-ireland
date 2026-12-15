@@ -38,3 +38,5 @@ services:
         sync: false
       - key: CONTACT_EMAIL
         sync: false
+      - key: FREE_CREDITS
+        value: "3"

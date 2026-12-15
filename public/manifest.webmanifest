@@ -1,0 +1,11 @@
+{
+  "name": "JobPilot Ireland",
+  "short_name": "JobPilot",
+  "description": "Currículo sob medida para cada vaga na Irlanda e acompanhamento das candidaturas.",
+  "start_url": "./#/dashboard",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#f4f1ea",
+  "lang": "pt-BR",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

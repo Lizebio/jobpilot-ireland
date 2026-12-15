@@ -111,10 +111,9 @@ export function heuristicTailor(profile, job) {
     keywords_matched: m.keywords_matched,
     keywords_missing: m.keywords_missing,
     match_score: m.match_score,
-    advice: [
-      "Modo heurístico (sem IA): bullets reordenados por relevância. Configure ANTHROPIC_API_KEY para reescrita completa.",
-      ...(m.keywords_missing.length ? [`A vaga cita: ${m.keywords_missing.join(", ")}. Se você tem experiência real com isso, adicione ao Banco de Conhecimento.`] : []),
-    ],
+    advice: m.keywords_missing.length
+      ? [`A vaga cita: ${m.keywords_missing.join(", ")}. Se você tem experiência real com isso, adicione no perfil (aba “Fora do CV”) e gere de novo.`]
+      : ["O CV cobre as principais palavras da vaga. Revise o resumo e baixe o PDF."],
   };
 }
 
