@@ -17,7 +17,13 @@ const VISA = {
 };
 
 // ---------- infra ----------
+// Versão estática (GitHub Pages): o build injeta window.JOBPILOT_LOCAL e a "API" roda no navegador.
+const LOCAL = Boolean(window.JOBPILOT_LOCAL);
+const local = LOCAL ? await import("./local-api.js") : null;
+const docUrl = (id, kind) => (LOCAL ? `cv.html?id=${id}&kind=${kind}` : `/${kind}/${id}`);
+
 async function api(path, opts = {}) {
+  if (LOCAL) return local.localApi(path, opts);
   const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.startsWith("/api/auth")) { state.me = null; renderAuth(); throw new Error("Sessão expirada"); }
@@ -79,9 +85,10 @@ const NAV = [["dashboard", "📊 Painel"], ["profile", "🧠 Perfil mestre"], ["
 function layout(view, html) {
   app.innerHTML = `<div class="shell"><nav class="side"><div class="logo">☘ JobPilot<small>Ireland</small></div>
   ${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === view ? "active" : ""}">${l}</a>`).join("")}
-  <div class="foot">${esc(state.me.name)}<br>IA: ${state.me.aiEnabled ? "Claude ✓" : "modo heurístico"}<br><a href="#" id="logout" style="color:#8fb7b1">Sair</a></div></nav>
+  <div class="foot">${esc(state.me.name)}<br>IA: ${state.me.aiEnabled ? "Claude ✓" : "modo heurístico"}<br>${LOCAL ? `<a href="#" id="backup" style="color:#8fb7b1">Backup dos dados</a>` : `<a href="#" id="logout" style="color:#8fb7b1">Sair</a>`}</div></nav>
   <main>${html}</main></div>`;
-  $("#logout").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); renderAuth(); };
+  if (LOCAL) $("#backup").onclick = (e) => { e.preventDefault(); openBackup(); };
+  else $("#logout").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); renderAuth(); };
 }
 
 // ---------- painel ----------
@@ -290,7 +297,7 @@ async function viewSearch(kind = "job") {
   <form class="card" id="sf"><div class="grid ${isF ? "g2" : "g3"}"><div><label>Palavras-chave</label><input name="keywords" required value="${esc(state.lastQuery?.[kind] || (state.profile?.targetRoles?.[0] || ""))}" placeholder="${isF ? "Ex.: wordpress, logo design, data entry" : "Ex.: customer service portuguese"}"></div>
     ${isF ? "" : `<div><label>Local</label><input name="location" placeholder="Dublin, Cork, Ireland…" value="${esc(state.profile?.ireland?.counties?.[0] || "")}"></div>`}
     <div><label>Fontes</label><div class="row">${srcs.map((s) => `<label style="font-weight:400;margin:0;display:flex;gap:4px;align-items:center"><input type="checkbox" name="src" value="${s.id}" ${s.enabled ? "checked" : "disabled"} style="width:auto">${esc(s.label)}${s.enabled ? "" : " <span class='muted'>(sem chave)</span>"}</label>`).join("")}</div></div></div>
-    <div class="row" style="margin-top:12px"><button class="btn primary">🔎 Buscar</button>${isF ? "" : `<span class="spacer"></span><button type="button" class="btn" id="addlink">🔗 Adicionar por link</button><button type="button" class="btn" id="addman">✍️ Colar vaga</button>`}</div></form>
+    <div class="row" style="margin-top:12px"><button class="btn primary">🔎 Buscar</button>${isF ? "" : `<span class="spacer"></span>${LOCAL ? "" : `<button type="button" class="btn" id="addlink">🔗 Adicionar por link</button>`}<button type="button" class="btn" id="addman">✍️ Colar vaga</button>`}</div></form>
   ${isF ? `<div class="hint">Plataformas como SideShift, Upwork e Fiverr não oferecem API pública de busca: use “Colar vaga” em <a href="#/jobs">Vagas salvas</a> com o tipo freelance, ou importe pelo link. Para turnos flexíveis na Irlanda, o app da SideShift continua sendo o canal direto.</div>` : ""}
   <div id="errs"></div>${batchBar()}<div class="card" style="padding:0" id="results">${last.length ? jobList(last, { kind }) : `<p class="muted" style="padding:16px">Faça uma busca para ver resultados.</p>`}</div>`);
 
@@ -308,7 +315,7 @@ async function viewSearch(kind = "job") {
       rerender(); toast(`${r.jobs.length} resultado(s)`);
     });
   };
-  if (!isF) { $("#addlink").onclick = addByLink; $("#addman").onclick = () => addManual("job"); }
+  if (!isF) { if ($("#addlink")) $("#addlink").onclick = addByLink; $("#addman").onclick = () => addManual("job"); }
 }
 async function refreshList(list, kind) {
   const all = await api(`/api/jobs?kind=${kind}`);
@@ -338,7 +345,7 @@ async function viewJobs(kind = "job") {
   const shown = jobs.filter((j) => (j.match_score || 0) >= f.min && (!f.onlyNew || !j.application) && (!f.visa || j.visa_sponsorship !== 0)
     && (!f.q || `${j.title} ${j.company}`.toLowerCase().includes(f.q.toLowerCase())));
   layout("jobs", `<div class="row"><div><h1>Vagas salvas</h1><p class="sub">${jobs.length} vagas no total · ${shown.length} com os filtros</p></div><span class="spacer"></span>
-    <button class="btn" id="addlink">🔗 Por link</button><button class="btn" id="addman">✍️ Colar vaga</button></div>
+    ${LOCAL ? "" : `<button class="btn" id="addlink">🔗 Por link</button>`}<button class="btn" id="addman">✍️ Colar vaga</button></div>
   <div class="card row" id="filters"><div style="flex:2;min-width:180px"><input id="fq" placeholder="Filtrar por título/empresa" value="${esc(f.q)}"></div>
     <label style="margin:0;font-weight:400">Match mínimo <select id="fmin" style="width:auto">${[0, 40, 60, 70, 80].map((v) => `<option ${f.min == v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
     <label style="margin:0;font-weight:400;display:flex;gap:5px;align-items:center"><input type="checkbox" id="fnew" ${f.onlyNew ? "checked" : ""} style="width:auto"> Só sem candidatura</label>
@@ -348,7 +355,7 @@ async function viewJobs(kind = "job") {
   $("#fmin").onchange = (e) => { f.min = +e.target.value; viewJobs(); };
   $("#fnew").onchange = (e) => { f.onlyNew = e.target.checked; viewJobs(); };
   $("#fvisa").onchange = (e) => { f.visa = e.target.checked; viewJobs(); };
-  $("#addlink").onclick = addByLink; $("#addman").onclick = () => addManual("job");
+  if ($("#addlink")) $("#addlink").onclick = addByLink; $("#addman").onclick = () => addManual("job");
   bindJobList($("#results"), () => viewJobs());
   bindBatch(() => viewJobs());
 }
@@ -384,7 +391,7 @@ async function openApplication(id) {
   ${a.ai_mode === "heuristic" ? `<div class="warnbox">Gerado no modo heurístico (sem IA): bullets reordenados, sem reescrita. Configure a Claude API para CVs reescritos para cada vaga.</div>` : ""}
   <div class="card" style="margin-top:12px;background:#fafbfc"><b>Passo a passo para enviar</b>
     <div class="row" style="margin-top:8px">
-      ${cv ? `<a class="btn" href="/cv/${a.id}" target="_blank">📄 1. Abrir CV (salvar PDF)</a><a class="btn" href="/letter/${a.id}" target="_blank">✉️ Carta (PDF)</a>` : ""}
+      ${cv ? `<a class="btn" href="${docUrl(a.id, "cv")}" target="_blank">📄 1. Abrir CV (salvar PDF)</a><a class="btn" href="${docUrl(a.id, "letter")}" target="_blank">✉️ Carta (PDF)</a>` : ""}
       <button class="btn" id="copyl">📋 ${isF ? "1. Copiar proposta" : "Copiar carta"}</button>
       ${j.url ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">↗ 2. Abrir anúncio</a>` : ""}
       ${mailto ? `<a class="btn" href="${mailto}">📧 Enviar por e-mail (${esc(j.apply_email)})</a>` : ""}
@@ -427,10 +434,26 @@ async function openApplication(id) {
   $("#delapp").onclick = async () => { if (confirm("Excluir candidatura (a vaga continua salva)?")) { await api(`/api/applications/${id}`, { method: "DELETE" }); closeModal(); } };
 }
 
+// ---------- backup (versão estática) ----------
+function openBackup() {
+  openModal(`<h1>Backup dos dados</h1><p class="sub">Na versão de demonstração seus dados ficam só neste navegador. Baixe um backup de vez em quando — e use-o para levar tudo para outro computador.</p>
+    <div class="row"><button class="btn primary" id="bexp">⬇️ Baixar backup</button><label class="btn" style="margin:0;font-weight:400">⬆️ Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div>`);
+  $("#bexp").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([local.exportData()], { type: "application/json" }));
+    a.download = `jobpilot-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  };
+  $("#bimp").onchange = async (e) => {
+    try { local.importData(await e.target.files[0].text()); toast("Backup restaurado ✓"); state.profile = await api("/api/profile"); closeModal(); }
+    catch (x) { toast(x.message, true); }
+  };
+}
+
 // ---------- ajuda ----------
 async function viewHelp() {
   state.sources = await api("/api/sources");
   layout("help", `<h1>Fontes & ajuda</h1><p class="sub">Como o JobPilot encontra vagas e por que não “aplica sozinho” no LinkedIn.</p>
+  ${LOCAL ? `<div class="warnbox"><b>Versão de demonstração (GitHub Pages).</b> Tudo roda no seu navegador e os dados ficam só nele: use “Backup dos dados” no menu para salvar ou levar para outro computador. Sem IA, busca real de vagas nem importação por link — esses recursos estão na versão com servidor.</div>` : ""}
   <div class="card"><h3>Fontes conectadas</h3><table><tr><th>Fonte</th><th>Tipo</th><th>Status</th></tr>
     ${state.sources.map((s) => `<tr><td>${esc(s.label)}</td><td>${s.kind === "job" ? "Emprego" : "Freelance"}</td><td>${s.enabled ? `<span class="tag ok">✓ ativa</span>` : `<span class="tag">sem chave</span>`}</td></tr>`).join("")}
     <tr><td>Qualquer site via link (LinkedIn, IrishJobs, Jobs.ie, Indeed, Publicjobs, Greenhouse, Lever, Workday)</td><td>Emprego</td><td><span class="tag ok">✓ ativa</span></td></tr></table>
@@ -463,6 +486,12 @@ async function route() {
 window.addEventListener("hashchange", () => { $("#modal").hidden = true; route(); });
 
 async function boot() {
+  if (LOCAL) {
+    state.me = await api("/api/me"); state.profile = await api("/api/profile");
+    if (!state.profile.personal.name && !location.hash) location.hash = "#/profile";
+    else if (!location.hash) location.hash = "#/dashboard"; else route();
+    return;
+  }
   state.inviteRequired ??= (await fetch("/api/config").then((r) => r.json()).catch(() => ({}))).inviteRequired;
   try { state.me = await api("/api/me"); } catch { return renderAuth(); }
   state.profile = await api("/api/profile");

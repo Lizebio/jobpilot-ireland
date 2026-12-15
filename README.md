@@ -43,7 +43,23 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `INVITE_CODES` | Códigos de acesso exigidos no cadastro (vazio = cadastro aberto) |
 | `PORT`, `DATA_DIR`, `NODE_ENV=production` | Servidor. Em produção o cookie sai com `Secure` |
 
-## Colocar no ar como site
+## Versão de demonstração (GitHub Pages)
+
+**https://lizebio.github.io/jobpilot-ireland/**
+
+A cada push na `main`, o workflow `.github/workflows/pages.yml` roda `scripts/build-pages.sh` e publica uma versão que funciona inteira no navegador:
+
+- sem login: os dados ficam no navegador de cada pessoa (menu → **Backup dos dados** para baixar ou restaurar);
+- CV e carta pelo modo heurístico, sem IA (uma chave de API num site estático ficaria exposta);
+- vagas de exemplo + "Colar vaga". Busca real, importação por link e busca de freelas precisam do servidor.
+
+Serve para mostrar o produto e para uso pessoal. Para vender o acesso, use a versão com servidor abaixo.
+
+Ativação (uma vez): **Settings → Pages → Source: GitHub Actions**.
+
+Para testar localmente: `bash scripts/build-pages.sh` e sirva a pasta `_site/` com qualquer servidor estático.
+
+## Colocar no ar como site (versão completa, com servidor)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Lizebio/jobpilot-ireland)
 

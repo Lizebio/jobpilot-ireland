@@ -37,7 +37,8 @@ a { color: inherit; text-decoration: none; }
 .toolbar button, .toolbar a { background: #0f766e; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-left: 6px; }
 @media print { .toolbar { display: none; } body { padding: 0; } }
 </style></head><body>
-<div class="toolbar"><a href="?template=classic">Clássico</a><a href="?template=modern">Moderno</a><button onclick="print()">Salvar PDF</button></div>
+<div class="toolbar"><button onclick="tpl('classic')">Clássico</button><button onclick="tpl('modern')">Moderno</button><button onclick="print()">Salvar PDF</button></div>
+<script>function tpl(t){const u=new URL(location.href);u.searchParams.set("template",t);location.href=u}</script>
 ${body}</body></html>`;
 
 export function renderCV(cv, profile, template = "modern") {

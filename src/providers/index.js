@@ -1,3 +1,4 @@
+import { demoJobs } from "../heuristic.js";
 // Fontes de vagas. Cada provider: { id, label, kind, enabled(), search({keywords, location}) -> Job[] }
 // Job = { source, external_id, title, company, location, url, apply_email, description, salary, remote, posted_at }
 //
@@ -95,22 +96,8 @@ const freelancer = {
 const demo = {
   id: "demo", label: "Vagas de exemplo (demo)", kind: "job",
   enabled: () => process.env.DEMO_JOBS !== "0",
-  async search({ keywords }) {
-    const k = keywords || "Software";
-    const base = [
-      ["Customer Support Specialist (Portuguese speaker)", "Fintech Dublin Ltd", "Dublin 2", "€32,000 - €36,000", "We are hiring a Portuguese-speaking Customer Support Specialist. Requirements: fluent English and Portuguese, Zendesk, CRM experience, excellent communication. Must have the right to work in Ireland (Stamp 4 or EU)."],
-      [`${k} Developer`, "Cork Tech Solutions", "Cork (Hybrid)", "€55,000 - €70,000", `Join our team as a ${k} Developer. You will build REST APIs with Node.js and TypeScript, React front-end, PostgreSQL, Docker and AWS. Agile/Scrum. Visa sponsorship available via Critical Skills Employment Permit for the right candidate.`],
-      ["Data Analyst", "Galway Medtech", "Galway", "€45,000", "Data Analyst with SQL, Python (pandas), Power BI and Excel. Stakeholder management and clear communication. Experience in healthcare a plus."],
-      ["Barista / Front of House", "Grafton Coffee Co.", "Dublin 2", "€14.50/hour", "Experienced barista, food safety (HACCP), customer service, flexible hours. Students on Stamp 2 welcome (20h/week)."],
-      ["Warehouse Operative", "Logistics Ireland", "Dublin 15", "€15/hour", "Warehouse picking/packing, manual handling certificate, forklift licence an advantage. Shift work."],
-    ];
-    return base.map(([title, company, location, salary, description], i) => ({
-      source: "demo", external_id: `demo-${norm(k)}-${i}`, title, company, location, salary, description,
-      url: "", remote: isRemote(location), posted_at: new Date(Date.now() - i * 86400000).toISOString(),
-    }));
-  },
+  search: async ({ keywords }) => demoJobs(keywords),
 };
-const norm = (s) => s.toLowerCase().replace(/\W+/g, "-");
 
 export const providers = [jooble, careerjet, remotive, freelancer, demo];
 
