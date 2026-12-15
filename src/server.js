@@ -7,8 +7,35 @@ import * as ai from "./ai.js";
 import { renderCV, renderLetter } from "./render.js";
 
 const app = express();
+const PROD = process.env.NODE_ENV === "production";
+app.set("trust proxy", 1); // atrás do proxy HTTPS da hospedagem
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (PROD) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+  next();
+});
 app.use(express.json({ limit: "2mb" }));
+app.get("/healthz", (req, res) => res.json({ ok: true }));
 const GHOST_DAYS = Number(process.env.GHOST_DAYS || 21);
+
+// Acesso pago: com INVITE_CODES definido, só cria conta quem tem um código válido
+// (ex.: enviado após o pagamento). Vários códigos separados por vírgula.
+const INVITE_CODES = (process.env.INVITE_CODES || "").split(",").map((s) => s.trim()).filter(Boolean);
+app.get("/api/config", (req, res) => res.json({ inviteRequired: INVITE_CODES.length > 0 }));
+
+// Limite de tentativas de login/cadastro por IP (contra força bruta).
+const attempts = new Map();
+function rateLimit(req, res, next) {
+  const now = Date.now(), key = req.ip;
+  const a = (attempts.get(key) || []).filter((t) => now - t < 15 * 60_000);
+  if (a.length >= 20) return res.status(429).json({ error: "Muitas tentativas. Aguarde 15 minutos." });
+  a.push(now); attempts.set(key, a);
+  if (attempts.size > 10_000) attempts.clear();
+  next();
+}
 const STATUSES = ["draft", "ready", "applied", "screening", "interview", "offer", "rejected", "ghosted", "withdrawn"];
 const RESPONDED = ["screening", "interview", "offer", "rejected"];
 
@@ -24,7 +51,7 @@ const cookie = (req, name) => (req.headers.cookie || "").split(/;\s*/).map((c) =
 function startSession(res, userId) {
   const token = crypto.randomBytes(32).toString("hex");
   run("INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,datetime('now','+30 days'))", token, userId);
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const secure = PROD ? "; Secure" : "";
   res.setHeader("Set-Cookie", `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}${secure}`);
 }
 function auth(req, res, next) {
@@ -39,8 +66,9 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 });
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 
-app.post("/api/auth/register", wrap((req, res) => {
-  const { email, password, name } = req.body || {};
+app.post("/api/auth/register", rateLimit, wrap((req, res) => {
+  const { email, password, name, invite } = req.body || {};
+  if (INVITE_CODES.length && !INVITE_CODES.includes((invite || "").trim())) throw Object.assign(new Error("Código de acesso inválido"), { status: 403 });
   if (!/^\S+@\S+\.\S+$/.test(email || "") || (password || "").length < 8 || !name) throw bad("Nome, e-mail válido e senha com 8+ caracteres");
   if (one("SELECT 1 FROM users WHERE email=?", email.toLowerCase())) throw bad("E-mail já cadastrado");
   const { lastInsertRowid } = run("INSERT INTO users(email,name,password_hash) VALUES(?,?,?)", email.toLowerCase(), name, hash(password));
@@ -48,7 +76,7 @@ app.post("/api/auth/register", wrap((req, res) => {
   startSession(res, lastInsertRowid);
   res.json({ ok: true });
 }));
-app.post("/api/auth/login", wrap((req, res) => {
+app.post("/api/auth/login", rateLimit, wrap((req, res) => {
   const { email, password } = req.body || {};
   const u = one("SELECT * FROM users WHERE email=?", (email || "").toLowerCase());
   if (!u || !verify(password || "", u.password_hash)) throw Object.assign(new Error("Credenciais inválidas"), { status: 401 });

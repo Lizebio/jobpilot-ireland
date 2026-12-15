@@ -60,6 +60,7 @@ function renderAuth(mode = "login") {
   <form class="card" id="authf">
     <h3>${mode === "login" ? "Entrar" : "Criar conta"}</h3>
     ${mode === "register" ? `<label>Nome</label><input name="name" required>` : ""}
+    ${mode === "register" && state.inviteRequired ? `<label>Código de acesso</label><input name="invite" required placeholder="Recebido após a assinatura">` : ""}
     <label>E-mail</label><input name="email" type="email" required autocomplete="email">
     <label>Senha</label><input name="password" type="password" required minlength="8" autocomplete="${mode === "login" ? "current-password" : "new-password"}">
     <div class="row" style="margin-top:16px"><button class="btn primary">${mode === "login" ? "Entrar" : "Criar conta"}</button><span class="spacer"></span>
@@ -462,6 +463,7 @@ async function route() {
 window.addEventListener("hashchange", () => { $("#modal").hidden = true; route(); });
 
 async function boot() {
+  state.inviteRequired ??= (await fetch("/api/config").then((r) => r.json()).catch(() => ({}))).inviteRequired;
   try { state.me = await api("/api/me"); } catch { return renderAuth(); }
   state.profile = await api("/api/profile");
   if (!location.hash) location.hash = "#/dashboard"; else route();

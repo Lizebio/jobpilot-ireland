@@ -1,0 +1,30 @@
+# Blueprint do Render: cria o site com disco persistente para o banco SQLite.
+# O plano "starter" é o mínimo que aceita disco (o gratuito apaga os dados a cada deploy).
+services:
+  - type: web
+    name: jobpilot-ireland
+    runtime: node
+    plan: starter
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/server.js
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: INVITE_CODES
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: JOOBLE_API_KEY
+        sync: false
+      - key: CAREERJET_AFFID
+        sync: false

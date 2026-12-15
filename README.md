@@ -28,7 +28,7 @@ npm install
 npm start            # http://localhost:3000
 ```
 
-Requer Node.js 22.5+ (usa o SQLite nativo do Node, sem compilar nada). Os dados ficam em `./data/jobpilot.db`.
+Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados ficam em `./data/jobpilot.db`.
 
 ### Variáveis de ambiente (todas opcionais)
 
@@ -40,7 +40,30 @@ Requer Node.js 22.5+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `CAREERJET_AFFID` | ID de afiliado grátis do Careerjet |
 | `DEMO_JOBS=0` | Esconde as vagas de exemplo |
 | `GHOST_DAYS` | Dias até marcar "Sem resposta" (padrão 21) |
+| `INVITE_CODES` | Códigos de acesso exigidos no cadastro (vazio = cadastro aberto) |
 | `PORT`, `DATA_DIR`, `NODE_ENV=production` | Servidor. Em produção o cookie sai com `Secure` |
+
+## Colocar no ar como site
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Lizebio/jobpilot-ireland)
+
+1. Crie uma conta em **render.com** (pode entrar com o GitHub).
+2. Clique no botão acima. O Render lê o `render.yaml` e cria o site em Frankfurt (mais perto da Irlanda), com um disco de 1 GB para o banco de dados.
+3. Ele vai pedir as chaves: `ANTHROPIC_API_KEY` (para a IA; crie em console.anthropic.com), `JOOBLE_API_KEY` e `CAREERJET_AFFID`. Pode deixar alguma em branco e preencher depois em **Environment**.
+4. Clique em **Apply**. Em alguns minutos o site fica no ar num endereço `https://jobpilot-ireland.onrender.com` (ou parecido).
+5. **Domínio próprio** (ex.: `jobpilot.ie`): em Settings → Custom Domains, adicione o domínio e copie os registros DNS indicados para onde você comprou o domínio. O HTTPS é automático.
+
+Custo: plano Starter (US$ 7/mês) + disco (US$ 0,25/GB/mês). O plano gratuito não serve porque apaga o banco a cada atualização. A IA é cobrada à parte pela Anthropic, por uso.
+
+### Controle de acesso (vender o acesso)
+
+`INVITE_CODES` define os códigos que permitem criar conta (vários separados por vírgula). O Render gera um código aleatório na criação; veja e altere em **Environment**. Sem código válido ninguém se cadastra, e quem já tem conta continua entrando normalmente. Enquanto não há pagamento automático, o fluxo é: a pessoa paga (Stripe Payment Link, Pix, Revolut…) → você envia o código → ela cria a conta. Para parar de vender um código, troque o valor.
+
+Outras proteções já ativas em produção: cookie de sessão `Secure` + `HttpOnly`, limite de 20 tentativas de login por IP a cada 15 min, cabeçalhos de segurança e `/healthz` para monitoramento.
+
+**Backup:** o banco é um arquivo em `/var/data/jobpilot.db`. O Render faz snapshot diário do disco (Disks → Snapshots).
+
+Também há um `Dockerfile` para hospedar em qualquer outro lugar (Railway, Fly.io, VPS). Monte um volume em `/data`.
 
 As chamadas à IA usam *structured outputs* (JSON validado com Zod) e *fallback* automático de modelo caso a requisição seja recusada.
 
