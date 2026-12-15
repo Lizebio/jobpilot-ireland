@@ -5,6 +5,9 @@ import { db, one, all, run } from "./db.js";
 import { providers, importFromUrl } from "./providers/index.js";
 import * as ai from "./ai.js";
 import { renderCV, renderLetter } from "./render.js";
+import { verifyStripeSignature } from "./stripe.js";
+import { cvFileToText } from "./cvfile.js";
+import { heuristicFollowup } from "./heuristic.js";
 
 const app = express();
 const PROD = process.env.NODE_ENV === "production";
@@ -17,14 +20,66 @@ app.use((req, res, next) => {
   if (PROD) res.setHeader("Strict-Transport-Security", "max-age=31536000");
   next();
 });
-app.use(express.json({ limit: "2mb" }));
 app.get("/healthz", (req, res) => res.json({ ok: true }));
 const GHOST_DAYS = Number(process.env.GHOST_DAYS || 21);
+const FOLLOWUP_DAYS = Number(process.env.FOLLOWUP_DAYS || 7);
 
-// Acesso pago: com INVITE_CODES definido, só cria conta quem tem um código válido
-// (ex.: enviado após o pagamento). Vários códigos separados por vírgula.
-const INVITE_CODES = (process.env.INVITE_CODES || "").split(",").map((s) => s.trim()).filter(Boolean);
-app.get("/api/config", (req, res) => res.json({ inviteRequired: INVITE_CODES.length > 0 }));
+// ---------- Acesso pago ----------
+// INVITE_CODES: códigos que liberam o cadastro (sem pagamento automático).
+// PAYMENT_LINK_URL: link de pagamento (ex.: Stripe Payment Link). Cadastro aberto, uso liberado após pagar.
+// STRIPE_WEBHOOK_SECRET: libera/revoga o acesso sozinho quando o Stripe avisa pagamento/cancelamento.
+// ADMIN_EMAILS: e-mails com acesso total e ao painel de administração.
+const list = (v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
+const INVITE_CODES = list(process.env.INVITE_CODES);
+const ADMIN_EMAILS = list(process.env.ADMIN_EMAILS).map((e) => e.toLowerCase());
+const PAYMENT_LINK_URL = process.env.PAYMENT_LINK_URL || "";
+const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
+const ACCESS_CONTROL = Boolean(INVITE_CODES.length || PAYMENT_LINK_URL || STRIPE_WEBHOOK_SECRET);
+const PRICE_LABEL = process.env.PRICE_LABEL || "";
+const CONTACT_EMAIL = process.env.CONTACT_EMAIL || "";
+
+// Quem já tinha conta antes de ligar a cobrança continua com acesso.
+if (ACCESS_CONTROL) run("INSERT OR IGNORE INTO entitlements(email,status,source) SELECT email,'active','legacy' FROM users");
+
+const isAdmin = (email) => ADMIN_EMAILS.includes((email || "").toLowerCase());
+const entitlement = (email) => one("SELECT * FROM entitlements WHERE email=?", (email || "").toLowerCase());
+const hasAccess = (email) => !ACCESS_CONTROL || isAdmin(email) || entitlement(email)?.status === "active";
+function grant(email, source, customer = null) {
+  run(`INSERT INTO entitlements(email,status,source,stripe_customer) VALUES(?,?,?,?)
+       ON CONFLICT(email) DO UPDATE SET status='active', source=excluded.source,
+       stripe_customer=COALESCE(excluded.stripe_customer, stripe_customer), updated_at=datetime('now')`, email.toLowerCase(), "active", source, customer);
+}
+const revoke = (email) => run("UPDATE entitlements SET status='canceled', updated_at=datetime('now') WHERE email=?", email.toLowerCase());
+
+app.get("/api/config", (req, res) => res.json({
+  inviteRequired: INVITE_CODES.length > 0 && !PAYMENT_LINK_URL, paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, contactEmail: CONTACT_EMAIL,
+}));
+
+// Webhook do Stripe: corpo bruto para conferir a assinatura (HMAC-SHA256).
+app.post("/api/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), (req, res) => {
+  if (!STRIPE_WEBHOOK_SECRET) return res.status(404).json({ error: "Stripe não configurado" });
+  const payload = req.body.toString("utf8");
+  if (!verifyStripeSignature(payload, req.headers["stripe-signature"], STRIPE_WEBHOOK_SECRET)) return res.status(400).json({ error: "Assinatura inválida" });
+  const event = JSON.parse(payload);
+  const o = event.data?.object || {};
+  const byCustomer = (c) => c && one("SELECT email FROM entitlements WHERE stripe_customer=?", c)?.email;
+  if (event.type === "checkout.session.completed") {
+    const email = o.customer_details?.email || o.customer_email;
+    if (email && (o.payment_status === "paid" || o.payment_status === "no_payment_required" || o.status === "complete")) grant(email, "stripe", o.customer || null);
+  } else if (event.type === "invoice.paid") {
+    const email = o.customer_email || byCustomer(o.customer);
+    if (email) grant(email, "stripe", o.customer || null);
+  } else if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
+    const email = byCustomer(o.customer);
+    if (email) (event.type === "customer.subscription.updated" && ["active", "trialing"].includes(o.status) ? grant(email, "stripe") : revoke(email));
+  }
+  console.log(`stripe: ${event.type}`);
+  res.json({ received: true });
+});
+
+// JSON comum até 2 MB; upload de CV (base64) até 12 MB.
+const jsonSmall = express.json({ limit: "2mb" }), jsonLarge = express.json({ limit: "12mb" });
+app.use((req, res, next) => (req.path === "/api/profile/import-file" ? jsonLarge : jsonSmall)(req, res, next));
 
 // Limite de tentativas de login/cadastro por IP (contra força bruta).
 const attempts = new Map();
@@ -50,36 +105,51 @@ const cookie = (req, name) => (req.headers.cookie || "").split(/;\s*/).map((c) =
 
 function startSession(res, userId) {
   const token = crypto.randomBytes(32).toString("hex");
+  run("DELETE FROM sessions WHERE expires_at < datetime('now')");
   run("INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,datetime('now','+30 days'))", token, userId);
   const secure = PROD ? "; Secure" : "";
   res.setHeader("Set-Cookie", `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}${secure}`);
 }
-function auth(req, res, next) {
-  const s = one("SELECT user_id FROM sessions WHERE token=? AND expires_at > datetime('now')", cookie(req, "sid") || "");
+// Só sessão (perfil da conta, pagamento, exportar/excluir).
+function session(req, res, next) {
+  const s = one("SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at > datetime('now')", cookie(req, "sid") || "");
   if (!s) return res.status(401).json({ error: "Faça login" });
-  req.uid = s.user_id;
+  req.uid = s.id; req.user = s;
   next();
 }
+// Sessão + acesso pago ativo.
+function auth(req, res, next) {
+  session(req, res, () => {
+    if (!hasAccess(req.user.email)) return res.status(402).json({ error: "Assinatura inativa", paywall: true, paymentLink: PAYMENT_LINK_URL });
+    next();
+  });
+}
+const admin = (req, res, next) => session(req, res, () => (isAdmin(req.user.email) ? next() : res.status(403).json({ error: "Só administradores" })));
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
-  console.error(e);
-  res.status(e.status || 500).json({ error: e.message || "Erro interno" });
+  if (!e.status) console.error(e);
+  res.status(e.status || 500).json({ error: e.status ? e.message : "Erro interno. Tente de novo." });
 });
-const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
 app.post("/api/auth/register", rateLimit, wrap((req, res) => {
   const { email, password, name, invite } = req.body || {};
-  if (INVITE_CODES.length && !INVITE_CODES.includes((invite || "").trim())) throw Object.assign(new Error("Código de acesso inválido"), { status: 403 });
-  if (!/^\S+@\S+\.\S+$/.test(email || "") || (password || "").length < 8 || !name) throw bad("Nome, e-mail válido e senha com 8+ caracteres");
-  if (one("SELECT 1 FROM users WHERE email=?", email.toLowerCase())) throw bad("E-mail já cadastrado");
-  const { lastInsertRowid } = run("INSERT INTO users(email,name,password_hash) VALUES(?,?,?)", email.toLowerCase(), name, hash(password));
-  run("INSERT INTO profiles(user_id,data) VALUES(?,?)", lastInsertRowid, JSON.stringify(emptyProfile(name, email)));
+  const mail = (email || "").toLowerCase().trim();
+  const validInvite = INVITE_CODES.includes((invite || "").trim());
+  // Sem link de pagamento, o cadastro exige código (ou e-mail já liberado/admin).
+  if (INVITE_CODES.length && !PAYMENT_LINK_URL && !validInvite && !hasAccessByEmail(mail)) throw bad("Código de acesso inválido", 403);
+  if (!/^\S+@\S+\.\S+$/.test(mail) || (password || "").length < 8 || !name?.trim()) throw bad("Nome, e-mail válido e senha com 8+ caracteres");
+  if (one("SELECT 1 FROM users WHERE email=?", mail)) throw bad("E-mail já cadastrado");
+  const { lastInsertRowid } = run("INSERT INTO users(email,name,password_hash) VALUES(?,?,?)", mail, name.trim(), hash(password));
+  run("INSERT INTO profiles(user_id,data) VALUES(?,?)", lastInsertRowid, JSON.stringify(emptyProfile(name.trim(), mail)));
+  if (validInvite) grant(mail, "invite");
   startSession(res, lastInsertRowid);
   res.json({ ok: true });
 }));
+const hasAccessByEmail = (mail) => isAdmin(mail) || entitlement(mail)?.status === "active";
 app.post("/api/auth/login", rateLimit, wrap((req, res) => {
   const { email, password } = req.body || {};
-  const u = one("SELECT * FROM users WHERE email=?", (email || "").toLowerCase());
-  if (!u || !verify(password || "", u.password_hash)) throw Object.assign(new Error("Credenciais inválidas"), { status: 401 });
+  const u = one("SELECT * FROM users WHERE email=?", (email || "").toLowerCase().trim());
+  if (!u || !verify(password || "", u.password_hash)) throw bad("E-mail ou senha incorretos", 401);
   startSession(res, u.id);
   res.json({ ok: true });
 }));
@@ -88,10 +158,81 @@ app.post("/api/auth/logout", (req, res) => {
   res.setHeader("Set-Cookie", "sid=; Path=/; Max-Age=0");
   res.json({ ok: true });
 });
-app.get("/api/me", auth, (req, res) => {
-  const u = one("SELECT id,email,name FROM users WHERE id=?", req.uid);
-  res.json({ ...u, aiEnabled: ai.aiEnabled, ghostDays: GHOST_DAYS });
+app.get("/api/me", session, (req, res) => {
+  const e = entitlement(req.user.email);
+  res.json({
+    ...req.user, aiEnabled: ai.aiEnabled, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS,
+    hasAccess: hasAccess(req.user.email), isAdmin: isAdmin(req.user.email), plan: e ? { status: e.status, source: e.source } : null,
+    paymentLink: PAYMENT_LINK_URL,
+  });
 });
+
+// ---------- Conta (GDPR: exportar e excluir) ----------
+app.post("/api/account/password", session, rateLimit, wrap((req, res) => {
+  const { current, password } = req.body || {};
+  const u = one("SELECT password_hash FROM users WHERE id=?", req.uid);
+  if (!verify(current || "", u.password_hash)) throw bad("Senha atual incorreta", 403);
+  if ((password || "").length < 8) throw bad("A nova senha precisa de 8+ caracteres");
+  run("UPDATE users SET password_hash=? WHERE id=?", hash(password), req.uid);
+  run("DELETE FROM sessions WHERE user_id=? AND token<>?", req.uid, cookie(req, "sid") || "");
+  res.json({ ok: true });
+}));
+app.get("/api/account/export", session, (req, res) => {
+  const apps = all("SELECT * FROM applications WHERE user_id=?", req.uid);
+  const data = {
+    exported_at: new Date().toISOString(),
+    account: one("SELECT email,name,created_at FROM users WHERE id=?", req.uid),
+    profile: getProfile(req.uid),
+    jobs: all("SELECT * FROM jobs WHERE user_id=?", req.uid),
+    applications: apps,
+    events: apps.length ? all(`SELECT * FROM events WHERE application_id IN (${apps.map(() => "?").join(",")})`, ...apps.map((a) => a.id)) : [],
+  };
+  res.setHeader("Content-Disposition", `attachment; filename="jobpilot-dados-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.json(data);
+});
+app.delete("/api/account", session, wrap((req, res) => {
+  const u = one("SELECT password_hash FROM users WHERE id=?", req.uid);
+  if (!verify(req.body?.password || "", u.password_hash)) throw bad("Senha incorreta", 403);
+  run("DELETE FROM users WHERE id=?", req.uid); // cascata: sessões, perfil, vagas, candidaturas, eventos
+  res.setHeader("Set-Cookie", "sid=; Path=/; Max-Age=0");
+  res.json({ ok: true });
+}));
+
+// ---------- Administração ----------
+app.get("/api/admin/users", admin, (req, res) => {
+  const users = all(`SELECT u.id, u.email, u.name, u.created_at,
+    (SELECT COUNT(*) FROM applications a WHERE a.user_id=u.id AND a.applied_at IS NOT NULL) AS applied,
+    (SELECT COUNT(*) FROM applications a WHERE a.user_id=u.id) AS prepared,
+    (SELECT MAX(s.expires_at) FROM sessions s WHERE s.user_id=u.id) AS last_session
+    FROM users u ORDER BY u.created_at DESC`);
+  const ents = Object.fromEntries(all("SELECT * FROM entitlements").map((e) => [e.email, e]));
+  const pending = all("SELECT * FROM entitlements WHERE email NOT IN (SELECT email FROM users)");
+  res.json({
+    accessControl: ACCESS_CONTROL,
+    users: users.map((u) => ({ ...u, isAdmin: isAdmin(u.email), access: hasAccess(u.email), entitlement: ents[u.email] || null })),
+    pendingEntitlements: pending,
+    totals: { users: users.length, active: users.filter((u) => hasAccess(u.email)).length, applied: users.reduce((n, u) => n + u.applied, 0) },
+  });
+});
+app.post("/api/admin/grant", admin, wrap((req, res) => {
+  const email = (req.body?.email || "").toLowerCase().trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw bad("E-mail inválido");
+  grant(email, "manual"); res.json({ ok: true });
+}));
+app.post("/api/admin/revoke", admin, wrap((req, res) => {
+  const email = (req.body?.email || "").toLowerCase().trim();
+  if (!entitlement(email)) run("INSERT INTO entitlements(email,status,source) VALUES(?, 'canceled', 'manual')", email); else revoke(email);
+  res.json({ ok: true });
+}));
+app.post("/api/admin/reset-password", admin, wrap((req, res) => {
+  const email = (req.body?.email || "").toLowerCase().trim();
+  const u = one("SELECT id FROM users WHERE email=?", email);
+  if (!u) throw bad("Usuário não encontrado", 404);
+  const temp = crypto.randomBytes(6).toString("base64url");
+  run("UPDATE users SET password_hash=? WHERE id=?", hash(temp), u.id);
+  run("DELETE FROM sessions WHERE user_id=?", u.id);
+  res.json({ ok: true, tempPassword: temp });
+}));
 
 // ---------- Perfil mestre ----------
 function emptyProfile(name = "", email = "") {
@@ -110,14 +251,29 @@ app.put("/api/profile", auth, (req, res) => {
   run("UPDATE profiles SET data=?, updated_at=datetime('now') WHERE user_id=?", JSON.stringify(req.body), req.uid);
   res.json({ ok: true });
 });
-app.post("/api/profile/import", auth, wrap(async (req, res) => {
-  const text = (req.body?.text || "").trim();
-  if (text.length < 50) throw bad("Cole o texto completo do seu CV");
+async function importText(uid, raw) {
+  const text = (raw || "").trim();
+  if (text.length < 50) throw bad("Não encontrei texto suficiente no CV. Cole o texto completo.");
   const { profile, mode } = await ai.importCVText(text);
-  const cur = getProfile(req.uid);
-  const merged = { ...cur, ...profile, personal: { ...cur.personal, ...(profile.personal || {}) }, ireland: cur.ireland, knowledgeBank: cur.knowledgeBank };
-  merged.experience = (merged.experience || []).map((e) => ({ hidden: [], ...e }));
-  res.json({ profile: merged, mode });
+  const cur = getProfile(uid);
+  const keep = (v, fallback) => (v === undefined || v === "" || (Array.isArray(v) && !v.length) ? fallback : v);
+  const merged = { ...cur };
+  for (const k of Object.keys(profile)) if (k !== "personal") merged[k] = keep(profile[k], cur[k]);
+  merged.personal = { ...cur.personal };
+  for (const [k, v] of Object.entries(profile.personal || {})) merged.personal[k] = keep(v, cur.personal[k]);
+  merged.experience = (merged.experience || []).map((e) => ({ hidden: [], tech: [], bullets: [], ...e }));
+  return { profile: merged, mode, chars: text.length };
+}
+app.post("/api/profile/import", auth, wrap(async (req, res) => res.json(await importText(req.uid, req.body?.text))));
+app.post("/api/profile/import-file", auth, wrap(async (req, res) => {
+  const { filename = "", data = "" } = req.body || {};
+  const buf = Buffer.from(String(data), "base64");
+  if (!buf.length) throw bad("Arquivo vazio");
+  if (buf.length > 8 * 1024 * 1024) throw bad("Arquivo maior que 8 MB");
+  let text;
+  try { text = await cvFileToText(buf, filename); }
+  catch (e) { if (e.status) throw e; throw bad("Não consegui ler este PDF (pode ser imagem escaneada). Cole o texto do CV."); }
+  res.json(await importText(req.uid, text));
 }));
 
 // ---------- Vagas ----------
@@ -216,9 +372,17 @@ function appDetail(uid, id) {
   if (!a) return null;
   return {
     ...a, cv_data: a.cv_data ? JSON.parse(a.cv_data) : null, cover_letter: a.cover_letter ? JSON.parse(a.cover_letter) : null,
+    prep: a.prep ? JSON.parse(a.prep) : null,
+    followup_due: followupDue(a),
     job: jobRow(one("SELECT * FROM jobs WHERE id=?", a.job_id)),
     events: all("SELECT * FROM events WHERE application_id=? ORDER BY created_at DESC, id DESC", a.id),
   };
+}
+// Follow-up sugerido: aplicada há FOLLOWUP_DAYS+ dias, sem resposta e sem follow-up enviado.
+function followupDue(a) {
+  if (a.status !== "applied" || !a.applied_at) return false;
+  if (Date.now() - new Date(a.applied_at.replace(" ", "T") + "Z") < FOLLOWUP_DAYS * 864e5) return false;
+  return !one("SELECT 1 FROM events WHERE application_id=? AND type='followup_sent'", a.id);
 }
 
 app.post("/api/jobs/:id/prepare", auth, wrap(async (req, res) => res.json(await prepare(req.uid, req.params.id))));
@@ -251,8 +415,26 @@ app.get("/api/applications", auth, (req, res) => {
   const rows = all(`SELECT a.id,a.status,a.applied_at,a.responded_at,a.updated_at,a.notes,a.ai_mode,
                     j.id AS job_id,j.title,j.company,j.location,j.url,j.source,j.kind,j.match_score,j.salary
                     FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? ORDER BY a.updated_at DESC`, req.uid);
-  res.json(rows);
+  res.json(rows.map((r) => ({ ...r, followup_due: followupDue(r) })));
 });
+app.post("/api/applications/:id/followup", auth, wrap((req, res) => {
+  const d = appDetail(req.uid, req.params.id);
+  if (!d) throw bad("Candidatura não encontrada", 404);
+  if (req.body?.sent) {
+    logEvent(d.id, "followup_sent", "Follow-up enviado");
+    run("UPDATE applications SET updated_at=datetime('now') WHERE id=?", d.id);
+    return res.json(appDetail(req.uid, d.id));
+  }
+  res.json(heuristicFollowup(getProfile(req.uid), d.job));
+}));
+app.post("/api/applications/:id/interview-prep", auth, wrap(async (req, res) => {
+  const d = appDetail(req.uid, req.params.id);
+  if (!d) throw bad("Candidatura não encontrada", 404);
+  const prep = await ai.interviewPrep(getProfile(req.uid), d.job);
+  run("UPDATE applications SET prep=? WHERE id=?", JSON.stringify(prep), d.id);
+  logEvent(d.id, "prep", "Preparação para entrevista gerada");
+  res.json(prep);
+}));
 app.get("/api/applications/:id", auth, (req, res) => {
   const d = appDetail(req.uid, req.params.id);
   d ? res.json(d) : res.status(404).json({ error: "Não encontrada" });
@@ -323,4 +505,3 @@ app.get("/letter/:id", auth, (req, res) => {
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, () => console.log(`JobPilot IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));
-export { db };

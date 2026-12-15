@@ -1,9 +1,10 @@
 // Versão estática (GitHub Pages): imita a API do servidor dentro do navegador.
 // Os dados ficam no localStorage deste navegador. Sem IA (a chave ficaria exposta).
-import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, detectVisa, demoJobs } from "./heuristic.js";
+import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicFollowup, heuristicInterviewPrep, detectVisa, demoJobs } from "./heuristic.js";
 
 const KEY = "jobpilot-data-v1";
 const GHOST_DAYS = 21;
+const FOLLOWUP_DAYS = 7;
 const STATUSES = ["draft", "ready", "applied", "screening", "interview", "offer", "rejected", "ghosted", "withdrawn"];
 const RESPONDED = ["screening", "interview", "offer", "rejected"];
 const now = () => new Date().toISOString();
@@ -27,6 +28,7 @@ const nextId = () => db.seq++;
 const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
 export const exportData = () => JSON.stringify(db, null, 1);
+export function wipe() { localStorage.removeItem(KEY); db = load(); }
 export function importData(text) {
   const d = JSON.parse(text);
   if (!d?.profile || !Array.isArray(d.jobs)) throw err("Arquivo de backup inválido");
@@ -71,7 +73,11 @@ function prepare(jobId) {
 function detail(id) {
   const a = db.applications.find((x) => x.id === id);
   if (!a) return null;
-  return { ...a, job: db.jobs.find((j) => j.id === a.job_id), events: db.events.filter((e) => e.application_id === a.id).reverse() };
+  return { ...a, followup_due: followupDue(a), job: db.jobs.find((j) => j.id === a.job_id), events: db.events.filter((e) => e.application_id === a.id).reverse() };
+}
+function followupDue(a) {
+  if (a.status !== "applied" || !a.applied_at || Date.now() - new Date(a.applied_at) < FOLLOWUP_DAYS * 864e5) return false;
+  return !db.events.some((e) => e.application_id === a.id && e.type === "followup_sent");
 }
 function autoGhost() {
   const limit = Date.now() - GHOST_DAYS * 864e5;
@@ -107,7 +113,7 @@ function stats() {
 }
 
 const routes = [
-  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || "você", email: db.profile.personal.email, aiEnabled: false, ghostDays: GHOST_DAYS, local: true })],
+  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || "você", email: db.profile.personal.email, aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, isAdmin: false, local: true })],
   ["GET", /^\/api\/config$/, () => ({ inviteRequired: false })],
   ["GET", /^\/api\/profile$/, () => structuredClone(db.profile)],
   ["PUT", /^\/api\/profile$/, (b) => { db.profile = b; save(); return { ok: true }; }],
@@ -115,7 +121,8 @@ const routes = [
     const text = (b?.text || "").trim();
     if (text.length < 50) throw err("Cole o texto completo do seu CV");
     const p = heuristicImport(text);
-    return { mode: "heuristic", profile: { ...db.profile, ...p, skills: [...db.profile.skills, ...p.skills.filter((s) => !db.profile.skills.some((x) => x.name.toLowerCase() === s.name))] } };
+    const known = new Set(db.profile.skills.map((x) => x.name.toLowerCase()));
+    return { mode: "heuristic", profile: { ...db.profile, summary: p.summary || db.profile.summary, skills: [...db.profile.skills, ...p.skills.filter((s) => !known.has(s.name.toLowerCase()))] } };
   }],
   ["GET", /^\/api\/sources$/, () => [{ id: "demo", label: "Vagas de exemplo (demo)", kind: "job", enabled: true }]],
   ["POST", /^\/api\/search$/, (b) => {
@@ -145,7 +152,7 @@ const routes = [
     autoGhost();
     return db.applications.map((a) => { const j = db.jobs.find((x) => x.id === a.job_id) || {};
       return { id: a.id, status: a.status, applied_at: a.applied_at, responded_at: a.responded_at, updated_at: a.updated_at, notes: a.notes, ai_mode: a.ai_mode,
-        job_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url, source: j.source, kind: j.kind, match_score: j.match_score, salary: j.salary };
+        job_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url, source: j.source, kind: j.kind, match_score: j.match_score, salary: j.salary, followup_due: followupDue(a) };
     }).sort((x, y) => (y.updated_at > x.updated_at ? 1 : -1));
   }],
   ["GET", /^\/api\/applications\/(\d+)$/, (b, [, id]) => detail(+id) || (() => { throw err("Não encontrada", 404); })()],
@@ -166,6 +173,16 @@ const routes = [
     db.applications = db.applications.filter((a) => a.id !== +id); db.events = db.events.filter((e) => e.application_id !== +id); save(); return { ok: true };
   }],
   ["GET", /^\/api\/stats$/, () => stats()],
+  ["POST", /^\/api\/applications\/(\d+)\/followup$/, (b, [, id]) => {
+    const a = db.applications.find((x) => x.id === +id); if (!a) throw err("Candidatura não encontrada", 404);
+    if (b?.sent) { logEvent(a.id, "followup_sent", "Follow-up enviado"); a.updated_at = now(); save(); return detail(a.id); }
+    return heuristicFollowup(db.profile, db.jobs.find((j) => j.id === a.job_id));
+  }],
+  ["POST", /^\/api\/applications\/(\d+)\/interview-prep$/, (b, [, id]) => {
+    const a = db.applications.find((x) => x.id === +id); if (!a) throw err("Candidatura não encontrada", 404);
+    a.prep = { ...heuristicInterviewPrep(db.profile, db.jobs.find((j) => j.id === a.job_id)), mode: "heuristic" };
+    logEvent(a.id, "prep", "Preparação para entrevista gerada"); save(); return a.prep;
+  }],
 ];
 
 export async function localApi(path, { method = "GET", body } = {}) {

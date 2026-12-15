@@ -28,3 +28,13 @@ services:
         sync: false
       - key: CAREERJET_AFFID
         sync: false
+      - key: PAYMENT_LINK_URL
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: PRICE_LABEL
+        value: "€9,90/mês"
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false

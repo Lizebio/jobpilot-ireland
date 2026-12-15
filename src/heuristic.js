@@ -138,7 +138,15 @@ ${name}`,
 
 
 export function heuristicImport(text) {
-  return { summary: text.slice(0, 1500), skills: SKILL_DICT.filter((t) => hasTerm(norm(text), t)).map((name) => ({ name })) };
+  // Mantém a grafia usada no próprio CV ("Zendesk", "SQL"), não a do dicionário.
+  const original = (t) => {
+    const esc = t.replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
+    return text.match(new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i"))?.[0] || t;
+  };
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  // Resumo: o primeiro parágrafo "de verdade" (pula nome/contato no topo).
+  const summary = lines.find((l) => l.length > 80 && !/@|\+\d|linkedin/i.test(l)) || "";
+  return { summary: summary.slice(0, 800), skills: SKILL_DICT.filter((t) => hasTerm(norm(text), t)).map((t) => ({ name: original(t) })) };
 }
 
 export function heuristicProposal(profile, gig) {
@@ -163,4 +171,53 @@ export function demoJobs(keywords) {
     source: "demo", external_id: `demo-${slug(k)}-${i}`, title, company, location, salary, description,
     url: "", remote: /remote|hybrid/i.test(location), posted_at: new Date(Date.now() - i * 86400000).toISOString(),
   }));
+}
+
+// ---------- Follow-up ----------
+export function heuristicFollowup(profile, job) {
+  const name = profile.personal?.name || "";
+  return {
+    subject: `Following up: ${job.title} application`,
+    body: `Dear Hiring Team,
+
+I hope you are well. I applied for the ${job.title} position${job.company ? ` at ${job.company}` : ""} recently and wanted to confirm my continued interest in the role.
+
+${profile.summary ? profile.summary.split(/(?<=\.)\s/)[0] + " " : ""}I would be glad to provide any further information or to arrange a short call at a time that suits you.
+
+Thank you for your time and consideration.
+
+Kind regards,
+${name}${profile.personal?.phone ? "\n" + profile.personal.phone : ""}`,
+  };
+}
+
+// ---------- Preparação para entrevista ----------
+export function heuristicInterviewPrep(profile, job) {
+  const m = heuristicMatch(profile, job);
+  const exp = profile.experience || [];
+  const proof = (term) => {
+    const all = exp.flatMap((e) => [...(e.bullets || []), ...(e.hidden || [])].map((b) => ({ b, e })));
+    const hit = all.find(({ b }) => hasTerm(norm(b), term)) || all[0];
+    return hit ? `Use o exemplo: “${hit.b}” (${hit.e.role}, ${hit.e.company}). Estruture em STAR: Situação, Tarefa, Ação, Resultado.` : "Prepare um exemplo real em STAR: Situação, Tarefa, Ação, Resultado.";
+  };
+  const visa = profile.ireland?.visaStatus;
+  const questions = [
+    { question: "Tell me about yourself.", why: "Abertura de quase toda entrevista na Irlanda.", answer_tips: "90 segundos: quem você é profissionalmente, 2 conquistas ligadas a esta vaga e por que esta empresa." },
+    { question: `Why are you interested in this ${job.title} role${job.company ? ` at ${job.company}` : ""}?`, why: "Testa se você pesquisou a empresa.", answer_tips: "Cite algo concreto da empresa (produto, valores, notícia recente) e ligue a uma experiência sua." },
+    ...m.keywords_matched.slice(0, 4).map((k) => ({ question: `Can you give an example of your experience with ${k}?`, why: `A vaga pede ${k} e está no seu perfil.`, answer_tips: proof(k) })),
+    ...m.keywords_missing.slice(0, 2).map((k) => ({ question: `This role involves ${k}. How would you get up to speed?`, why: `A vaga cita ${k}, que não aparece no seu perfil.`, answer_tips: "Seja honesto: diga o que já fez de parecido, como aprende rápido (dê um exemplo) e um plano para as primeiras semanas." })),
+    { question: "Tell me about a time you dealt with a difficult situation at work.", why: "Pergunta comportamental clássica.", answer_tips: proof("") },
+    { question: "What are your salary expectations?", why: "Comum já na primeira conversa.", answer_tips: `Dê uma faixa em euros por ano (bruto)${job.salary ? `; o anúncio indica ${job.salary}` : ""}. Pesquise no Glassdoor/Hays Salary Guide Ireland.` },
+    { question: "What is your notice period / when could you start?", why: "Recrutadores irlandeses sempre perguntam.", answer_tips: "Responda com data concreta (ex.: “2 weeks' notice”)." },
+    ...(visa ? [{ question: "Do you have the right to work in Ireland?", why: "Pergunta obrigatória para o empregador.", answer_tips: visa === "needs_sponsorship" ? "Explique que precisa de employment permit e, se a função estiver na Critical Skills Occupations List, mencione isso." : visa === "stamp2" ? "Stamp 2: até 20h/semana no período letivo e 40h nas férias. Diga sua disponibilidade exata." : "Responda direto com seu status (ex.: “Yes, I hold Stamp 4 / EU citizen, no sponsorship needed”)." }] : []),
+  ];
+  return {
+    questions,
+    questions_to_ask: [
+      "What does success look like in the first 90 days?",
+      "How is the team structured and who would I work with most closely?",
+      "What are the next steps in the process?",
+    ],
+    tips: ["Entrevistas na Irlanda costumam ter 2–3 etapas (triagem por telefone, técnica/competências, cultural).", "Mande um e-mail de agradecimento até 24h depois."],
+  };
 }

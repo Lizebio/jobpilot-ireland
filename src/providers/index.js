@@ -102,12 +102,15 @@ const demo = {
 export const providers = [jooble, careerjet, remotive, freelancer, demo];
 
 // ---------- Importar vaga por URL (qualquer site) ----------
+const userErr = (m) => Object.assign(new Error(m), { status: 422 });
 export async function importFromUrl(url) {
-  const u = new URL(url);
-  if (!/^https?:$/.test(u.protocol)) throw new Error("URL inválida");
-  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[)/.test(u.hostname)) throw new Error("Endereço não permitido");
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 " + UA, Accept: "text/html" }, signal: AbortSignal.timeout(15000), redirect: "follow" });
-  if (!res.ok) throw new Error(`O site respondeu ${res.status}. Cole a descrição manualmente.`);
+  let u;
+  try { u = new URL(url); } catch { throw userErr("URL inválida"); }
+  if (!/^https?:$/.test(u.protocol)) throw userErr("URL inválida");
+  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[)/.test(u.hostname)) throw userErr("Endereço não permitido");
+  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 " + UA, Accept: "text/html" }, signal: AbortSignal.timeout(15000), redirect: "follow" })
+    .catch(() => { throw userErr("Não consegui abrir esse link. Cole a descrição manualmente."); });
+  if (!res.ok) throw userErr(`O site respondeu ${res.status}. Cole a descrição manualmente.`);
   const html = (await res.text()).slice(0, 3_000_000);
 
   const posting = findJobPosting(html);

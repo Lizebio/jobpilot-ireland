@@ -4,7 +4,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal } from "./heuristic.js";
+import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicInterviewPrep } from "./heuristic.js";
 export { heuristicMatch, detectVisa } from "./heuristic.js";
 
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
@@ -67,8 +67,26 @@ Irish CV conventions: 2 pages max, no photo, no date of birth, no marital status
 HARD RULE - honesty: you may select, reorder, merge and reword ONLY facts present in the candidate's master profile and knowledge bank. Never invent employers, titles, dates, degrees, certifications, metrics or skills. If the job asks for something the candidate lacks, list it in keywords_missing and give advice; do not add it to the CV.
 The knowledge bank holds real things the candidate knows/did that never made it onto a CV: surface the relevant ones into bullets, skills or projects when they fit the job.`;
 
+const aiError = (msg) => Object.assign(new Error(msg), { status: 502 });
+
 async function structured(schema, user, effort = "medium") {
-  const res = await client.beta.messages.parse({
+  let res;
+  try {
+    res = await callClaude(schema, user, effort);
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) throw aiError("A IA está com muita demanda agora. Tente de novo em 1 minuto.");
+    if (e instanceof Anthropic.AuthenticationError) throw aiError("Chave da IA inválida no servidor (ANTHROPIC_API_KEY).");
+    if (e instanceof Anthropic.APIError) throw aiError(`A IA não respondeu (${e.status ?? "rede"}). Tente de novo.`);
+    throw e;
+  }
+  if (res.stop_reason === "refusal") throw aiError("A IA recusou esta solicitação.");
+  if (res.stop_reason === "max_tokens") throw aiError("Resposta da IA incompleta. Tente de novo.");
+  if (!res.parsed_output) throw aiError("Resposta da IA em formato inválido. Tente de novo.");
+  return res.parsed_output;
+}
+
+function callClaude(schema, user, effort) {
+  return client.beta.messages.parse({
     model: MODEL,
     max_tokens: 16000,
     betas: ["server-side-fallback-2026-07-01"],
@@ -77,10 +95,6 @@ async function structured(schema, user, effort = "medium") {
     system: SYSTEM,
     messages: [{ role: "user", content: user }],
   });
-  if (res.stop_reason === "refusal") throw new Error("O modelo recusou esta solicitação.");
-  if (res.stop_reason === "max_tokens") throw new Error("Resposta truncada (max_tokens).");
-  if (!res.parsed_output) throw new Error("Resposta da IA em formato inválido.");
-  return res.parsed_output;
 }
 
 // ---------- API pública ----------
@@ -124,5 +138,17 @@ export async function importCVText(text) {
 export async function freelanceProposal(profile, gig) {
   if (!client) return { ...heuristicProposal(profile, gig), mode: "heuristic" };
   const out = await structured(LetterOut, `${profileBlock(profile)}\n${jobBlock(gig)}\nWrite a freelance proposal in the gig's language (max 180 words): restate the client's problem in one line, show 2 relevant proofs from the profile, propose a first step and ask one sharp question. Subject = short title.`, "low");
+  return { ...out, mode: "ai" };
+}
+
+const PrepOut = z.object({
+  questions: z.array(z.object({ question: z.string(), why: z.string(), answer_tips: z.string() })),
+  questions_to_ask: z.array(z.string()),
+  tips: z.array(z.string()),
+});
+export async function interviewPrep(profile, job) {
+  if (!client) return { ...heuristicInterviewPrep(profile, job), mode: "heuristic" };
+  const out = await structured(PrepOut, `${profileBlock(profile)}\n${jobBlock(job)}
+Prepare this candidate for the interview for THIS job in Ireland. Give 8-10 likely questions (in English, as the interviewer would ask them), mixing competency/behavioural, technical for the role, motivation and Irish-specific ones (right to work given visa status "${profile.ireland?.visaStatus || "unknown"}", notice period, salary in EUR). For each: "why" (why they ask it) and "answer_tips" with a concrete STAR outline built ONLY from real facts in the profile/knowledge bank. "why", "answer_tips" and "tips" in Brazilian Portuguese; "questions_to_ask" (3-4 smart questions for the candidate to ask) in English.`);
   return { ...out, mode: "ai" };
 }

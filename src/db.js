@@ -69,9 +69,22 @@ CREATE TABLE IF NOT EXISTS events (
   detail TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Quem tem acesso pago (por e-mail): liberado pelo Stripe, por código de convite ou pelo admin.
+CREATE TABLE IF NOT EXISTS entitlements (
+  email TEXT PRIMARY KEY,
+  status TEXT NOT NULL,                        -- active | canceled
+  source TEXT NOT NULL,                        -- stripe | invite | manual | legacy
+  stripe_customer TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id, kind);
 CREATE INDEX IF NOT EXISTS idx_apps_user ON applications(user_id, status);
 `);
+
+// Migrações simples para bancos criados por versões anteriores.
+for (const sql of ["ALTER TABLE applications ADD COLUMN prep TEXT"]) {
+  try { db.exec(sql); } catch { /* coluna já existe */ }
+}
 
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
 export const all = (sql, ...p) => db.prepare(sql).all(...p);

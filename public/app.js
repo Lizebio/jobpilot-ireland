@@ -26,7 +26,8 @@ async function api(path, opts = {}) {
   if (LOCAL) return local.localApi(path, opts);
   const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.startsWith("/api/auth")) { state.me = null; renderAuth(); throw new Error("Sessão expirada"); }
+  if (res.status === 401 && !path.startsWith("/api/auth") && !path.startsWith("/api/account")) { state.me = null; renderAuth(); throw new Error("Sessão expirada"); }
+  if (res.status === 402 && state.me) { state.me.hasAccess = false; renderPaywall(); throw new Error("Assinatura inativa"); }
   if (!res.ok) throw new Error(data.error || `Erro ${res.status}`);
   return data;
 }
@@ -46,6 +47,13 @@ document.addEventListener("keydown", (e) => e.key === "Escape" && !$("#modal").h
 
 const scoreBadge = (s) => `<div class="score ${s >= 70 ? "hi" : s >= 40 ? "mid" : "lo"}" title="Compatibilidade com seu perfil">${s ?? "–"}</div>`;
 const visaTag = (v) => v === 1 ? `<span class="tag ok">✓ oferece sponsorship</span>` : v === 0 ? `<span class="tag no">✗ exige permissão de trabalho</span>` : "";
+const toDate = (d) => new Date(d.replace(" ", "T") + (d.includes("Z") || d.includes("+") ? "" : "Z"));
+const fmtDate = (d) => (d ? toDate(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+function download(name, text, type = "application/json") {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 const ago = (d) => { if (!d) return ""; const days = Math.floor((Date.now() - new Date(d.replace(" ", "T") + (d.includes("Z") || d.includes("+") ? "" : "Z"))) / 864e5); return days <= 0 ? "hoje" : days === 1 ? "ontem" : `há ${days} dias`; };
 
 // ---------- auth ----------
@@ -63,15 +71,19 @@ function renderAuth(mode = "login") {
       <li>💼 <b>Freelance</b>: encontre projetos e gere propostas</li>
     </ul>
   </div>
-  <form class="card" id="authf">
+  <div><form class="card" id="authf">
     <h3>${mode === "login" ? "Entrar" : "Criar conta"}</h3>
-    ${mode === "register" ? `<label>Nome</label><input name="name" required>` : ""}
-    ${mode === "register" && state.inviteRequired ? `<label>Código de acesso</label><input name="invite" required placeholder="Recebido após a assinatura">` : ""}
+    ${mode === "register" && cfg().paymentLink ? `<p class="small muted" style="margin:0">Crie a conta e depois ative a assinatura${cfg().priceLabel ? ` (${esc(cfg().priceLabel)})` : ""}. Use o mesmo e-mail no pagamento.</p>` : ""}
+    ${mode === "register" ? `<label>Nome</label><input name="name" required autocomplete="name">` : ""}
+    ${mode === "register" && cfg().inviteRequired ? `<label>Código de acesso</label><input name="invite" required placeholder="Recebido após a assinatura">` : ""}
     <label>E-mail</label><input name="email" type="email" required autocomplete="email">
     <label>Senha</label><input name="password" type="password" required minlength="8" autocomplete="${mode === "login" ? "current-password" : "new-password"}">
     <div class="row" style="margin-top:16px"><button class="btn primary">${mode === "login" ? "Entrar" : "Criar conta"}</button><span class="spacer"></span>
     <a href="#" id="swap">${mode === "login" ? "Criar conta" : "Já tenho conta"}</a></div>
-  </form></div>`;
+    ${mode === "login" ? `<p class="small muted" style="margin:12px 0 0">Esqueceu a senha? ${cfg().contactEmail ? `Escreva para <a href="mailto:${esc(cfg().contactEmail)}">${esc(cfg().contactEmail)}</a>` : "Fale com o suporte"} que redefinimos para você.</p>` : ""}
+  </form>
+  ${cfg().paymentLink ? `<div class="card" style="text-align:center"><b>Ainda não é assinante?</b><p class="small muted" style="margin:6px 0 10px">${cfg().priceLabel ? esc(cfg().priceLabel) + " · " : ""}cancele quando quiser</p><a class="btn primary" href="${esc(cfg().paymentLink)}" target="_blank" rel="noopener">Assinar o JobPilot</a></div>` : ""}
+  <p class="small muted" style="text-align:center"><a href="privacy.html" target="_blank">Privacidade e termos</a></p></div></div>`;
   $("#swap").onclick = (e) => { e.preventDefault(); renderAuth(mode === "login" ? "register" : "login"); };
   $("#authf").onsubmit = async (e) => {
     e.preventDefault();
@@ -80,24 +92,41 @@ function renderAuth(mode = "login") {
   };
 }
 
+const cfg = () => state.config || {};
+
+function renderPaywall() {
+  const link = state.me.paymentLink ? `${state.me.paymentLink}${state.me.paymentLink.includes("?") ? "&" : "?"}prefilled_email=${encodeURIComponent(state.me.email)}` : "";
+  app.innerHTML = `<div class="auth" style="grid-template-columns:1fr;max-width:560px"><div class="card" style="text-align:center;padding:28px">
+    <div style="font-size:40px">☘</div><h1>Ative sua assinatura</h1>
+    <p class="sub">Olá, ${esc(state.me.name)}! Sua conta (${esc(state.me.email)}) está criada${state.me.plan?.status === "canceled" ? ", mas a assinatura foi cancelada" : ""}. Para usar o JobPilot, ative o acesso${cfg().priceLabel ? ` — ${esc(cfg().priceLabel)}` : ""}.</p>
+    ${link ? `<a class="btn primary" href="${esc(link)}" target="_blank" rel="noopener" style="font-size:16px;padding:10px 20px">Assinar agora</a>
+      <p class="small muted">Use o mesmo e-mail no pagamento. Depois de pagar, clique abaixo.</p>` : `<p class="muted">Fale com o suporte${cfg().contactEmail ? ` (${esc(cfg().contactEmail)})` : ""} para liberar seu acesso.</p>`}
+    <div class="row" style="justify-content:center;margin-top:10px"><button class="btn" id="pwcheck">🔄 Já paguei — verificar</button><button class="btn" id="pwout">Sair</button></div>
+    <p class="small muted" style="margin-top:16px"><a href="#" id="pwexport">Baixar meus dados</a> · <a href="privacy.html" target="_blank">Privacidade</a></p></div></div>`;
+  $("#pwcheck").onclick = (e) => busy(e.target, async () => { await boot(); if (!state.me?.hasAccess) toast("Pagamento ainda não confirmado. Aguarde 1 minuto e tente de novo.", true); });
+  $("#pwout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); state.me = null; renderAuth(); };
+  $("#pwexport").onclick = (e) => { e.preventDefault(); location.href = "/api/account/export"; };
+}
+
 // ---------- layout ----------
 const NAV = [["dashboard", "📊 Painel"], ["profile", "🧠 Perfil mestre"], ["search", "🔎 Buscar vagas"], ["jobs", "📌 Vagas salvas"], ["pipeline", "🗂️ Candidaturas"], ["freelance", "💼 Freelance"], ["help", "⚙️ Fontes & ajuda"]];
 function layout(view, html) {
+  const nav = [...NAV, ["account", LOCAL ? "💾 Meus dados" : "👤 Conta"], ...(state.me.isAdmin ? [["admin", "🛡️ Admin"]] : [])];
   app.innerHTML = `<div class="shell"><nav class="side"><div class="logo">☘ JobPilot<small>Ireland</small></div>
-  ${NAV.map(([k, l]) => `<a href="#/${k}" class="${k === view ? "active" : ""}">${l}</a>`).join("")}
-  <div class="foot">${esc(state.me.name)}<br>IA: ${state.me.aiEnabled ? "Claude ✓" : "modo heurístico"}<br>${LOCAL ? `<a href="#" id="backup" style="color:#8fb7b1">Backup dos dados</a>` : `<a href="#" id="logout" style="color:#8fb7b1">Sair</a>`}</div></nav>
+  ${nav.map(([k, l]) => `<a href="#/${k}" class="${k === view ? "active" : ""}">${l}</a>`).join("")}
+  <div class="foot">${esc(state.me.name)}<br>IA: ${state.me.aiEnabled ? "Claude ✓" : "modo heurístico"}${LOCAL ? "" : `<br><a href="#" id="logout" style="color:#8fb7b1">Sair</a>`}</div></nav>
   <main>${html}</main></div>`;
-  if (LOCAL) $("#backup").onclick = (e) => { e.preventDefault(); openBackup(); };
-  else $("#logout").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); renderAuth(); };
+  if (!LOCAL) $("#logout").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); state.me = null; renderAuth(); };
 }
 
 // ---------- painel ----------
 async function viewDashboard() {
-  const s = await api("/api/stats");
+  const [s, apps] = await Promise.all([api("/api/stats"), api("/api/applications")]);
+  const due = apps.filter((a) => a.followup_due);
   const profileOk = state.profile?.experience?.length && state.profile?.skills?.length;
   const weeks = [];
   for (let i = 7; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate() - d.getDay() + 1 - i * 7);
+    const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - i * 7);
     const key = d.toISOString().slice(0, 10);
     const hit = s.weekly.find((w) => Math.abs(new Date(w.start) - new Date(key)) < 4 * 864e5);
     weeks.push({ label: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }), n: hit?.n || 0 });
@@ -107,7 +136,9 @@ async function viewDashboard() {
   const maxF = Math.max(1, s.applied);
   layout("dashboard", `
   <h1>Olá, ${esc(state.me.name.split(" ")[0])} 👋</h1><p class="sub">Seu funil de candidaturas.</p>
-  ${!profileOk ? `<div class="hint">Comece pelo <a href="#/profile">Perfil mestre</a>: quanto mais você registrar (inclusive o que não está no seu CV atual), melhores os CVs adaptados.</div>` : ""}
+  ${!profileOk ? `<div class="hint">Comece pelo <a href="#/profile">Perfil mestre</a>: quanto mais você registrar (inclusive o que não está no seu CV atual), melhores os CVs adaptados. Você também pode <a href="#/profile/import">importar seu CV em PDF</a> ou <a href="#" id="trysample">testar com um perfil de exemplo</a>.</div>` : ""}
+  ${due.length ? `<div class="card" style="border-color:#f59e0b"><h3>✉️ Hora do follow-up (${due.length})</h3><p class="small muted" style="margin-top:-6px">Enviadas há ${state.me.followupDays || 7}+ dias sem resposta. Um e-mail curto aumenta a chance de retorno.</p>
+    ${due.slice(0, 5).map((a) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${esc(a.title)}</b> · ${esc(a.company || "")} <span class="muted small">enviada ${ago(a.applied_at)}</span></span><span class="spacer"></span><a class="btn sm" href="#/pipeline/${a.id}">Preparar follow-up</a></div>`).join("")}</div>` : ""}
   <div class="grid g4" style="margin-bottom:16px">
     <div class="kpi"><div class="v">${s.applied}</div><div class="l">Candidaturas enviadas</div><div class="h">${s.appliedThisWeek} nos últimos 7 dias</div></div>
     <div class="kpi"><div class="v">${s.responseRate}%</div><div class="l">Taxa de resposta</div><div class="h">${s.responded} responderam${s.avgDaysToResponse ? ` · ~${s.avgDaysToResponse} dias` : ""}</div></div>
@@ -132,7 +163,21 @@ async function viewDashboard() {
       <p class="small muted">Use isto para decidir: vale mais aplicar em menos vagas com match alto?</p>` : `<p class="muted">Aparece depois das primeiras candidaturas.</p>`}</div>
   </div>
   <div class="card"><h3>Status atual</h3><div class="row">${Object.entries(s.byStatus).map(([k, n]) => `<span class="tag">${STATUS[k]}: <b>${n}</b></span>`).join("")}</div></div>`);
+  if ($("#trysample")) $("#trysample").onclick = (e) => { e.preventDefault(); loadSample(); };
 }
+
+async function loadSample() {
+  const has = state.profile?.experience?.length || state.profile?.skills?.length;
+  if (has && !confirm("Isto substitui o perfil atual pelo perfil de exemplo. Continuar?")) return;
+  const { SAMPLE_PROFILE } = await import("./sample-profile.js");
+  state.profile = structuredClone(SAMPLE_PROFILE);
+  await saveProfile();
+  if (LOCAL) state.me = await api("/api/me");
+  toast("Perfil de exemplo carregado ✓ — agora busque vagas e prepare candidaturas");
+  goProfile();
+}
+// Vai para a aba principal do perfil (mesmo se o endereço já for #/profile).
+function goProfile() { if (location.hash === "#/profile") viewProfile("base", true); else location.hash = "#/profile"; }
 
 // ---------- perfil ----------
 const getPath = (o, p) => p.split(".").reduce((a, k) => a?.[k], o);
@@ -179,8 +224,10 @@ async function viewProfile(tab = "base", reload = false) {
     ${p.knowledgeBank.map((k, i) => `<div class="repeat">${field("O que você sabe/fez", `knowledgeBank.${i}.text`, "textarea", "Ex.: Organizei a logística de um evento com 300 pessoas na igreja da comunidade")}
       ${chips("Tags", `knowledgeBank.${i}.tags`, "Ex.: logistics, event management")}<div class="row end"><button class="btn sm danger" data-del="knowledgeBank.${i}">Remover</button></div></div>`).join("")}
     <button class="btn" data-add="knowledgeBank">+ Adicionar item</button>`;
-  if (tab === "import") body = `<p>Cole o texto do seu CV atual (copie do PDF/Word). ${state.me.aiEnabled ? "A IA estrutura tudo no perfil." : "<b>Sem IA configurada</b>, extraímos só competências e o resumo."} Você revisa antes de salvar.</p>
-    <textarea id="cvtext" rows="14" placeholder="Cole o CV aqui…"></textarea><div class="row" style="margin-top:10px"><button class="btn primary" id="doimport">Importar para o perfil</button></div>`;
+  if (tab === "import") body = `<p>${state.me.aiEnabled ? "A IA lê seu CV e preenche o perfil inteiro (experiências, formação, skills)." : "<b>Sem IA configurada</b>: extraímos o resumo e as competências; complete as experiências nas outras abas."} Você revisa antes de salvar.</p>
+    <div class="row" style="margin-bottom:12px"><label class="btn primary" style="margin:0;color:#fff">📄 Enviar arquivo do CV (${LOCAL ? "TXT" : "PDF ou TXT"})<input type="file" id="cvfile" accept="${LOCAL ? ".txt,text/plain" : ".pdf,.txt,application/pdf,text/plain"}" hidden></label>
+      <span class="muted small">ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">✨ Usar perfil de exemplo</button></div>
+    <textarea id="cvtext" rows="12" placeholder="Cole o texto do CV aqui…"></textarea><div class="row" style="margin-top:10px"><button class="btn primary" id="doimport">Importar texto para o perfil</button></div>`;
 
   layout("profile", `<div class="row"><div><h1>Perfil mestre</h1><p class="sub">A base de onde saem todos os seus CVs.</p></div><span class="spacer"></span><button class="btn primary" id="saveprof">💾 Salvar perfil</button></div>
   <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="card" id="pform">${body}</div>`);
@@ -212,10 +259,17 @@ async function viewProfile(tab = "base", reload = false) {
   });
   $$("[data-tab]").forEach((b) => (b.onclick = () => viewProfile(b.dataset.tab)));
   $("#saveprof").onclick = (e) => busy(e.target, async () => { await saveProfile(); toast("Perfil salvo ✓"); });
+  const imported = async (r) => { state.profile = r.profile; await saveProfile(); toast(`CV importado (${r.mode === "ai" ? "IA" : "básico"}) — revise as abas`); goProfile(); };
   const imp = $("#doimport");
-  if (imp) imp.onclick = () => busy(imp, async () => {
-    const r = await api("/api/profile/import", { method: "POST", body: { text: $("#cvtext").value } });
-    state.profile = r.profile; await saveProfile(); toast(`CV importado (${r.mode === "ai" ? "IA" : "básico"}) — revise as abas`); viewProfile("base");
+  if (imp) imp.onclick = () => busy(imp, async () => imported(await api("/api/profile/import", { method: "POST", body: { text: $("#cvtext").value } })));
+  if ($("#sample")) $("#sample").onclick = () => loadSample();
+  const file = $("#cvfile");
+  if (file) file.onchange = () => busy(file.parentElement, async () => {
+    const f = file.files[0]; if (!f) return;
+    if (f.size > 8 * 1024 * 1024) throw new Error("Arquivo maior que 8 MB");
+    if (LOCAL || /\.txt$/i.test(f.name)) return imported(await api("/api/profile/import", { method: "POST", body: { text: await f.text() } }));
+    const data = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = fail; r.readAsDataURL(f); });
+    imported(await api("/api/profile/import-file", { method: "POST", body: { filename: f.name, data } }));
   });
 }
 async function saveProfile() {
@@ -369,7 +423,8 @@ async function viewPipeline(openId) {
   <div class="kanban">${KANBAN.map((s) => `<div class="col" data-col="${s}"><h4>${STATUS[s]}<span>${apps.filter((a) => a.status === s || (s === "ready" && a.status === "draft")).length}</span></h4>
     ${apps.filter((a) => a.status === s || (s === "ready" && a.status === "draft")).map((a) => `<div class="kcard" draggable="true" data-app="${a.id}">
       <div class="t">${esc(a.title)}</div><div class="c">${esc(a.company || "")}</div>
-      <div class="c">${a.kind === "freelance" ? "💼 " : ""}${a.match_score != null ? `match ${a.match_score} · ` : ""}${a.applied_at ? "enviada " + ago(a.applied_at) : "atualizada " + ago(a.updated_at)}</div></div>`).join("")}</div>`).join("")}</div>`);
+      <div class="c">${a.kind === "freelance" ? "💼 " : ""}${a.match_score != null ? `match ${a.match_score} · ` : ""}${a.applied_at ? "enviada " + ago(a.applied_at) : "atualizada " + ago(a.updated_at)}</div>
+      ${a.followup_due ? `<span class="tag miss">✉️ follow-up</span>` : ""}</div>`).join("")}</div>`).join("")}</div>`);
   let drag;
   $$(".kcard").forEach((c) => { c.ondragstart = () => (drag = c.dataset.app); c.onclick = () => openApplication(+c.dataset.app); });
   $$(".col").forEach((col) => {
@@ -396,8 +451,9 @@ async function openApplication(id) {
       ${j.url ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">↗ 2. Abrir anúncio</a>` : ""}
       ${mailto ? `<a class="btn" href="${mailto}">📧 Enviar por e-mail (${esc(j.apply_email)})</a>` : ""}
       ${a.applied_at ? `<span class="tag ok">Enviada ${ago(a.applied_at)}</span>` : `<button class="btn primary" id="markap">✅ 3. Marquei como enviada</button>`}
-    </div></div>
-  ${cv ? `<div class="tabs"><button class="on" data-t="cv">CV adaptado</button><button data-t="letter">Carta</button><button data-t="hist">Histórico & notas</button></div>` : `<div class="tabs"><button class="on" data-t="letter">Proposta</button><button data-t="hist">Histórico & notas</button></div>`}
+      ${a.applied_at && !isF ? `<button class="btn ${a.followup_due ? "primary" : ""}" id="fu">✉️ Follow-up${a.followup_due ? " (recomendado)" : ""}</button>` : ""}
+    </div><div id="fubox"></div></div>
+  ${cv ? `<div class="tabs"><button class="on" data-t="cv">CV adaptado</button><button data-t="letter">Carta</button><button data-t="prep">🎤 Entrevista</button><button data-t="hist">Histórico & notas</button></div>` : `<div class="tabs"><button class="on" data-t="letter">Proposta</button><button data-t="hist">Histórico & notas</button></div>`}
   <div id="tabbody"></div>
   <div class="row" style="margin-top:14px"><button class="btn danger" id="delapp">Excluir candidatura</button><span class="spacer"></span><button class="btn" id="regen">🔄 Regerar CV e carta</button><button class="btn primary" id="saveapp">💾 Salvar edições</button></div>`);
 
@@ -410,12 +466,17 @@ async function openApplication(id) {
       <label>Resumo</label><textarea data-cv="summary" rows="4">${esc(draft.cv.summary)}</textarea>
       <label>Skills (separadas por vírgula)</label><input data-cv="skills" value="${esc(draft.cv.skills.join(", "))}">
       ${draft.cv.experience.map((e, i) => `<label>${esc(e.role)} — ${esc(e.company)} (um bullet por linha)</label><textarea data-exp="${i}" rows="5">${esc(e.bullets.join("\n"))}</textarea>`).join("")}`,
+    prep: () => a.prep ? prepHtml(a.prep) : `<div class="hint">Gere as perguntas mais prováveis para esta vaga e como responder com <b>exemplos reais do seu perfil</b> (método STAR)${state.me.aiEnabled ? "" : " — no modo sem IA, a partir das palavras-chave da vaga"}.</div><button class="btn primary" id="genprep">🎤 Preparar para a entrevista</button>`,
     letter: () => `<label>Assunto</label><input data-l="subject" value="${esc(draft.letter.subject)}"><label>Texto</label><textarea data-l="body" rows="16">${esc(draft.letter.body)}</textarea>`,
     hist: () => `<label>Notas (contato do recrutador, salário pedido, perguntas da entrevista…)</label><textarea id="notes" rows="5">${esc(draft.notes)}</textarea>
-      <label>Linha do tempo</label><div class="timeline">${a.events.map((ev) => `<div>${esc(ev.created_at)} — ${esc(ev.detail || ev.type)}</div>`).join("")}</div>
+      <label>Linha do tempo</label><div class="timeline">${a.events.map((ev) => `<div>${esc(fmtDate(ev.created_at))} — ${esc(ev.detail || ev.type)}</div>`).join("")}</div>
       <label>Descrição da vaga</label><pre class="desc">${esc(j.description)}</pre>`,
   };
-  const show = (t) => { $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === t)); $("#tabbody").innerHTML = tabs[t](); };
+  const show = (t) => {
+    $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === t)); $("#tabbody").innerHTML = tabs[t]();
+    const gen = $("#genprep");
+    if (gen) gen.onclick = () => busy(gen, async () => { a.prep = await api(`/api/applications/${id}/interview-prep`, { method: "POST" }); show("prep"); });
+  };
   show(cv ? "cv" : "letter");
   $$(".tabs button").forEach((b) => (b.onclick = () => show(b.dataset.t)));
   $("#tabbody").addEventListener("input", (e) => {
@@ -432,28 +493,83 @@ async function openApplication(id) {
   $("#copyl").onclick = async () => { await navigator.clipboard.writeText(`${draft.letter.body}`); toast("Copiado ✓"); };
   $("#regen").onclick = (e) => busy(e.target, async () => { if (!confirm("Regerar substitui as edições. Continuar?")) return; await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); openApplication(id); });
   $("#delapp").onclick = async () => { if (confirm("Excluir candidatura (a vaga continua salva)?")) { await api(`/api/applications/${id}`, { method: "DELETE" }); closeModal(); } };
+  if ($("#fu")) $("#fu").onclick = (e) => busy(e.target, async () => {
+    const f = await api(`/api/applications/${id}/followup`, { method: "POST" });
+    const to = j.apply_email ? `mailto:${j.apply_email}?subject=${encodeURIComponent(f.subject)}&body=${encodeURIComponent(f.body)}` : "";
+    $("#fubox").innerHTML = `<label>Assunto</label><input id="fus" value="${esc(f.subject)}"><label>E-mail de follow-up (envie ao recrutador ou responda o e-mail da candidatura)</label><textarea id="fub" rows="10">${esc(f.body)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" id="fucopy">📋 Copiar</button>${to ? `<a class="btn" href="${to}">📧 Abrir no e-mail</a>` : ""}<button class="btn primary" id="fusent">✅ Marquei que enviei</button></div>`;
+    $("#fucopy").onclick = async () => { await navigator.clipboard.writeText(`${$("#fus").value}\n\n${$("#fub").value}`); toast("Copiado ✓"); };
+    $("#fusent").onclick = async () => { await api(`/api/applications/${id}/followup`, { method: "POST", body: { sent: true } }); toast("Follow-up registrado ✓"); openApplication(id); };
+  });
 }
 
-// ---------- backup (versão estática) ----------
-function openBackup() {
-  openModal(`<h1>Backup dos dados</h1><p class="sub">Na versão de demonstração seus dados ficam só neste navegador. Baixe um backup de vez em quando — e use-o para levar tudo para outro computador.</p>
-    <div class="row"><button class="btn primary" id="bexp">⬇️ Baixar backup</button><label class="btn" style="margin:0;font-weight:400">⬆️ Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div>`);
-  $("#bexp").onclick = () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([local.exportData()], { type: "application/json" }));
-    a.download = `jobpilot-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+function prepHtml(p) {
+  return `<div class="row"><span class="muted small">${p.mode === "ai" ? "Gerado pela IA a partir do seu perfil" : "Gerado sem IA a partir das palavras-chave"}</span><span class="spacer"></span><button class="btn sm" id="genprep">🔄 Gerar de novo</button></div>
+    ${p.questions.map((q, i) => `<div class="repeat"><b>${i + 1}. ${esc(q.question)}</b><div class="small muted" style="margin:4px 0">${esc(q.why)}</div><div>${esc(q.answer_tips)}</div></div>`).join("")}
+    <label>Perguntas para você fazer no fim</label><ul>${p.questions_to_ask.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>
+    ${p.tips?.length ? `<div class="hint">${p.tips.map(esc).join("<br>")}</div>` : ""}`;
+}
+
+// ---------- conta / meus dados ----------
+async function viewAccount() {
+  if (LOCAL) {
+    layout("account", `<h1>Meus dados</h1><p class="sub">Nesta versão tudo fica guardado só neste navegador.</p>
+      <div class="card"><h3>Backup</h3><p>Baixe um backup de vez em quando — e use-o para levar tudo para outro computador ou navegador.</p>
+        <div class="row"><button class="btn primary" id="bexp">⬇️ Baixar backup</button><label class="btn" style="margin:0;font-weight:400">⬆️ Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div></div>
+      <div class="card"><h3>Apagar tudo</h3><p class="muted">Remove perfil, vagas e candidaturas deste navegador. Não dá para desfazer (a não ser com um backup).</p><button class="btn danger" id="wipe">Apagar todos os dados</button></div>`);
+    $("#bexp").onclick = () => download(`jobpilot-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
+    $("#bimp").onchange = async (e) => {
+      try { local.importData(await e.target.files[0].text()); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Backup restaurado ✓"); location.hash = "#/dashboard"; }
+      catch (x) { toast(x.message, true); }
+    };
+    $("#wipe").onclick = async () => { if (confirm("Apagar TODOS os dados deste navegador?")) { local.wipe(); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Dados apagados"); location.hash = "#/profile"; } };
+    return;
+  }
+  const me = state.me = await api("/api/me");
+  const plan = !me.plan ? "Acesso livre" : me.plan.status === "active" ? `Ativa (${{ stripe: "assinatura", invite: "código de acesso", manual: "liberada pelo suporte", legacy: "conta antiga" }[me.plan.source] || me.plan.source})` : "Cancelada";
+  layout("account", `<h1>Conta</h1><p class="sub">${esc(me.name)} · ${esc(me.email)}</p>
+    <div class="card"><h3>Assinatura</h3><p>${me.isAdmin ? "Administrador (acesso total)" : esc(plan)}</p>${me.paymentLink && !me.isAdmin ? `<p class="small muted">Para cancelar ou trocar o cartão, use o link do recibo de pagamento enviado por e-mail${cfg().contactEmail ? ` ou escreva para ${esc(cfg().contactEmail)}` : ""}.</p>` : ""}</div>
+    <form class="card" id="pwf"><h3>Trocar senha</h3><div class="grid g2"><div><label>Senha atual</label><input type="password" name="current" required autocomplete="current-password"></div>
+      <div><label>Nova senha (8+ caracteres)</label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary">Salvar nova senha</button></div></form>
+    <div class="card"><h3>Seus dados (GDPR)</h3><p>Baixe uma cópia completa de tudo o que guardamos sobre você: perfil, vagas, candidaturas e histórico.</p><a class="btn" href="/api/account/export">⬇️ Baixar meus dados (JSON)</a>
+      <p class="small muted"><a href="privacy.html" target="_blank">Política de privacidade e termos</a></p></div>
+    <div class="card" style="border-color:#fecaca"><h3>Excluir conta</h3><p class="muted">Apaga sua conta e todos os dados, na hora e para sempre. ${me.plan?.source === "stripe" ? "Isso não cancela a cobrança: cancele a assinatura pelo link do recibo." : ""}</p><button class="btn danger" id="delacc">Excluir minha conta</button></div>`);
+  $("#pwf").onsubmit = (e) => { e.preventDefault(); const body = Object.fromEntries(new FormData(e.target));
+    busy(e.submitter, async () => { await api("/api/account/password", { method: "POST", body }); e.target.reset(); toast("Senha alterada ✓"); }); };
+  $("#delacc").onclick = () => {
+    openModal(`<h1>Excluir conta</h1><p>Digite sua senha para confirmar. <b>Não há como desfazer.</b></p><input type="password" id="delpw" autocomplete="current-password"><div class="row" style="margin-top:12px"><button class="btn danger" id="delgo">Excluir definitivamente</button></div>`);
+    $("#delgo").onclick = (e) => busy(e.target, async () => { await api("/api/account", { method: "DELETE", body: { password: $("#delpw").value } }); state.me = null; $("#modal").hidden = true; location.hash = ""; renderAuth(); toast("Conta excluída"); });
   };
-  $("#bimp").onchange = async (e) => {
-    try { local.importData(await e.target.files[0].text()); toast("Backup restaurado ✓"); state.profile = await api("/api/profile"); closeModal(); }
-    catch (x) { toast(x.message, true); }
-  };
+}
+
+// ---------- administração ----------
+async function viewAdmin() {
+  const d = await api("/api/admin/users");
+  layout("admin", `<h1>Administração</h1><p class="sub">${d.totals.users} usuários · ${d.totals.active} com acesso · ${d.totals.applied} candidaturas enviadas no total${d.accessControl ? "" : " · <b>cobrança desligada</b> (defina PAYMENT_LINK_URL / STRIPE_WEBHOOK_SECRET ou INVITE_CODES)"}</p>
+    <form class="card row" id="grantf"><div style="flex:1;min-width:220px"><input name="email" type="email" required placeholder="email@cliente.com"></div><button class="btn primary">Liberar acesso</button><span class="small muted">Funciona antes ou depois de a pessoa criar a conta.</span></form>
+    <div class="card" style="overflow-x:auto"><table><tr><th>Nome</th><th>E-mail</th><th>Desde</th><th>Acesso</th><th>Origem</th><th>Preparadas</th><th>Enviadas</th><th></th></tr>
+      ${d.users.map((u) => `<tr><td>${esc(u.name)}${u.isAdmin ? ' <span class="tag brand">admin</span>' : ""}</td><td>${esc(u.email)}</td><td>${esc((u.created_at || "").slice(0, 10))}</td>
+        <td>${u.access ? '<span class="tag ok">ativo</span>' : '<span class="tag no">bloqueado</span>'}</td><td>${esc(u.entitlement?.source || "—")}</td><td>${u.prepared}</td><td>${u.applied}</td>
+        <td class="row" style="flex-wrap:nowrap">${u.isAdmin ? "" : u.access ? `<button class="btn sm" data-revoke="${esc(u.email)}">Bloquear</button>` : `<button class="btn sm" data-grant="${esc(u.email)}">Liberar</button>`}<button class="btn sm" data-reset="${esc(u.email)}">Nova senha</button></td></tr>`).join("")}</table></div>
+    ${d.pendingEntitlements.length ? `<div class="card"><h3>Pagaram/liberados, mas ainda sem conta</h3>${d.pendingEntitlements.map((e) => `<div>${esc(e.email)} — ${esc(e.status)} (${esc(e.source)})</div>`).join("")}</div>` : ""}`);
+  $("#grantf").onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { await api("/api/admin/grant", { method: "POST", body: { email: new FormData(e.target).get("email") } }); toast("Acesso liberado ✓"); viewAdmin(); }); };
+  $("main").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.grant) busy(b, async () => { await api("/api/admin/grant", { method: "POST", body: { email: b.dataset.grant } }); viewAdmin(); });
+    if (b.dataset.revoke && confirm(`Bloquear ${b.dataset.revoke}?`)) busy(b, async () => { await api("/api/admin/revoke", { method: "POST", body: { email: b.dataset.revoke } }); viewAdmin(); });
+    if (b.dataset.reset && confirm(`Gerar nova senha para ${b.dataset.reset}?`)) busy(b, async () => {
+      const r = await api("/api/admin/reset-password", { method: "POST", body: { email: b.dataset.reset } });
+      openModal(`<h1>Nova senha</h1><p>Envie para <b>${esc(b.dataset.reset)}</b> e peça para trocar em Conta → Trocar senha:</p><pre class="desc" style="font-size:18px">${esc(r.tempPassword)}</pre>`);
+    });
+  });
 }
 
 // ---------- ajuda ----------
 async function viewHelp() {
   state.sources = await api("/api/sources");
   layout("help", `<h1>Fontes & ajuda</h1><p class="sub">Como o JobPilot encontra vagas e por que não “aplica sozinho” no LinkedIn.</p>
-  ${LOCAL ? `<div class="warnbox"><b>Versão de demonstração (GitHub Pages).</b> Tudo roda no seu navegador e os dados ficam só nele: use “Backup dos dados” no menu para salvar ou levar para outro computador. Sem IA, busca real de vagas nem importação por link — esses recursos estão na versão com servidor.</div>` : ""}
+  ${LOCAL ? `<div class="warnbox"><b>Versão de demonstração (GitHub Pages).</b> Tudo roda no seu navegador e os dados ficam só nele: use “Meus dados” no menu para salvar ou levar para outro computador. Sem IA, busca real de vagas nem importação por link — esses recursos estão na versão com servidor.</div>` : ""}
   <div class="card"><h3>Fontes conectadas</h3><table><tr><th>Fonte</th><th>Tipo</th><th>Status</th></tr>
     ${state.sources.map((s) => `<tr><td>${esc(s.label)}</td><td>${s.kind === "job" ? "Emprego" : "Freelance"}</td><td>${s.enabled ? `<span class="tag ok">✓ ativa</span>` : `<span class="tag">sem chave</span>`}</td></tr>`).join("")}
     <tr><td>Qualquer site via link (LinkedIn, IrishJobs, Jobs.ie, Indeed, Publicjobs, Greenhouse, Lever, Workday)</td><td>Emprego</td><td><span class="tag ok">✓ ativa</span></td></tr></table>
@@ -474,12 +590,14 @@ async function route() {
   const [, view = "dashboard", arg] = location.hash.split("/");
   try {
     if (view === "dashboard") await viewDashboard();
-    else if (view === "profile") await viewProfile("base", true);
+    else if (view === "profile") await viewProfile(arg || "base", true);
     else if (view === "search") await viewSearch("job");
     else if (view === "freelance") await viewSearch("freelance");
     else if (view === "jobs") await viewJobs();
     else if (view === "pipeline") await viewPipeline(arg);
     else if (view === "help") await viewHelp();
+    else if (view === "account") await viewAccount();
+    else if (view === "admin" && state.me.isAdmin) await viewAdmin();
     else location.hash = "#/dashboard";
   } catch (e) { if (state.me) toast(e.message, true); }
 }
@@ -492,8 +610,9 @@ async function boot() {
     else if (!location.hash) location.hash = "#/dashboard"; else route();
     return;
   }
-  state.inviteRequired ??= (await fetch("/api/config").then((r) => r.json()).catch(() => ({}))).inviteRequired;
+  state.config ??= await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
   try { state.me = await api("/api/me"); } catch { return renderAuth(); }
+  if (!state.me.hasAccess) return renderPaywall();
   state.profile = await api("/api/profile");
   if (!location.hash) location.hash = "#/dashboard"; else route();
 }
