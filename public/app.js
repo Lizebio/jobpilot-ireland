@@ -2,6 +2,7 @@
 import { esc, icon } from "./ui.js";
 import { landingHtml } from "./landing.js";
 import { mountAuth } from "./auth.js";
+import { liquidEdge, liquidBlob } from "./liquid.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -156,6 +157,8 @@ function renderLanding() {
     goAuth(b.dataset.go === "login" ? "login" : "register");
   };
   revealOnScroll(app);
+  const blob = app.querySelector(".blob"); if (blob) liquidBlob(blob);
+  const nav = app.querySelector(".lp-nav"); if (nav) { const on = () => nav.classList.toggle("scrolled", scrollY > 10); addEventListener("scroll", on, { passive: true }); on(); }
   window.scrollTo(0, 0);
 }
 // Muda a URL; o hashchange mostra a tela (ou só troca o modo, com a animação, se ela já estiver aberta).
@@ -223,7 +226,7 @@ function layout(view, html) {
         <button class="btn ghost sm" id="logout" title="Sair" aria-label="Sair" style="margin-left:auto">${icon("logout")}</button></div></div></aside>
     <header class="topbar">${brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge" data-upgrade style="border:0;cursor:pointer">${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
-    <main id="main">${html}</main>
+    <main id="main"><svg class="liq-edge" aria-hidden="true" preserveAspectRatio="none"><path/></svg>${html}</main>
     <nav class="tabbar">${[["dashboard", "home", "Início"], ["search", "search", "Buscar"], ["pipeline", "board", "Candidaturas"], ["profile", "user", "Perfil"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""}" data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
       <button id="moreb" class="${["jobs", "freelance", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
     <div class="sheet" id="sheet"><div>${NAV.slice(4).map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
@@ -231,6 +234,7 @@ function layout(view, html) {
   if ($("#logout")) $("#logout").onclick = out;
   if ($("#logout2")) $("#logout2").onclick = out;
   countUp($("#main"));
+  liquidEdge($(".liq-edge"));
   $("#moreb").onclick = () => $("#sheet").classList.add("open");
   $("#sheet").onclick = (e) => { if (e.target.id === "sheet" || e.target.closest("a")) $("#sheet").classList.remove("open"); };
   refreshBadge();

@@ -1,5 +1,6 @@
 // Página inicial (vendas). Usada no site com servidor (visitante sem login) e na versão gratuita do navegador.
 import { icon, esc } from "./ui.js";
+import { art } from "./auth.js";
 
 export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = false, appUrl = "", contactEmail = "" } = {}) {
   const cta = `<button class="btn primary lg" data-go="start">Começar grátis ${icon("arrow")}</button>`;
@@ -18,18 +19,17 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
       <p class="trust">${icon("check")} Grátis para começar ${icon("check")} Sem cartão ${icon("check")} Em português</p>
     </div>
     <div class="hero-art" aria-hidden="true">
-      <div class="mock m1"><div class="mock-top"><span class="ring-mini">92</span><div><b>Customer Support Specialist</b><small>Fintech Dublin · Dublin 2 · remoto/híbrido</small></div></div>
-        <div class="mock-tags"><span class="tag ok">Zendesk</span><span class="tag ok">CRM</span><span class="tag ok">Portuguese</span><span class="tag ok">English C1</span><span class="tag miss">Salesforce?</span></div>
-        <div class="mock-line w90"></div><div class="mock-line w70"></div><div class="mock-line w80"></div>
+      <div class="blob">${art()}</div>
+      <div class="mock m1"><div class="mock-top"><span class="ring-mini">92</span><div><b>Customer Support Specialist</b><small>Fintech Dublin · Dublin 2 · híbrido</small></div></div>
+        <div class="mock-tags"><span class="tag ok">Zendesk</span><span class="tag ok">CRM</span><span class="tag ok">Portuguese</span><span class="tag miss">Salesforce?</span></div>
         <div class="mock-btn">${icon("sparkle")} CV + carta prontos</div></div>
       <div class="mock m2"><span class="eyebrow">Esta semana</span><div class="mock-kpis"><div><b>12</b><small>enviadas</small></div><div><b>33%</b><small>responderam</small></div><div><b>2</b><small>entrevistas</small></div></div></div>
-      <div class="mock m3"><span class="sdot" style="background:var(--gold)"></span> Entrevista quinta, 10h <small>Barista · Two Fifty Square</small></div>
     </div>
   </section>
 
   <section class="strip" data-reveal><span>Feito para quem tem</span><b>Stamp 2</b><b>Stamp 1G</b><b>Stamp 4</b><b>Critical Skills</b><b>Passaporte europeu</b></section>
 
-  <section class="lp-sec pain">
+  <section class="lp-sec pain island">
     <div class="pain-item" data-reveal><span class="num"><span data-count="45">45</span> min</span><p>é quanto leva adaptar um CV à mão para <b>uma</b> vaga. Com o JobPilot: segundos.</p></div>
     <div class="pain-item" data-reveal style="--d:.1s"><span class="num">1 CV</span><p>igual para todas as vagas é o motivo nº 1 de silêncio. Recrutador na Irlanda filtra por palavras da vaga.</p></div>
     <div class="pain-item" data-reveal style="--d:.2s"><span class="num">?</span><p>"Para quem eu já mandei? Quem respondeu?" Sem controle, você perde follow-ups e entrevistas.</p></div>
@@ -43,7 +43,7 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
       <div data-reveal style="--d:0.24s"><span class="k">04</span>${icon("board", "lg")}<b>Acompanhe até a oferta</b><p>Quadro de candidaturas, lembrete de follow-up, preparação para entrevista e painel com seus números.</p></div>
     </div></section>
 
-  <section class="lp-sec" id="recursos"><span class="eyebrow">Recursos</span><h2 class="lp-h2" data-reveal>Tudo o que uma busca de emprego <em class="s">precisa</em>.</h2>
+  <section class="lp-sec island" id="recursos"><span class="eyebrow">Recursos</span><h2 class="lp-h2" data-reveal>Tudo o que uma busca de emprego <em class="s">precisa</em>.</h2>
     <div class="feat">
       ${[["brain", "Perfil mestre", "Tudo o que você sabe num lugar só, inclusive o que estava fora do CV. A base de todos os currículos."],
         ["globe", "Filtro de visto", "Detecta vagas que oferecem sponsorship ou exigem permissão de trabalho, e respeita as 20h do Stamp 2."],
@@ -70,7 +70,7 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
     </div>
     <p class="muted small center">Pagamento seguro pelo Stripe. Um mês costuma bastar para chegar às primeiras entrevistas.</p></section>
 
-  <section class="lp-sec faq" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
+  <section class="lp-sec faq island" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
     ${[["Preciso saber usar computador bem?", "Não. Você envia o seu CV atual (ou responde algumas perguntas) e o app guia cada passo, com um botão de \"próximo passo\" sempre à vista. Funciona no celular."],
       ["O JobPilot inventa experiência no meu CV?", "Nunca. Ele só escolhe, reorganiza e reescreve o que você contou. Quando a vaga pede algo que você não tem, ele mostra como \"faltando\" para você decidir."],
       ["Ele se candidata sozinho no LinkedIn?", "Não, de propósito: isso viola as regras dos sites e derruba contas. Ele prepara tudo e você envia com um clique em cada vaga."],
@@ -80,7 +80,7 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
       ["Posso cancelar?", "Sim, a qualquer momento, sem multa. Seus dados continuam disponíveis e você pode baixá-los ou apagá-los quando quiser."],
     ].map(([q, a], n) => `<details data-reveal style="--d:${n * 0.04}s"><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
 
-  <section class="final" data-reveal><h2>Sua próxima entrevista começa com <em class="s">um CV certo</em>.</h2><p>Leva 2 minutos para montar o perfil e ver o primeiro CV adaptado.</p>${cta.replace("btn primary", "btn gold")}</section>
+  <section class="final island" data-reveal><h2>Sua próxima entrevista começa com <em class="s">um CV certo</em>.</h2><p>Leva 2 minutos para montar o perfil e ver o primeiro CV adaptado.</p>${cta}</section>
 
   <footer class="lp-foot"><a class="brand" href="#"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></a>
     <span class="spacer"></span><a href="privacy.html">Privacidade e termos</a>${contactEmail ? `<a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : ""}<span class="muted">© ${new Date().getFullYear()} JobPilot Ireland</span></footer>

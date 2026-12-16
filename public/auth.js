@@ -39,7 +39,7 @@ function smoothPath(pts) {
   return d;
 }
 
-function art() {
+export function art() {
   // Ilustração original: céu, colinas irlandesas, cidade ao fundo, avião de papel em voo e cartões de CV flutuando.
   return `<svg class="ill" viewBox="0 0 420 380" aria-hidden="true">
   <defs>
