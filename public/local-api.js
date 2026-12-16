@@ -154,6 +154,37 @@ function autoGhost() {
   }
   save();
 }
+// Piloto automático (versão do navegador): roda quando o app é aberto, no máximo 1 vez por dia.
+function autopilotOf() {
+  const a = db.autopilot || {};
+  return {
+    enabled: !!a.enabled, roles: a.roles || (db.profile.targetRoles || []).slice(0, 3), location: a.location ?? (db.profile.ireland?.counties?.[0] || "Dublin"),
+    minScore: a.minScore ?? 65, autoPrepare: a.autoPrepare ?? true, emailDigest: false, lastRun: a.lastRun || null, lastSummary: a.lastSummary || null,
+    everyHours: 24, maxPerRun: 5, mail: false, local: true,
+  };
+}
+function runAutopilot(manual) {
+  const cfg = autopilotOf();
+  if (!cfg.roles.length) throw err("Diga pelo menos um cargo para o piloto buscar");
+  const before = new Set(db.jobs.map((j) => j.id));
+  let found = 0;
+  for (const role of cfg.roles) for (const j of demoJobs(role)) { saveJob("job", j); found++; }
+  const fresh = db.jobs.filter((j) => j.kind === "job" && !before.has(j.id) && !appOf(j.id)).sort((x, y) => (y.match_score || 0) - (x.match_score || 0));
+  const good = fresh.filter((j) => (j.match_score || 0) >= cfg.minScore);
+  const prepared = []; let needsPro = false;
+  if (cfg.autoPrepare) for (const j of good.slice(0, 5)) {
+    try { prepare(j.id); prepared.push({ id: j.id, title: j.title, company: j.company, score: j.match_score }); }
+    catch (e) { if (e.upgrade) { needsPro = true; break; } }
+  }
+  autoGhost();
+  const summary = { at: now(), manual, searched: cfg.roles, found, newJobs: fresh.length, goodMatches: good.length, prepared, needsPro,
+    followups: db.applications.filter(followupDue).length, errors: [], top: good.slice(0, 5).map((j) => ({ id: j.id, title: j.title, company: j.company, score: j.match_score })) };
+  db.autopilot = { ...(db.autopilot || {}), lastRun: now(), lastSummary: summary };
+  save();
+  return { ...autopilotOf(), lastSummary: summary };
+}
+const newJobs = () => db.jobs.filter((j) => j.kind === "job" && !appOf(j.id) && j.created_at > (db.jobsSeenAt || "")).length;
+
 function monday(d) { const x = new Date(d); x.setUTCHours(0, 0, 0, 0); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); }
 
 function stats() {
@@ -184,7 +215,18 @@ const routes = [
   ["POST", /^\/api\/auth\/register$/, register],
   ["POST", /^\/api\/auth\/login$/, login],
   ["POST", /^\/api\/auth\/logout$/, () => { localStorage.removeItem(SESSION); db = load(); return { ok: true }; }],
-  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || accounts()[session()]?.name || "você", email: session(), aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "" })],
+  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || accounts()[session()]?.name || "você", email: session(), aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "", newJobs: newJobs() })],
+  ["GET", /^\/api\/autopilot$/, () => autopilotOf()],
+  ["PUT", /^\/api\/autopilot$/, (b) => {
+    const cur = autopilotOf();
+    const roles = Array.isArray(b.roles) ? b.roles.map((x) => String(x).trim()).filter(Boolean).slice(0, 5) : cur.roles;
+    const next = { enabled: b.enabled ?? cur.enabled, roles, location: b.location ?? cur.location, minScore: Number(b.minScore ?? cur.minScore) || 0, autoPrepare: b.autoPrepare ?? cur.autoPrepare };
+    if (next.enabled && !roles.length) throw err("Diga pelo menos um cargo para o piloto buscar");
+    db.autopilot = { ...(db.autopilot || {}), ...next };
+    return autopilotOf();
+  }],
+  ["POST", /^\/api\/autopilot\/run$/, (b) => runAutopilot(b?.auto ? false : true)],
+  ["POST", /^\/api\/jobs\/seen$/, () => { db.jobsSeenAt = now(); return { ok: true }; }],
   ["GET", /^\/api\/config$/, () => ({ inviteRequired: false })],
   ["GET", /^\/api\/profile$/, () => structuredClone(db.profile)],
   ["PUT", /^\/api\/profile$/, (b) => { db.profile = b; save(); return { ok: true }; }],

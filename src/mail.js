@@ -1,0 +1,36 @@
+// E-mails automáticos (recuperar senha, boas-vindas, resumo diário do piloto automático).
+// SMTP_URL: smtp://usuario:senha@servidor:587 (ex.: Brevo, Resend, Mailgun, Gmail com senha de app).
+// MAIL_FROM: remetente, ex.: "JobPilot Ireland <ola@seudominio.ie>". APP_URL: endereço público do site.
+// Sem SMTP_URL, nada é enviado e o app mostra as alternativas (falar com o suporte).
+// SMTP_URL=log: não envia, só guarda na memória e no log (testes e desenvolvimento).
+import nodemailer from "nodemailer";
+
+const URL_ = process.env.SMTP_URL || "";
+export const mailEnabled = Boolean(URL_);
+export const outbox = [];
+const transport = URL_ && URL_ !== "log" ? nodemailer.createTransport(URL_) : null;
+const FROM = process.env.MAIL_FROM || "JobPilot Ireland <no-reply@jobpilot.local>";
+export const appUrl = () => (process.env.APP_URL || "").replace(/\/$/, "");
+
+const escH = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// Modelo simples, bonito em qualquer cliente de e-mail (tabelas e estilos em linha).
+export function layout(title, bodyHtml, cta) {
+  return `<!doctype html><html><body style="margin:0;background:#123826;padding:28px 12px;font-family:Helvetica,Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
+<table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;background:#f4f1ea;border-radius:22px">
+<tr><td style="padding:30px 32px 8px"><span style="display:inline-block;background:#1f5c3e;color:#fff;border-radius:9px;padding:6px 9px;font-weight:700">✈</span>
+<b style="font-size:18px;color:#17160f;margin-left:8px">JobPilot</b> <span style="font-size:11px;letter-spacing:2px;color:#8a8679">IRELAND</span></td></tr>
+<tr><td style="padding:10px 32px 0"><h1 style="font-family:Georgia,serif;font-style:italic;font-weight:400;font-size:30px;line-height:1.1;color:#17160f;margin:8px 0 14px">${escH(title)}</h1>
+<div style="font-size:15px;line-height:1.6;color:#4f4c43">${bodyHtml}</div>
+${cta ? `<p style="margin:26px 0 8px"><a href="${escH(cta.url)}" style="background:#1d5439;color:#f4f1ea;text-decoration:none;padding:13px 22px;border-radius:12px;font-weight:700;display:inline-block">${escH(cta.label)}</a></p>` : ""}
+</td></tr><tr><td style="padding:22px 32px 28px;font-size:12px;color:#8a8679">Você recebe este e-mail porque tem uma conta no JobPilot Ireland.</td></tr>
+</table></td></tr></table></body></html>`;
+}
+export const esc = escH;
+
+export async function sendMail({ to, subject, html, text }) {
+  if (!mailEnabled) return false;
+  const msg = { from: FROM, to, subject, html, text: text || html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
+  if (!transport) { outbox.push(msg); if (outbox.length > 200) outbox.shift(); console.log(`[mail] para ${to}: ${subject}`); return true; }
+  try { await transport.sendMail(msg); return true; } catch (e) { console.error("[mail] falhou:", e.message); return false; }
+}

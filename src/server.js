@@ -8,6 +8,7 @@ import { renderCV, renderLetter } from "./render.js";
 import { verifyStripeSignature } from "./stripe.js";
 import { cvFileToText } from "./cvfile.js";
 import { heuristicFollowup } from "./heuristic.js";
+import { mailEnabled, sendMail, layout as mailLayout, esc as mailEsc, appUrl, outbox } from "./mail.js";
 
 const app = express();
 const PROD = process.env.NODE_ENV === "production";
@@ -56,7 +57,7 @@ const revoke = (email) => run("UPDATE entitlements SET status='canceled', update
 
 app.get("/api/config", (req, res) => res.json({
   inviteRequired: INVITE_CODES.length > 0 && !PAYMENT_LINK_URL, paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, contactEmail: CONTACT_EMAIL,
-  freeCredits: FREE_CREDITS, billing: ACCESS_CONTROL,
+  freeCredits: FREE_CREDITS, billing: ACCESS_CONTROL, mail: mailEnabled,
 }));
 
 // Webhook do Stripe: corpo bruto para conferir a assinatura (HMAC-SHA256).
@@ -152,8 +153,42 @@ app.post("/api/auth/register", rateLimit, wrap((req, res) => {
   run("INSERT INTO profiles(user_id,data) VALUES(?,?)", lastInsertRowid, JSON.stringify(emptyProfile(name.trim(), mail)));
   if (validInvite) grant(mail, "invite");
   startSession(res, lastInsertRowid);
+  const site = appUrl() || origin(req);
+  sendMail({ to: mail, subject: "Bem-vindo ao JobPilot Ireland", html: mailLayout(`Bem-vindo, ${name.trim().split(" ")[0]}!`,
+    `<p>Sua conta está pronta. Em 3 passos você chega ao primeiro CV sob medida:</p><ol><li>Envie seu CV (ou comece do zero).</li><li>Diga seu visto e as vagas que procura.</li><li>Ligue o <b>piloto automático</b>: ele busca vagas todo dia e deixa CV e carta prontos.</li></ol>`,
+    { url: site + "/#/start", label: "Montar meu perfil" }) });
   res.json({ ok: true });
 }));
+const origin = (req) => `${req.protocol}://${req.get("host")}`;
+const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
+
+// Recuperar senha: link com código de uso único, válido por 1 hora. A resposta é sempre igual
+// (não revela se o e-mail tem conta).
+app.post("/api/auth/forgot", rateLimit, wrap(async (req, res) => {
+  if (!mailEnabled) throw bad("A recuperação por e-mail não está ligada neste site. Fale com o suporte.", 503);
+  const u = one("SELECT id,name,email FROM users WHERE email=?", String(req.body?.email || "").toLowerCase().trim());
+  if (u) {
+    const token = crypto.randomBytes(24).toString("base64url");
+    run("DELETE FROM password_resets WHERE user_id=? OR expires_at < datetime('now')", u.id);
+    run("INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES(?,?,datetime('now','+1 hour'))", sha(token), u.id);
+    await sendMail({ to: u.email, subject: "Redefinir sua senha do JobPilot", html: mailLayout("Vamos criar uma senha nova",
+      `<p>Oi, ${mailEsc(u.name.split(" ")[0])}. Alguém (provavelmente você) pediu para redefinir a senha. O link vale por 1 hora e só funciona uma vez.</p><p>Se não foi você, ignore este e-mail: nada muda.</p>`,
+      { url: `${appUrl() || origin(req)}/#/nova-senha/${token}`, label: "Criar senha nova" }) });
+  }
+  res.json({ ok: true });
+}));
+app.post("/api/auth/reset", rateLimit, wrap((req, res) => {
+  const { token = "", password = "" } = req.body || {};
+  if (password.length < 8) throw bad("A senha precisa de pelo menos 8 caracteres");
+  const r = one("SELECT * FROM password_resets WHERE token_hash=? AND used_at IS NULL AND expires_at > datetime('now')", sha(String(token)));
+  if (!r) throw bad("Este link expirou ou já foi usado. Peça um novo em “Esqueceu a senha?”.", 410);
+  run("UPDATE password_resets SET used_at=datetime('now') WHERE token_hash=?", r.token_hash);
+  run("UPDATE users SET password_hash=? WHERE id=?", hash(password), r.user_id);
+  run("DELETE FROM sessions WHERE user_id=?", r.user_id); // sai de todos os aparelhos
+  startSession(res, r.user_id);
+  res.json({ ok: true });
+}));
+if (process.env.NODE_ENV === "test") app.get("/api/test/outbox", (req, res) => res.json(outbox));
 const hasAccessByEmail = (mail) => isAdmin(mail) || entitlement(mail)?.status === "active";
 app.post("/api/auth/login", rateLimit, wrap((req, res) => {
   const { email, password } = req.body || {};
@@ -172,9 +207,13 @@ app.get("/api/me", session, (req, res) => {
   res.json({
     ...req.user, aiEnabled: ai.aiEnabled, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS,
     hasAccess: true, pro: isPro(req.user.email), isAdmin: isAdmin(req.user.email), plan: planOf(req.user), entitlement: e ? { status: e.status, source: e.source } : null,
-    paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, billing: ACCESS_CONTROL,
+    paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, billing: ACCESS_CONTROL, mail: mailEnabled,
+    newJobs: newJobsCount(req.uid),
   });
 });
+const newJobsCount = (uid) => one(`SELECT COUNT(*) n FROM jobs j WHERE j.user_id=? AND j.kind='job' AND j.created_at > COALESCE((SELECT jobs_seen_at FROM users WHERE id=?), '')
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id)`, uid, uid).n;
+app.post("/api/jobs/seen", session, (req, res) => { run("UPDATE users SET jobs_seen_at=datetime('now') WHERE id=?", req.uid); res.json({ ok: true }); });
 
 // ---------- Conta (GDPR: exportar e excluir) ----------
 app.post("/api/account/password", session, rateLimit, wrap((req, res) => {
@@ -568,6 +607,115 @@ app.get("/letter/:id", auth, (req, res) => {
   if (!d?.cover_letter) return res.status(404).send("Carta não gerada");
   res.type("html").send(renderLetter(d.cover_letter, getProfile(req.uid), d.job));
 });
+
+// ---------- Piloto automático ----------
+// Todo dia: busca as vagas dos cargos escolhidos em todas as fontes, guarda as novas e, se ligado,
+// prepara CV + carta para as de maior encaixe. Depois manda um resumo por e-mail (se houver SMTP).
+// Não envia candidaturas: o envio fica com a pessoa (regras dos sites e qualidade).
+const AUTOPILOT_HOURS = Number(process.env.AUTOPILOT_HOURS || 24);
+const AUTOPILOT_MAX = Number(process.env.AUTOPILOT_MAX_PREPARE || 5);
+function autopilotOf(uid) {
+  const r = one("SELECT * FROM autopilot WHERE user_id=?", uid);
+  const p = getProfile(uid);
+  const roles = r?.roles ? JSON.parse(r.roles) : (p.targetRoles || []).slice(0, 3);
+  return {
+    enabled: !!r?.enabled, roles, location: r?.location ?? (p.ireland?.counties?.[0] || "Dublin"),
+    minScore: r?.min_score ?? 65, autoPrepare: r ? !!r.auto_prepare : true, emailDigest: r ? !!r.email_digest : true,
+    lastRun: r?.last_run || null, lastSummary: r?.last_summary ? JSON.parse(r.last_summary) : null,
+    everyHours: AUTOPILOT_HOURS, maxPerRun: AUTOPILOT_MAX, mail: mailEnabled,
+  };
+}
+app.get("/api/autopilot", auth, (req, res) => res.json(autopilotOf(req.uid)));
+app.put("/api/autopilot", auth, wrap((req, res) => {
+  const cur = autopilotOf(req.uid), b = req.body || {};
+  const roles = Array.isArray(b.roles) ? b.roles.map((x) => String(x).trim()).filter(Boolean).slice(0, 5) : cur.roles;
+  const next = {
+    enabled: b.enabled ?? cur.enabled, roles, location: String(b.location ?? cur.location).slice(0, 60),
+    minScore: Math.min(100, Math.max(0, Number(b.minScore ?? cur.minScore) || 0)), autoPrepare: b.autoPrepare ?? cur.autoPrepare, emailDigest: b.emailDigest ?? cur.emailDigest,
+  };
+  if (next.enabled && !next.roles.length) throw bad("Diga pelo menos um cargo para o piloto buscar");
+  run(`INSERT INTO autopilot(user_id,enabled,roles,location,min_score,auto_prepare,email_digest) VALUES(?,?,?,?,?,?,?)
+       ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, roles=excluded.roles, location=excluded.location,
+       min_score=excluded.min_score, auto_prepare=excluded.auto_prepare, email_digest=excluded.email_digest`,
+    req.uid, next.enabled ? 1 : 0, JSON.stringify(next.roles), next.location, next.minScore, next.autoPrepare ? 1 : 0, next.emailDigest ? 1 : 0);
+  res.json(autopilotOf(req.uid));
+}));
+const running = new Set();
+app.post("/api/autopilot/run", auth, wrap(async (req, res) => {
+  if (running.has(req.uid)) throw bad("O piloto já está rodando. Aguarde um instante.", 409);
+  res.json(await runAutopilot(req.user, { manual: true }));
+}));
+
+async function runAutopilot(user, { manual = false } = {}) {
+  const uid = user.id;
+  running.add(uid);
+  try {
+    const cfg = autopilotOf(uid);
+    if (!cfg.roles.length) throw bad("Diga pelo menos um cargo para o piloto buscar");
+    const profile = getProfile(uid);
+    const chosen = providers.filter((p) => p.kind === "job" && p.enabled());
+    const before = new Set(all("SELECT id FROM jobs WHERE user_id=?", uid).map((r) => r.id));
+    const errors = new Set();
+    let found = 0;
+    for (const role of cfg.roles) {
+      const results = await Promise.allSettled(chosen.map((p) => p.search({ keywords: role, location: cfg.location })));
+      results.forEach((r, i) => {
+        if (r.status === "rejected") return errors.add(chosen[i].label);
+        for (const j of r.value) { saveJob(uid, "job", j, profile); found++; }
+      });
+    }
+    const fresh = all(`SELECT j.* FROM jobs j WHERE j.user_id=? AND j.kind='job' AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id)
+                       ORDER BY j.match_score DESC`, uid).filter((j) => !before.has(j.id));
+    const good = fresh.filter((j) => (j.match_score || 0) >= cfg.minScore);
+    const prepared = [];
+    let needsPro = false;
+    if (cfg.autoPrepare) {
+      for (const j of good.slice(0, AUTOPILOT_MAX)) {
+        try { await prepare(user, j.id); prepared.push({ id: j.id, title: j.title, company: j.company, score: j.match_score }); }
+        catch (e) { if (e.upgrade) { needsPro = true; break; } console.error("piloto: preparar", e.message); }
+      }
+    }
+    autoGhost(uid);
+    const followups = all("SELECT * FROM applications WHERE user_id=? AND status='applied'", uid).filter(followupDue).length;
+    const summary = {
+      at: new Date().toISOString(), manual, searched: cfg.roles, found, newJobs: fresh.length, goodMatches: good.length,
+      prepared, needsPro, followups, errors: [...errors],
+      top: good.slice(0, 5).map((j) => ({ id: j.id, title: j.title, company: j.company, score: j.match_score })),
+    };
+    run(`INSERT INTO autopilot(user_id,last_run,last_summary) VALUES(?,datetime('now'),?)
+         ON CONFLICT(user_id) DO UPDATE SET last_run=excluded.last_run, last_summary=excluded.last_summary`, uid, JSON.stringify(summary));
+    if (cfg.emailDigest && !manual) await digest(user, summary);
+    return { ...autopilotOf(uid), lastSummary: summary };
+  } finally { running.delete(uid); }
+}
+
+async function digest(user, s) {
+  if (!mailEnabled || (!s.prepared.length && !s.goodMatches && !s.followups)) return;
+  const site = appUrl();
+  if (!site) return console.error("[mail] defina APP_URL para os links do resumo diário");
+  const li = (x) => `<li><b>${mailEsc(x.title)}</b>${x.company ? ` · ${mailEsc(x.company)}` : ""} <span style="color:#1f5c3e">(${x.score}% de encaixe)</span></li>`;
+  const parts = [];
+  if (s.prepared.length) parts.push(`<p><b>${s.prepared.length} candidatura(s) prontas para enviar</b>, com CV e carta sob medida:</p><ul>${s.prepared.map(li).join("")}</ul>`);
+  const others = s.top.filter((t) => !s.prepared.some((p) => p.id === t.id));
+  if (others.length) parts.push(`<p>Outras vagas com bom encaixe:</p><ul>${others.map(li).join("")}</ul>`);
+  if (s.needsPro) parts.push(`<p>Havia mais vagas boas, mas as candidaturas grátis acabaram. Com o Pro, o piloto prepara todas.</p>`);
+  if (s.followups) parts.push(`<p>${s.followups} candidatura(s) sem resposta há mais de ${FOLLOWUP_DAYS} dias: a mensagem de follow-up já está escrita.</p>`);
+  await sendMail({ to: user.email, subject: s.prepared.length ? `${s.prepared.length} candidatura(s) prontas para enviar hoje` : `${s.goodMatches} vaga(s) nova(s) com bom encaixe`,
+    html: mailLayout(`Bom dia, ${user.name.split(" ")[0]}!`, parts.join("") + `<p style="font-size:13px;color:#8a8679">Para mudar ou desligar, abra o Piloto automático no app.</p>`,
+      { url: `${site}/#/${s.prepared.length ? "pipeline" : "search"}`, label: s.prepared.length ? "Abrir candidaturas" : "Ver as vagas" }) });
+}
+
+// Agenda: a cada AUTOPILOT_TICK_MIN minutos, roda para quem está na hora (poucos por vez).
+const TICK = Number(process.env.AUTOPILOT_TICK_MIN || 10) * 60e3;
+async function autopilotTick() {
+  const due = all(`SELECT u.id,u.email,u.name FROM autopilot a JOIN users u ON u.id=a.user_id WHERE a.enabled=1
+                   AND (a.last_run IS NULL OR a.last_run < datetime('now', ?)) ORDER BY a.last_run LIMIT 10`, `-${AUTOPILOT_HOURS} hours`);
+  for (const u of due) {
+    if (running.has(u.id)) continue;
+    try { await runAutopilot(u); } catch (e) { console.error(`piloto (usuário ${u.id}):`, e.message); }
+  }
+}
+if (TICK > 0) setInterval(() => autopilotTick().catch((e) => console.error("piloto:", e)), TICK).unref();
 
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);

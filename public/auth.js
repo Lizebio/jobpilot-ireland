@@ -95,11 +95,19 @@ function field({ name, label, type = "text", auto, ph, min, hint = "" }) {
 }
 
 export function mountAuth(root, opts) {
-  const { local = false, inviteRequired = false, freeCredits = 3, billing = false, contactEmail = "", appUrl = "" } = opts;
+  const { local = false, inviteRequired = false, freeCredits = 3, billing = false, contactEmail = "", appUrl = "", mail = false, resetToken = "" } = opts;
   let mode = opts.mode === "login" ? "login" : "register";
   const year = new Date().getFullYear();
   const brand = `<span class="au-brand"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></span>`;
-  const loginForm = `<form class="au-form" data-form="login" novalidate>
+  const resetForm = `<form class="au-form" data-form="reset" novalidate>
+      <span class="au-kicker">Recuperar acesso</span><h2>Senha nova</h2>
+      <p class="au-lead">Escolha uma senha nova. Depois disso você entra direto, e os outros aparelhos saem da conta.</p>
+      ${field({ name: "newpassword", label: "Senha nova", type: "password", auto: "new-password", ph: "8 ou mais caracteres", min: 8 })}
+      <p class="au-err" role="alert"></p>
+      <button class="au-btn" type="submit"><span class="t">Salvar e entrar</span>${icon("arrow")}</button>
+      <p class="au-swap"><button type="button" class="au-link strong" data-noreset>← Entrar com a senha atual</button></p>
+    </form>`;
+  const loginForm = `<form class="au-form" data-form="login" novalidate ${resetToken ? "hidden" : ""}>
       <span class="au-kicker">Bem-vindo de volta</span><h2>Entrar</h2>
       <p class="au-lead">${local ? "Sua conta fica guardada neste navegador." : "Use o e-mail e a senha do cadastro."}</p>
       ${field({ name: "email", label: "E-mail", type: "email", auto: "email", ph: "voce@email.com" })}
@@ -114,6 +122,11 @@ export function mountAuth(root, opts) {
         ? `<p class="au-lead">Como a conta desta versão fica só neste navegador, ninguém além de você tem a senha, nem nós. Se não lembrar, você pode apagar a conta deste navegador e criar outra. Os dados dessa conta serão perdidos.</p>
            ${field({ name: "remail", label: "E-mail da conta a apagar", type: "email", ph: "voce@email.com" })}<p class="au-err" role="alert"></p>
            <button class="au-btn danger" type="button" data-reset>Apagar esta conta do navegador</button>`
+        : mail
+        ? `<form class="au-form au-fform" data-form="forgot" novalidate><p class="au-lead">Digite o e-mail da sua conta. Enviamos um link para criar uma senha nova (vale por 1 hora).</p>
+            ${field({ name: "femail", label: "E-mail", type: "email", auto: "email", ph: "voce@email.com" })}<p class="au-err" role="alert"></p>
+            <button class="au-btn" type="submit"><span class="t">Enviar link</span>${icon("mail")}</button></form>
+            <div class="au-sent" hidden><p class="au-lead">${icon("check")} Pronto. Se houver uma conta com esse e-mail, o link chega em instantes. Olhe também a caixa de spam.</p></div>`
         : `<p class="au-lead">Escreva para ${contactEmail ? `<a href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20JobPilot">${esc(contactEmail)}</a>` : "o suporte"} com o e-mail da sua conta. Respondemos com uma senha temporária, e você troca por uma nova em Conta.</p>
            ${contactEmail ? `<a class="au-btn" href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20JobPilot"><span class="t">Escrever para o suporte</span>${icon("mail")}</a>` : ""}`}
       <p class="au-swap"><button type="button" class="au-link strong" data-back>← Voltar para entrar</button></p></div>`;
@@ -137,7 +150,7 @@ export function mountAuth(root, opts) {
     <div class="au-card">
       <div class="au-banner" aria-hidden="true">${brand}${art()}</div>
       <section class="au-pane" data-pane="register" aria-label="Criar conta">${regForm}</section>
-      <section class="au-pane" data-pane="login" aria-label="Entrar">${loginForm}</section>
+      <section class="au-pane" data-pane="login" aria-label="Entrar">${resetToken ? resetForm : ""}${loginForm}</section>
       <div class="au-cover" aria-hidden="true">
         <div class="au-art">${brand}${art()}
           <p class="au-say"><span data-say="login">Suas candidaturas <em class="s">esperam por você.</em></span><span data-say="register">Um CV <em class="s">sob medida</em> para cada vaga.</span></p>
@@ -257,6 +270,7 @@ export function mountAuth(root, opts) {
     if (eye) { const inp = eye.parentElement.querySelector("input"); const show = inp.type === "password"; inp.type = show ? "text" : "password"; eye.innerHTML = show ? eyeOff : icon("eye"); eye.setAttribute("aria-label", show ? "Esconder senha" : "Mostrar senha"); inp.focus(); }
     if (e.target.closest("[data-forgot]")) { $('[data-form="login"]').hidden = true; $(".au-forgot").hidden = false; $(".au-forgot input, .au-forgot a")?.focus(); }
     if (e.target.closest("[data-back]")) resetForgot(true);
+    if (e.target.closest("[data-noreset]")) { $('[data-form="reset"]').hidden = true; $('[data-form="login"]').hidden = false; opts.onMode?.("login"); $("#au-email")?.focus(); }
     if (e.target.closest("[data-reset]")) {
       const em = $("#au-remail").value.trim(), out = $(".au-forgot .au-err");
       if (!em) { out.textContent = "Digite o e-mail da conta."; return; }
@@ -268,6 +282,7 @@ export function mountAuth(root, opts) {
     const f = $('[data-form="login"]'), g = $(".au-forgot");
     if (g.hidden) return;
     g.hidden = true; f.hidden = false;
+    const ff = $(".au-fform"); if (ff) { ff.hidden = false; $(".au-sent").hidden = true; }
     if (focus) $("#au-email", f)?.focus();
   }
 
@@ -311,10 +326,17 @@ export function mountAuth(root, opts) {
       if (msg) return shake(form);
       busy = true; btn.classList.add("loading"); btn.disabled = true;
       const body = Object.fromEntries(new FormData(form)); delete body.terms;
+      if (form.dataset.form === "forgot") {
+        try { await opts.onForgot(body.femail); form.hidden = true; $(".au-sent").hidden = false; }
+        catch (x) { err.textContent = x.message; shake(form); }
+        btn.classList.remove("loading"); btn.disabled = false; busy = false;
+        return;
+      }
+      if (form.dataset.form === "reset") Object.assign(body, { token: resetToken, password: body.newpassword });
       try {
         await opts.onSubmit(form.dataset.form, body);
         btn.classList.remove("loading"); btn.classList.add("ok");
-        btn.querySelector(".t").textContent = form.dataset.form === "login" ? "Tudo certo!" : "Conta criada!";
+        btn.querySelector(".t").textContent = form.dataset.form === "register" ? "Conta criada!" : "Tudo certo!";
         // O painel cobre o cartão inteiro e a tela se abre para o app.
         const from = narrow() ? POSE.offR : POSE[mode];
         await run(from, POSE.full, { dur: 900, leadR: narrow() ? false : mode === "login", mid: 2 });

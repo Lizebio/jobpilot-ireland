@@ -1,4 +1,5 @@
 import { demoJobs } from "../heuristic.js";
+import { makeBoardsProvider } from "./boards.js";
 // Fontes de vagas. Cada provider: { id, label, kind, enabled(), search({keywords, location}) -> Job[] }
 // Job = { source, external_id, title, company, location, url, apply_email, description, salary, remote, posted_at }
 //
@@ -99,7 +100,9 @@ const demo = {
   search: async ({ keywords }) => demoJobs(keywords),
 };
 
-export const providers = [jooble, careerjet, remotive, freelancer, demo];
+const boards = makeBoardsProvider({ getJSON, strip });
+
+export const providers = [boards, jooble, careerjet, remotive, freelancer, demo];
 
 // ---------- Importar vaga por URL (qualquer site) ----------
 const userErr = (m) => Object.assign(new Error(m), { status: 422 });

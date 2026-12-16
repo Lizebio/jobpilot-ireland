@@ -77,6 +77,25 @@ CREATE TABLE IF NOT EXISTS entitlements (
   stripe_customer TEXT,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Piloto automático: busca e prepara candidaturas sozinho, todo dia.
+CREATE TABLE IF NOT EXISTS autopilot (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  roles TEXT,                                  -- JSON: cargos a buscar
+  location TEXT,
+  min_score INTEGER NOT NULL DEFAULT 65,
+  auto_prepare INTEGER NOT NULL DEFAULT 1,
+  email_digest INTEGER NOT NULL DEFAULT 1,
+  last_run TEXT,
+  last_summary TEXT
+);
+-- Recuperar senha por e-mail (guarda só o hash do código).
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id, kind);
 CREATE INDEX IF NOT EXISTS idx_apps_user ON applications(user_id, status);
 `);
@@ -85,6 +104,7 @@ CREATE INDEX IF NOT EXISTS idx_apps_user ON applications(user_id, status);
 for (const sql of [
   "ALTER TABLE applications ADD COLUMN prep TEXT",
   "ALTER TABLE users ADD COLUMN credits_used INTEGER NOT NULL DEFAULT 0", // candidaturas completas usadas no plano grátis
+  "ALTER TABLE users ADD COLUMN jobs_seen_at TEXT", // vagas criadas depois disso aparecem como "novas"
 ]) {
   try { db.exec(sql); } catch { /* coluna já existe */ }
 }

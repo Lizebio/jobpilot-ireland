@@ -23,7 +23,9 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 | **Perfil mestre** | Dados pessoais, situação de visto (EU, Stamp 1/1G/2/3/4, precisa de sponsorship), cargos-alvo, skills, experiências, formação, projetos, idiomas, certificações |
 | **"O que você fez mas não está no CV"** | Cada experiência tem um campo extra, e existe um **Banco de conhecimento** (cursos, voluntariado, freelas, ferramentas). A IA usa o que for relevante para cada vaga |
 | **Importar CV** | Envia o **PDF** do CV atual (ou cola o texto) e ele vira perfil estruturado, sem apagar o que já estava preenchido. Há também um **perfil de exemplo** para testar em 1 clique |
-| **Busca agregada** | Jooble IE (agrega IrishJobs, Jobs.ie…), Careerjet IE, Remotive (remoto Europa) e vagas demo. Tudo ordenado por **% de compatibilidade** |
+| **Piloto automático** | Ligado uma vez, busca todo dia (`AUTOPILOT_HOURS`) os cargos escolhidos em todas as fontes, guarda as vagas novas e prepara CV + carta para as de maior encaixe (até `AUTOPILOT_MAX_PREPARE` por vez; no grátis, usa os créditos e depois convida para o Pro). Manda um resumo por e-mail. Na versão do navegador roda quando o app é aberto |
+| **Busca agregada** | **Páginas de carreira de empresas na Irlanda** (Greenhouse, Lever e Ashby, sem chave), Jooble IE (agrega IrishJobs, Jobs.ie…), Careerjet IE, Remotive (remoto Europa) e vagas demo. Tudo ordenado por **% de compatibilidade**; vagas novas ganham um aviso no menu |
+| **E-mails automáticos** | Com `SMTP_URL`: boas-vindas, **recuperar senha sozinho** (link de uso único, 1 hora) e resumo diário do piloto |
 | **Importar por link** | Qualquer anúncio (LinkedIn público, IrishJobs, Indeed, Publicjobs, Greenhouse, Lever, Workday…) via JobPosting schema.org, ou colar a descrição |
 | **Detector de visto** | Marca vagas que oferecem sponsorship ou exigem permissão de trabalho; com "preciso de sponsorship", as que exigem permissão caem no ranking |
 | **CV adaptado** | Seleciona, reordena e reescreve só fatos verdadeiros do perfil (**proibido inventar**); mostra palavras da vaga que você tem e as que faltam, com dicas. Padrão irlandês: 2 páginas, sem foto ou data de nascimento, ATS-friendly, linha de *work authorisation*. 2 modelos, PDF pelo navegador |
@@ -53,8 +55,11 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 
 | Variável | Para quê |
 |---|---|
-| `ANTHROPIC_API_KEY` | Liga a IA (Claude) para reescrever CV, carta, análise e importação de CV. Sem ela o app roda em **modo heurístico** (reordena bullets por relevância, sem reescrever) |
-| `CLAUDE_MODEL` | Padrão `claude-opus-5-5`. Para baratear em escala, teste `claude-sonnet-5-5` |
+| `ANTHROPIC_API_KEY` | **Opcional.** O app funciona inteiro sem IA (monta o CV escolhendo e reordenando o que é mais relevante para cada vaga, sem custo por uso). Com a chave, ele também reescreve os textos |
+| `APP_URL` | Endereço público do site, usado nos links dos e-mails |
+| `SMTP_URL`, `MAIL_FROM` | Envio de e-mails (ex.: `smtp://usuario:senha@smtp-relay.brevo.com:587`). Sem isso, recuperar senha é pelo suporte |
+| `AUTOPILOT_HOURS`, `AUTOPILOT_MAX_PREPARE` | Intervalo do piloto automático (padrão 24 h) e quantas candidaturas ele prepara por vez (padrão 5) |
+| `EMPLOYER_BOARDS` | Lista de páginas de carreira, ex. `greenhouse:stripe,lever:empresa,ashby:empresa`. Vazio = lista padrão de empresas com escritório na Irlanda; `0` desliga |
 | `JOOBLE_API_KEY` | Chave grátis em jooble.org/api/about. É a melhor cobertura da Irlanda |
 | `CAREERJET_AFFID` | ID de afiliado grátis do Careerjet |
 | `DEMO_JOBS=0` | Esconde as vagas de exemplo |
@@ -140,12 +145,16 @@ src/server.js           API REST, auth, acesso pago, admin, candidaturas, estat�
 src/ai.js               Claude (structured outputs) com fallback heurístico
 src/heuristic.js        Lógica sem IA (match, CV, carta, entrevista, follow-up); usada também no navegador
 src/providers/index.js  Fontes de vagas + importação por link (JSON-LD)
+src/providers/boards.js Páginas de carreira (Greenhouse, Lever, Ashby), sem chave
+src/mail.js             E-mails (SMTP) com modelo visual
 src/render.js           CV/carta em HTML A4 (salvar PDF)
 src/stripe.js           Verificação da assinatura do webhook do Stripe
 src/cvfile.js           Extração de texto de CV em PDF
 src/db.js               Esquema SQLite
 public/app.js           Aplicativo (SPA sem build): assistente, perfil, busca, candidaturas, painel, conta, admin
 public/landing.js       Página inicial de vendas
+public/auth.js          Tela de entrar/criar conta (painel líquido)
+public/liquid.js        Formas líquidas animadas (borda do painel, bolha da página inicial)
 public/ui.js            Ícones (SVG) e utilidades
 public/styles.css       Visual (fontes hospedadas em public/fonts, licença OFL)
 public/site-config.js   Configuração da versão do navegador (appUrl, preço, contato)
@@ -159,7 +168,5 @@ test/                   Testes (node:test)
 ## Próximos passos sugeridos
 
 1. **Extensão de navegador** que preenche formulários de Greenhouse, Lever, Workday e LinkedIn Easy Apply com os dados do perfil e o CV gerado, com o usuário revendo e enviando. É o "auto-apply" seguro e o maior diferencial.
-2. **Alertas diários** por e-mail/WhatsApp com as vagas novas de match alto (job agendado com buscas salvas).
-3. **Plano grátis limitado** (N CVs por mês) além do pago, medindo o custo de IA por usuário.
-4. **Leitura da caixa de e-mail** (Gmail API) para mover o status sozinho quando chega "Unfortunately…" ou um convite de entrevista.
-5. Exportar DOCX e Postgres para escalar.
+2. **Leitura da caixa de e-mail** (Gmail API) para mover o status sozinho quando chega "Unfortunately…" ou um convite de entrevista.
+3. Alertas também por WhatsApp; exportar DOCX; Postgres para escalar.

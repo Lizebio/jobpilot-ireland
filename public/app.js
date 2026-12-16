@@ -144,7 +144,7 @@ document.addEventListener("click", (e) => { if (e.target.closest("[data-upgrade]
 
 // ---------- página inicial e entrada ----------
 const AUTH_HASH = { login: "#/entrar", register: "#/criar-conta" };
-const authFromHash = () => (location.hash.startsWith("#/entrar") ? "login" : location.hash.startsWith("#/criar-conta") ? "register" : null);
+const authFromHash = () => (location.hash.startsWith("#/entrar") || location.hash.startsWith("#/nova-senha/") ? "login" : location.hash.startsWith("#/criar-conta") ? "register" : null);
 let authCtl = null;
 function renderLanding() {
   authCtl?.destroy(); authCtl = null;
@@ -167,14 +167,17 @@ function goAuth(mode) {
 }
 function showAuth(mode) {
   if (LOCAL) localStorage.setItem("jp-started", "1");
-  if (authCtl && app.contains(app.querySelector(".au"))) return authCtl.setMode(mode);
+  const resetToken = location.hash.startsWith("#/nova-senha/") ? location.hash.slice("#/nova-senha/".length) : "";
+  if (authCtl && app.contains(app.querySelector(".au")) && !resetToken) return authCtl.setMode(mode);
+  authCtl?.destroy();
   document.body.classList.remove("is-landing");
   document.body.classList.add("is-auth");
   app.onclick = null;
   $("#modal").hidden = true; document.body.style.overflow = "";
   window.scrollTo(0, 0);
   authCtl = mountAuth(app, {
-    mode, local: LOCAL, appUrl: SITE.appUrl,
+    mode, local: LOCAL, appUrl: SITE.appUrl, mail: !LOCAL && cfg().mail, resetToken,
+    onForgot: (email) => api("/api/auth/forgot", { method: "POST", body: { email } }),
     inviteRequired: cfg().inviteRequired, freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3,
     billing: LOCAL ? Boolean(SITE.appUrl) : cfg().billing, contactEmail: cfg().contactEmail || SITE.contactEmail,
     onMode: (m) => history.replaceState(null, "", AUTH_HASH[m]),
@@ -244,8 +247,81 @@ async function refreshBadge(apps) {
     apps ??= await api("/api/applications");
     const n = apps.filter((a) => a.status === "ready" || a.followup_due).length;
     $$('[data-nav="pipeline"]').forEach((a) => { a.querySelector(".count")?.remove(); if (n) a.insertAdjacentHTML("beforeend", `<span class="count">${n}</span>`); });
+    const nj = state.me?.newJobs || 0;
+    $$('[data-nav="search"]').forEach((a) => { a.querySelector(".count")?.remove(); if (nj) a.insertAdjacentHTML("beforeend", `<span class="count new" title="Vagas novas">${nj > 99 ? "99+" : nj}</span>`); });
   } catch { /* indicador opcional */ }
 }
+
+// ---------- piloto automático ----------
+// Busca vagas todo dia sozinho e deixa CV + carta prontos para as de maior encaixe.
+const since = (iso) => { if (!iso) return ""; const m = Math.round((Date.now() - toDate(iso)) / 60000); return m < 2 ? "agora há pouco" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : ago(iso); };
+function pilotSummary(s) {
+  if (!s) return "";
+  const bits = [`<b>${s.newJobs}</b> vaga${s.newJobs === 1 ? "" : "s"} nova${s.newJobs === 1 ? "" : "s"}`, `<b>${s.goodMatches}</b> com bom encaixe`];
+  if (s.prepared.length) bits.push(`<b>${s.prepared.length}</b> pronta${s.prepared.length > 1 ? "s" : ""} para enviar`);
+  return `<p class="pilot-last">Última busca ${since(s.at)}: ${bits.join(" · ")}.${s.needsPro ? ` <a href="#" data-upgrade>Com o Pro, ele prepara todas.</a>` : ""}${s.errors?.length ? ` <span class="muted">(${s.errors.length} site${s.errors.length > 1 ? "s" : ""} não respondeu)</span>` : ""}</p>
+    ${s.prepared.length ? `<div class="pilot-list">${s.prepared.map((x) => `<a href="#/pipeline" class="pilot-item">${ring(x.score, 34)}<span><b>${esc(x.title)}</b><small>${esc(x.company || "")}</small></span><span class="tag ok">${icon("check")} pronta</span></a>`).join("")}</div>` : ""}`;
+}
+function pilotCard(ap) {
+  if (!ap) return "";
+  if (!ap.enabled) return `<div class="card pilot off"><div class="pilot-ic">${icon("plane", "lg")}</div><div class="pilot-body"><span class="eyebrow">Piloto automático</span>
+      <h3>Deixe o JobPilot buscar vagas por você, todo dia.</h3>
+      <p class="muted" style="margin:0">Ele procura ${ap.roles.length ? `<b>${ap.roles.map(esc).join(", ")}</b>` : "os cargos que você quer"} em ${esc(ap.location || "toda a Irlanda")}, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe${ap.mail ? ". Você recebe um resumo por e-mail" : ""}. O envio continua com você.</p></div>
+    <div class="pilot-act"><button class="btn primary lg" data-pilot="setup">${icon("sparkle")} Ligar piloto</button></div></div>`;
+  const nextAt = ap.lastRun ? Math.max(0, ap.everyHours - (Date.now() - toDate(ap.lastRun)) / 36e5) : 0;
+  return `<div class="card pilot on"><div class="pilot-ic live">${icon("plane", "lg")}</div><div class="pilot-body">
+      <div class="row" style="gap:8px"><span class="eyebrow">Piloto automático</span><span class="live-dot">ligado</span></div>
+      <h3>Buscando <em class="s">${ap.roles.map(esc).join(", ")}</em> em ${esc(ap.location)}</h3>
+      <p class="muted small" style="margin:0">${ap.local ? "Roda quando você abre o app, uma vez por dia." : `Próxima busca ${nextAt < 1 ? "em breve" : `em ~${Math.round(nextAt)} h`}.`} ${ap.autoPrepare ? `Prepara CV + carta para vagas com ${ap.minScore}%+ de encaixe.` : "Só busca (não prepara CVs)."}</p>
+      ${pilotSummary(ap.lastSummary)}</div>
+    <div class="pilot-act"><button class="btn primary" data-pilot="run">${icon("refresh")} Buscar agora</button><button class="btn ghost" data-pilot="setup">${icon("edit")} Ajustar</button></div></div>`;
+}
+async function pilotRun(btn, quiet = false) {
+  const r = await api("/api/autopilot/run", { method: "POST", body: quiet ? { auto: true } : {} });
+  const s = r.lastSummary;
+  toast(s.prepared.length ? `Piloto: ${s.prepared.length} candidatura(s) pronta(s) para enviar ✓` : s.newJobs ? `Piloto: ${s.newJobs} vaga(s) nova(s)` : "Piloto: nenhuma vaga nova desde a última busca");
+  await refreshMe().catch(() => {});
+  return r;
+}
+async function pilotSetup() {
+  const ap = await api("/api/autopilot");
+  const roles = ap.roles.length ? ap.roles : (state.profile?.targetRoles || []);
+  const billing = state.me.billing && !state.me.pro;
+  openModal(`<span class="eyebrow">Piloto automático</span><h2 class="big" style="font-size:36px;margin:6px 0 6px">Busca e prepara <em class="s">sozinho</em>.</h2>
+    <p class="muted" style="margin-top:0">Uma vez por dia ele procura as vagas, guarda as novas e deixa CV + carta prontos. Você só revisa e envia.</p>
+    <form id="pf">
+      <label>Cargos para buscar <span class="opt">(separe por vírgula, até 5)</span></label>
+      <input name="roles" value="${esc(roles.join(", "))}" placeholder="Ex.: Customer Service, Barista">
+      <div class="chips" style="margin-top:8px">${ROLE_SUGGESTIONS.slice(0, 8).map((r) => `<button type="button" class="chip-add" data-r="${esc(r)}">+ ${esc(r)}</button>`).join("")}</div>
+      <label>Onde</label><select name="location">${[...new Set([ap.location, ...PLACES])].map((p) => `<option ${p === ap.location ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
+      <label>Preparar CV + carta para vagas com encaixe a partir de <b id="msv">${ap.minScore}%</b></label>
+      <input type="range" name="minScore" min="40" max="95" step="5" value="${ap.minScore}">
+      <label class="check" style="margin-top:16px"><input type="checkbox" name="autoPrepare" ${ap.autoPrepare ? "checked" : ""}> <span>Preparar CV + carta automaticamente (até ${ap.maxPerRun} por dia)${billing ? ` <span class="muted small">— usa suas ${state.me.plan.creditsLeft} candidaturas grátis restantes</span>` : ""}</span></label>
+      ${ap.mail ? `<label class="check"><input type="checkbox" name="emailDigest" ${ap.emailDigest ? "checked" : ""}> <span>Me mandar um resumo por e-mail quando houver novidade</span></label>` : ""}
+      <div class="row" style="margin-top:22px"><button class="btn primary lg" id="pgo">${icon("sparkle")} ${ap.enabled ? "Salvar" : "Ligar e buscar agora"}</button>
+        ${ap.enabled ? `<button type="button" class="btn ghost danger" id="poff">Desligar piloto</button>` : ""}</div>
+    </form>`, { narrow: true, refresh: false });
+  const f = $("#pf");
+  f.minScore.oninput = () => ($("#msv").textContent = f.minScore.value + "%");
+  f.onclick = (e) => { const b = e.target.closest("[data-r]"); if (!b) return; const cur = f.roles.value.split(",").map((x) => x.trim()).filter(Boolean); if (!cur.includes(b.dataset.r)) f.roles.value = [...cur, b.dataset.r].slice(0, 5).join(", "); };
+  if ($("#poff")) $("#poff").onclick = (e) => busy(e.target, async () => { await api("/api/autopilot", { method: "PUT", body: { enabled: false } }); $("#modal").hidden = true; document.body.style.overflow = ""; toast("Piloto desligado"); route(); });
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const body = { enabled: true, roles: f.roles.value.split(",").map((x) => x.trim()).filter(Boolean), location: f.location.value, minScore: +f.minScore.value, autoPrepare: f.autoPrepare.checked, emailDigest: f.emailDigest ? f.emailDigest.checked : false };
+    busy($("#pgo"), async () => {
+      await api("/api/autopilot", { method: "PUT", body });
+      if (!ap.enabled) await pilotRun();
+      else toast("Piloto atualizado ✓");
+      $("#modal").hidden = true; document.body.style.overflow = ""; route();
+    });
+  };
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pilot]"); if (!b) return;
+  e.preventDefault();
+  if (b.dataset.pilot === "setup") pilotSetup().catch(fail);
+  else busy(b, async () => { await pilotRun(b); route(); });
+});
 
 // ---------- força do perfil ----------
 function strength(p) {
@@ -266,7 +342,7 @@ const profileEmpty = (p) => !p?.experience?.length && !p?.skills?.length && !p?.
 
 // ---------- início ----------
 async function viewDashboard() {
-  const [s, apps] = await Promise.all([api("/api/stats"), api("/api/applications")]);
+  const [s, apps, pilot] = await Promise.all([api("/api/stats"), api("/api/applications"), api("/api/autopilot").catch(() => null)]);
   const due = apps.filter((a) => a.followup_due), ready = apps.filter((a) => a.status === "ready");
   const st = strength(state.profile || {});
   const prepared = apps.some((a) => a.ai_mode);
@@ -305,10 +381,10 @@ async function viewDashboard() {
     <h1 style="margin-top:6px">${hello}${firstName() ? `, ${firstName()}` : ""}.</h1>
     <p class="sub">${s.applied ? `Você enviou <b>${s.applied}</b> candidatura${s.applied > 1 ? "s" : ""} e <b>${s.responded}</b> ${s.responded === 1 ? "empresa respondeu" : "empresas responderam"}.` : "Vamos conseguir sua próxima entrevista. Siga o próximo passo abaixo."}</p></div></div>
   <div class="card moss next"><div><span class="eyebrow" style="color:#cfe0d3">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
+  ${pilotCard(pilot)}
   ${doneN < 5 ? `<div class="card"><div class="row"><h3 style="margin:0">Primeiros passos</h3><span class="spacer"></span><span class="eyebrow">${doneN} de 5</span></div>
     <div class="meter"><i style="width:${doneN * 20}%"></i></div>
     <div class="steps">${checklist.map(([ok, t, href], i) => `<a class="step ${ok ? "done" : ""}" href="${href}"><span class="dot">${ok ? icon("check") : i + 1}</span><span class="t">${t}</span><span class="go">${ok ? "" : icon("arrow")}</span></a>`).join("")}</div></div>` : ""}
-  ${!LOCAL && !state.me.aiEnabled && state.me.isAdmin ? `<div class="callout warn">${icon("bulb")}<div>A IA está desligada: os CVs são montados reorganizando o perfil, sem reescrever. Configure <code>ANTHROPIC_API_KEY</code> no servidor para CVs reescritos para cada vaga.</div></div>` : ""}
   <div class="grid g4" style="margin-bottom:16px">
     <div class="kpi"><span class="eyebrow">Enviadas</span><div class="v" data-count="${s.applied}">${s.applied}</div><div class="h">${s.appliedThisWeek} nos últimos 7 dias</div></div>
     <div class="kpi"><span class="eyebrow">Responderam</span><div class="v"><span data-count="${s.responseRate}">${s.responseRate}</span><small style="font-size:22px">%</small></div><div class="h">${s.responded} de ${s.applied}${s.avgDaysToResponse ? ` · em ~${s.avgDaysToResponse} dias` : ""}</div></div>
@@ -406,9 +482,13 @@ async function viewStart(step = "1") {
     <div class="card" style="margin-top:22px"><div class="strength"><div class="big">${st.score}%</div><div><b>Seu perfil está ${st.score >= 70 ? "ótimo" : st.score >= 40 ? "bom para começar" : "no começo"}.</b>
       <p class="muted small" style="margin:4px 0 0">Quanto mais completo, melhores os CVs. Dá para completar a qualquer momento em <i>Meu perfil</i>.</p>
       ${st.tips.length ? `<ul class="tips">${st.tips.slice(0, 3).map((t) => `<li>${icon("plus")}<a href="#/profile/${t.tab}">${t.text}</a></li>`).join("")}</ul>` : ""}</div></div></div>
+    <label class="choice pilot-opt"><input type="checkbox" id="wpilot" checked><span>${icon("plane", "lg")}</span><div><b>Ligar o piloto automático</b><p class="muted small" style="margin:2px 0 0">Todo dia ele busca ${role ? `vagas de <b>${esc(role)}</b>` : "vagas para você"} e deixa CV + carta prontos para as melhores. Dá para desligar quando quiser.</p></div></label>
     <div class="row" style="margin-top:22px"><button class="btn primary lg" id="wgo">${icon("search")} Buscar vagas${role ? ` de ${esc(role)}` : ""}</button><a class="btn lg" href="#/profile">Completar meu perfil</a></div></div>`;
   localStorage.setItem(onboardKey(), "1");
-  $("#wgo").onclick = () => { state.autoSearch = role || "customer service"; location.hash = "#/search"; };
+  $("#wgo").onclick = (e) => busy(e.target, async () => {
+    if ($("#wpilot").checked && (p.targetRoles?.length || role)) await api("/api/autopilot", { method: "PUT", body: { enabled: true, roles: p.targetRoles?.length ? p.targetRoles.slice(0, 3) : [role] } }).catch(() => {});
+    state.autoSearch = role || "customer service"; location.hash = "#/search";
+  });
 }
 
 async function importFile(f) {
@@ -564,8 +644,9 @@ function bindJobList(root, refresh) {
 }
 // Atualiza o medidor do plano (barra lateral e topo) sem redesenhar a tela.
 async function refreshMe() {
-  if (!billing()) return;
   state.me = await api("/api/me");
+  refreshBadge();
+  if (!billing()) return;
   const card = $(".side .plan"); if (card) card.outerHTML = planCard();
   const p = plan(), top = $(".topbar .free-badge, .topbar .pro-badge");
   if (top) top.outerHTML = p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge" data-upgrade style="border:0;cursor:pointer">${p.creditsLeft} grátis</button>`;
@@ -612,6 +693,7 @@ async function openJob(id) {
 }
 
 async function viewSearch(kind = "job") {
+  if (kind === "job") markSeen();
   state.sources = await api("/api/sources");
   const srcs = state.sources.filter((s) => s.kind === kind);
   const isF = kind === "freelance";
@@ -676,7 +758,14 @@ function addManual(kind, { track = false } = {}) {
   });
 }
 
+async function markSeen() {
+  if (!state.me?.newJobs) return;
+  state.me.newJobs = 0;
+  $$('[data-nav="search"] .count').forEach((c) => c.remove());
+  await api("/api/jobs/seen", { method: "POST" }).catch(() => {});
+}
 async function viewJobs(kind = "job") {
+  markSeen();
   const jobs = await api(`/api/jobs?kind=${kind}`);
   const f = state.jobFilter ||= { min: 0, onlyNew: true, visa: false, q: "" };
   const shown = jobs.filter((j) => (j.match_score || 0) >= f.min && (!f.onlyNew || !j.application) && (!f.visa || j.visa_sponsorship !== 0)
@@ -900,7 +989,7 @@ async function viewHelp() {
     ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Aumenta a chance de resposta. O JobPilot avisa a hora e escreve o texto."],
   ];
   layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 style="margin-top:6px">Como tirar o <em class="s">máximo</em> do JobPilot.</h1></div></div>
-  ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). Busca real de vagas, importação por link, PDF e IA estão na versão Pro com servidor.</div></div>` : ""}
+  ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). Busca real de vagas, importação por link, PDF e e-mails automáticos estão na versão Pro com servidor.</div></div>` : ""}
   <div class="card faq">${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
   <div class="grid g2"><div class="card"><h3>${icon("flag")} Dicas para o mercado irlandês</h3><ul style="padding-left:18px;margin:0" class="stack">
     <li>CV de no máximo 2 páginas, sem foto, data de nascimento ou estado civil.</li>
@@ -959,6 +1048,14 @@ async function boot() {
     state.profile = await api("/api/profile");
   }
   if (!location.hash || location.hash === "#/" || wanted) history.replaceState(null, "", profileEmpty(state.profile) && !localStorage.getItem(onboardKey()) ? "#/start" : "#/dashboard");
-  route();
+  await route();
+  // Versão do navegador: o piloto roda quando o app abre (no máximo 1 vez por dia).
+  if (LOCAL) {
+    const ap = await api("/api/autopilot").catch(() => null);
+    if (ap?.enabled && ap.roles.length && (!ap.lastRun || Date.now() - toDate(ap.lastRun) > 20 * 36e5)) {
+      await pilotRun(null, true).catch(() => {});
+      if (location.hash.startsWith("#/dashboard")) route();
+    }
+  }
 }
 boot();

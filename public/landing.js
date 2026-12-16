@@ -38,9 +38,19 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
   <section class="lp-sec" id="como"><span class="eyebrow">Como funciona</span><h2 class="lp-h2" data-reveal>Quatro passos. <em class="s">Sem complicação.</em></h2>
     <div class="how">
       <div data-reveal style="--d:0.00s"><span class="k">01</span>${icon("user", "lg")}<b>Conte tudo uma vez</b><p>Envie seu CV em PDF e complete com o que nunca entrou nele: cursos, freelas, voluntariado, ferramentas.</p></div>
-      <div data-reveal style="--d:0.08s"><span class="k">02</span>${icon("search", "lg")}<b>Encontre vagas</b><p>Busca em vários sites da Irlanda de uma vez, ordenada pelo encaixe com você. Ou cole o link de qualquer vaga.</p></div>
+      <div data-reveal style="--d:0.08s"><span class="k">02</span>${icon("search", "lg")}<b>Encontre vagas</b><p>Busca em vários sites da Irlanda e nas páginas de carreira das empresas, ordenada pelo encaixe com você. Ou cole o link de qualquer vaga.</p></div>
       <div data-reveal style="--d:0.16s"><span class="k">03</span>${icon("sparkle", "lg")}<b>CV + carta sob medida</b><p>Um clique: CV no padrão irlandês com as palavras da vaga e carta de apresentação. Nada inventado.</p></div>
       <div data-reveal style="--d:0.24s"><span class="k">04</span>${icon("board", "lg")}<b>Acompanhe até a oferta</b><p>Quadro de candidaturas, lembrete de follow-up, preparação para entrevista e painel com seus números.</p></div>
+    </div></section>
+
+  <section class="lp-sec autopilot-sec" data-reveal>
+    <div class="ap-copy"><span class="eyebrow">Piloto automático</span><h2 class="lp-h2">Você dorme. <em class="s">Ele procura.</em></h2>
+      <p class="lead">Ligue uma vez e pronto: todo dia o JobPilot busca as vagas dos cargos que você quer, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe. De manhã chega um resumo no seu e-mail. Você só revisa e envia.</p>
+      <ul class="ap-points">${["Busca diária em vários sites e empresas", "CV + carta prontos para as melhores vagas", "Lembrete de follow-up na hora certa", "Resumo por e-mail, sem precisar abrir o app"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul></div>
+    <div class="ap-demo" aria-hidden="true">
+      <div class="ap-mail"><span class="eyebrow">Hoje, 08:00 · JobPilot</span><b>3 candidaturas prontas para enviar hoje</b>
+        ${[["Customer Support Specialist", "Fintech Dublin", 92], ["Barista / Front of House", "Grafton Coffee Co.", 84], ["Retail Assistant", "Dundrum Town Centre", 78]].map(([t, c, n]) => `<div class="ap-row"><span class="ring-mini sm">${n}</span><span><b>${t}</b><small>${c}</small></span><span class="tag ok">${icon("check")} pronta</span></div>`).join("")}
+        <span class="ap-btn">Abrir candidaturas ${icon("arrow")}</span></div>
     </div></section>
 
   <section class="lp-sec island" id="recursos"><span class="eyebrow">Recursos</span><h2 class="lp-h2" data-reveal>Tudo o que uma busca de emprego <em class="s">precisa</em>.</h2>
@@ -62,10 +72,10 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
   <section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2" data-reveal>Comece grátis. <em class="s">Assine quando quiser mais.</em></h2>
     <div class="prices">
       <div class="price" data-reveal><span class="free-badge">Grátis</span><div class="amount">€0</div><p class="muted">Para sempre</p>
-        <ul>${["Perfil mestre completo", "Busca de vagas", "Quadro de candidaturas ilimitado", "Painel com seus números", `<b>${freeCredits} candidaturas completas</b> com tudo do Pro, para testar`].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
+        <ul>${["Perfil mestre completo", "Busca de vagas", "Quadro de candidaturas ilimitado", "Painel com seus números", "Piloto automático: busca vagas todo dia", `<b>${freeCredits} candidaturas completas</b> com tudo do Pro, para testar`].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn block lg" data-go="start">Começar grátis</button></div>
       <div class="price pro" data-reveal style="--d:.12s"><span class="pro-badge">${icon("star")} Pro</span><div class="amount">${esc(price.split("/")[0] || price)}<small>${price.includes("/") ? "/" + esc(price.split("/").slice(1).join("/")) : ""}</small></div><p class="muted">Cancele quando quiser</p>
-        <ul>${["Tudo do plano grátis", "<b>CV + carta ilimitados</b>, sob medida para cada vaga", "Preparação em lote (várias vagas de uma vez)", "Treino de entrevista em todas as vagas", "Follow-up pronto em todas as candidaturas", "Suporte por e-mail"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
+        <ul>${["Tudo do plano grátis", "<b>CV + carta ilimitados</b>, sob medida para cada vaga", "<b>Piloto automático completo</b>: prepara até 5 candidaturas por dia", "Preparação em lote (várias vagas de uma vez)", "Treino de entrevista em todas as vagas", "Follow-up pronto em todas as candidaturas", "Suporte por e-mail"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Testar grátis primeiro</button></div>
     </div>
     <p class="muted small center">Pagamento seguro pelo Stripe. Um mês costuma bastar para chegar às primeiras entrevistas.</p></section>
@@ -73,7 +83,7 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
   <section class="lp-sec faq island" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
     ${[["Preciso saber usar computador bem?", "Não. Você envia o seu CV atual (ou responde algumas perguntas) e o app guia cada passo, com um botão de \"próximo passo\" sempre à vista. Funciona no celular."],
       ["O JobPilot inventa experiência no meu CV?", "Nunca. Ele só escolhe, reorganiza e reescreve o que você contou. Quando a vaga pede algo que você não tem, ele mostra como \"faltando\" para você decidir."],
-      ["Ele se candidata sozinho no LinkedIn?", "Não, de propósito: isso viola as regras dos sites e derruba contas. Ele prepara tudo e você envia com um clique em cada vaga."],
+      ["Ele se candidata sozinho no LinkedIn?", "Não, de propósito: isso viola as regras dos sites e derruba contas. O piloto automático busca e prepara tudo todo dia; você revisa e envia com um clique em cada vaga."],
       ["Funciona com Stamp 2?", "Sim. Você informa seu visto e o JobPilot prioriza vagas part-time compatíveis, coloca a linha certa de permissão de trabalho no CV e avisa sobre vagas que exigem outro visto."],
       ["O CV sai em inglês?", "Sim, em inglês irlandês/britânico e no formato que os recrutadores daqui esperam. O app em si é todo em português."],
       ["O que acontece quando acabam as candidaturas grátis?", "Você continua usando o perfil, a busca e o quadro de candidaturas de graça. Só a criação de novos CVs e cartas sob medida pede o Pro."],
