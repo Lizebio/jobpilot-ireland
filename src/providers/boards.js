@@ -5,9 +5,11 @@
 
 // Empresas com escritório na Irlanda que publicam vagas nessas plataformas.
 export const DEFAULT_BOARDS = [
-  "greenhouse:stripe", "greenhouse:intercom", "greenhouse:datadog", "greenhouse:mongodb", "greenhouse:squarespace",
-  "greenhouse:toast", "greenhouse:dropbox", "greenhouse:pinterest", "greenhouse:airbnb", "greenhouse:twilio", "greenhouse:etsy",
-  "greenhouse:hubspotjobs", "greenhouse:cloudflare", "greenhouse:okta", "greenhouse:gitlab",
+  // Conferidas em 16/12/2026 (workflow "Conferir páginas de carreira"): todas com vagas na Irlanda.
+  "greenhouse:stripe", "greenhouse:intercom", "greenhouse:mongodb", "greenhouse:toast", "greenhouse:datadog", "greenhouse:elastic",
+  "greenhouse:okta", "greenhouse:gitlab", "greenhouse:pinterest", "greenhouse:twilio", "greenhouse:tines", "greenhouse:hubspotjobs",
+  "greenhouse:squarespace", "greenhouse:dropbox", "greenhouse:flipdish", "greenhouse:asana", "greenhouse:coinbase", "greenhouse:airbnb", "greenhouse:figma",
+  "ashby:notion", "ashby:openai", "ashby:wayflyer", "ashby:vanta", "ashby:supabase", "ashby:workhuman", "ashby:docker",
 ];
 
 const IE = /\b(ireland|irlanda|dublin|cork|galway|limerick|waterford|kilkenny|athlone|sligo|dundalk|drogheda|wexford|kildare|meath|wicklow|munster|leinster|connacht)\b|,\s*ie\b|\bIRL\b/i;
