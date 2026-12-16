@@ -14,7 +14,7 @@ async function newUser(req) {
 
 describe("piloto automático", () => {
   test("busca, guarda as novas e prepara as de maior encaixe (Pro)", async () => {
-    const srv = await startServer(); const req = srv.client();
+    const srv = await startServer({ JOB_SOURCES: "demo" }); const req = srv.client();
     try {
       await newUser(req);
       const cfg = (await req("GET", "/api/autopilot")).json;
@@ -34,7 +34,7 @@ describe("piloto automático", () => {
   });
 
   test("no plano grátis usa só os créditos e avisa que precisa do Pro", async () => {
-    const srv = await startServer({ PAYMENT_LINK_URL: "https://buy.stripe.com/test" }); const req = srv.client();
+    const srv = await startServer({ PAYMENT_LINK_URL: "https://buy.stripe.com/test", JOB_SOURCES: "demo" }); const req = srv.client();
     try {
       await newUser(req);
       await req("PUT", "/api/autopilot", { enabled: true, minScore: 0 });

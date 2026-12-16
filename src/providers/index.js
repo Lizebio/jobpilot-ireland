@@ -102,7 +102,10 @@ const demo = {
 
 const boards = makeBoardsProvider({ getJSON, strip });
 
-export const providers = [boards, jooble, careerjet, remotive, freelancer, demo];
+// JOB_SOURCES: liga só as fontes listadas (ex.: "boards,jooble"). Vazio = todas.
+const only = (process.env.JOB_SOURCES || "").split(",").map((x) => x.trim()).filter(Boolean);
+export const providers = [boards, jooble, careerjet, remotive, freelancer, demo].map((p) =>
+  only.length ? { ...p, enabled: () => only.includes(p.id) && p.enabled() } : p);
 
 // ---------- Importar vaga por URL (qualquer site) ----------
 const userErr = (m) => Object.assign(new Error(m), { status: 422 });

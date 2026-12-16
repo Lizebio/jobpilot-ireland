@@ -63,6 +63,7 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `JOOBLE_API_KEY` | Chave grátis em jooble.org/api/about. É a melhor cobertura da Irlanda |
 | `CAREERJET_AFFID` | ID de afiliado grátis do Careerjet |
 | `DEMO_JOBS=0` | Esconde as vagas de exemplo |
+| `JOB_SOURCES` | Liga só as fontes listadas, ex. `boards,jooble,careerjet` (vazio = todas) |
 | `GHOST_DAYS` | Dias até marcar "Sem resposta" (padrão 21) |
 | `INVITE_CODES` | Códigos de acesso exigidos no cadastro (vazio = cadastro aberto) |
 | `PAYMENT_LINK_URL` | Link de pagamento do Stripe. Ligado, só quem paga (ou foi liberado) usa o app |
