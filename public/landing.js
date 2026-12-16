@@ -6,7 +6,7 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
   return `<div class="lp">
   <header class="lp-nav"><a class="brand" href="#"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></a>
     <nav><a href="#como">Como funciona</a><a href="#recursos">Recursos</a><a href="#precos">Preços</a><a href="#duvidas">Dúvidas</a></nav>
-    <span class="spacer"></span>${local ? (appUrl ? `<a class="btn ghost" href="${esc(appUrl)}">Entrar no Pro</a>` : "") : `<button class="btn ghost" data-go="login">Entrar</button>`}
+    <span class="spacer"></span>${local && appUrl ? `<a class="btn ghost hide-sm" href="${esc(appUrl)}">Já sou Pro</a>` : ""}<button class="btn ghost" data-go="login">Entrar</button>
     <button class="btn primary" data-go="start">Começar grátis</button></header>
 
   <section class="hero">
@@ -27,23 +27,23 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
     </div>
   </section>
 
-  <section class="strip"><span>Feito para quem tem</span><b>Stamp 2</b><b>Stamp 1G</b><b>Stamp 4</b><b>Critical Skills</b><b>Passaporte europeu</b></section>
+  <section class="strip" data-reveal><span>Feito para quem tem</span><b>Stamp 2</b><b>Stamp 1G</b><b>Stamp 4</b><b>Critical Skills</b><b>Passaporte europeu</b></section>
 
   <section class="lp-sec pain">
-    <div class="pain-item"><span class="num">45 min</span><p>é quanto leva adaptar um CV à mão para <b>uma</b> vaga. Com o JobPilot: segundos.</p></div>
-    <div class="pain-item"><span class="num">1 CV</span><p>igual para todas as vagas é o motivo nº 1 de silêncio. Recrutador na Irlanda filtra por palavras da vaga.</p></div>
-    <div class="pain-item"><span class="num">?</span><p>"Para quem eu já mandei? Quem respondeu?" Sem controle, você perde follow-ups e entrevistas.</p></div>
+    <div class="pain-item" data-reveal><span class="num"><span data-count="45">45</span> min</span><p>é quanto leva adaptar um CV à mão para <b>uma</b> vaga. Com o JobPilot: segundos.</p></div>
+    <div class="pain-item" data-reveal style="--d:.1s"><span class="num">1 CV</span><p>igual para todas as vagas é o motivo nº 1 de silêncio. Recrutador na Irlanda filtra por palavras da vaga.</p></div>
+    <div class="pain-item" data-reveal style="--d:.2s"><span class="num">?</span><p>"Para quem eu já mandei? Quem respondeu?" Sem controle, você perde follow-ups e entrevistas.</p></div>
   </section>
 
-  <section class="lp-sec" id="como"><span class="eyebrow">Como funciona</span><h2 class="lp-h2">Quatro passos. <em class="s">Sem complicação.</em></h2>
+  <section class="lp-sec" id="como"><span class="eyebrow">Como funciona</span><h2 class="lp-h2" data-reveal>Quatro passos. <em class="s">Sem complicação.</em></h2>
     <div class="how">
-      <div><span class="k">01</span>${icon("user", "lg")}<b>Conte tudo uma vez</b><p>Envie seu CV em PDF e complete com o que nunca entrou nele: cursos, freelas, voluntariado, ferramentas.</p></div>
-      <div><span class="k">02</span>${icon("search", "lg")}<b>Encontre vagas</b><p>Busca em vários sites da Irlanda de uma vez, ordenada pelo encaixe com você. Ou cole o link de qualquer vaga.</p></div>
-      <div><span class="k">03</span>${icon("sparkle", "lg")}<b>CV + carta sob medida</b><p>Um clique: CV no padrão irlandês com as palavras da vaga e carta de apresentação. Nada inventado.</p></div>
-      <div><span class="k">04</span>${icon("board", "lg")}<b>Acompanhe até a oferta</b><p>Quadro de candidaturas, lembrete de follow-up, preparação para entrevista e painel com seus números.</p></div>
+      <div data-reveal style="--d:0.00s"><span class="k">01</span>${icon("user", "lg")}<b>Conte tudo uma vez</b><p>Envie seu CV em PDF e complete com o que nunca entrou nele: cursos, freelas, voluntariado, ferramentas.</p></div>
+      <div data-reveal style="--d:0.08s"><span class="k">02</span>${icon("search", "lg")}<b>Encontre vagas</b><p>Busca em vários sites da Irlanda de uma vez, ordenada pelo encaixe com você. Ou cole o link de qualquer vaga.</p></div>
+      <div data-reveal style="--d:0.16s"><span class="k">03</span>${icon("sparkle", "lg")}<b>CV + carta sob medida</b><p>Um clique: CV no padrão irlandês com as palavras da vaga e carta de apresentação. Nada inventado.</p></div>
+      <div data-reveal style="--d:0.24s"><span class="k">04</span>${icon("board", "lg")}<b>Acompanhe até a oferta</b><p>Quadro de candidaturas, lembrete de follow-up, preparação para entrevista e painel com seus números.</p></div>
     </div></section>
 
-  <section class="lp-sec" id="recursos"><span class="eyebrow">Recursos</span><h2 class="lp-h2">Tudo o que uma busca de emprego <em class="s">precisa</em>.</h2>
+  <section class="lp-sec" id="recursos"><span class="eyebrow">Recursos</span><h2 class="lp-h2" data-reveal>Tudo o que uma busca de emprego <em class="s">precisa</em>.</h2>
     <div class="feat">
       ${[["brain", "Perfil mestre", "Tudo o que você sabe num lugar só, inclusive o que estava fora do CV. A base de todos os currículos."],
         ["globe", "Filtro de visto", "Detecta vagas que oferecem sponsorship ou exigem permissão de trabalho, e respeita as 20h do Stamp 2."],
@@ -53,18 +53,18 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
         ["chart", "Seus números", "Enviadas, respostas, entrevistas e o que funciona melhor: quais fontes e que tipo de vaga respondem mais."],
         ["briefcase", "Freelance", "Encontre projetos e gere propostas. Upwork, Fiverr e SideShift: é só colar o anúncio."],
         ["shield", "Seus dados são seus", "Exporte ou apague tudo quando quiser. Em conformidade com o GDPR."],
-      ].map(([i, t, d]) => `<div>${icon(i, "lg")}<b>${t}</b><p>${d}</p></div>`).join("")}
+      ].map(([i, t, d], n) => `<div data-reveal style="--d:${(n % 4) * 0.07}s">${icon(i, "lg")}<b>${t}</b><p>${d}</p></div>`).join("")}
     </div></section>
 
-  <section class="lp-sec honest"><div><span class="eyebrow">Sem robôs</span><h2 class="lp-h2">Por que você dá o último clique.</h2></div>
+  <section class="lp-sec honest" data-reveal><div><span class="eyebrow">Sem robôs</span><h2 class="lp-h2">Por que você dá o último clique.</h2></div>
     <p>Robôs que se candidatam sozinhos violam as regras do LinkedIn e do Indeed: contas são suspensas, e recrutadores irlandeses ignoram candidaturas em massa. O JobPilot faz <b>todo o trabalho pesado</b> (achar, avaliar, escrever, organizar, lembrar) e o envio fica com você. Mais candidaturas por hora, todas de qualidade, e sua conta segura.</p></section>
 
-  <section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2">Comece grátis. <em class="s">Assine quando quiser mais.</em></h2>
+  <section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2" data-reveal>Comece grátis. <em class="s">Assine quando quiser mais.</em></h2>
     <div class="prices">
-      <div class="price"><span class="free-badge">Grátis</span><div class="amount">€0</div><p class="muted">Para sempre</p>
+      <div class="price" data-reveal><span class="free-badge">Grátis</span><div class="amount">€0</div><p class="muted">Para sempre</p>
         <ul>${["Perfil mestre completo", "Busca de vagas", "Quadro de candidaturas ilimitado", "Painel com seus números", `<b>${freeCredits} candidaturas completas</b> com tudo do Pro, para testar`].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn block lg" data-go="start">Começar grátis</button></div>
-      <div class="price pro"><span class="pro-badge">${icon("star")} Pro</span><div class="amount">${esc(price.split("/")[0] || price)}<small>${price.includes("/") ? "/" + esc(price.split("/").slice(1).join("/")) : ""}</small></div><p class="muted">Cancele quando quiser</p>
+      <div class="price pro" data-reveal style="--d:.12s"><span class="pro-badge">${icon("star")} Pro</span><div class="amount">${esc(price.split("/")[0] || price)}<small>${price.includes("/") ? "/" + esc(price.split("/").slice(1).join("/")) : ""}</small></div><p class="muted">Cancele quando quiser</p>
         <ul>${["Tudo do plano grátis", "<b>CV + carta ilimitados</b>, sob medida para cada vaga", "Preparação em lote (várias vagas de uma vez)", "Treino de entrevista em todas as vagas", "Follow-up pronto em todas as candidaturas", "Suporte por e-mail"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Testar grátis primeiro</button></div>
     </div>
@@ -78,9 +78,9 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
       ["O CV sai em inglês?", "Sim, em inglês irlandês/britânico e no formato que os recrutadores daqui esperam. O app em si é todo em português."],
       ["O que acontece quando acabam as candidaturas grátis?", "Você continua usando o perfil, a busca e o quadro de candidaturas de graça. Só a criação de novos CVs e cartas sob medida pede o Pro."],
       ["Posso cancelar?", "Sim, a qualquer momento, sem multa. Seus dados continuam disponíveis e você pode baixá-los ou apagá-los quando quiser."],
-    ].map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
+    ].map(([q, a], n) => `<details data-reveal style="--d:${n * 0.04}s"><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
 
-  <section class="final"><h2>Sua próxima entrevista começa com <em class="s">um CV certo</em>.</h2><p>Leva 2 minutos para montar o perfil e ver o primeiro CV adaptado.</p>${cta.replace("btn primary", "btn gold")}</section>
+  <section class="final" data-reveal><h2>Sua próxima entrevista começa com <em class="s">um CV certo</em>.</h2><p>Leva 2 minutos para montar o perfil e ver o primeiro CV adaptado.</p>${cta.replace("btn primary", "btn gold")}</section>
 
   <footer class="lp-foot"><a class="brand" href="#"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></a>
     <span class="spacer"></span><a href="privacy.html">Privacidade e termos</a>${contactEmail ? `<a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : ""}<span class="muted">© ${new Date().getFullYear()} JobPilot Ireland</span></footer>

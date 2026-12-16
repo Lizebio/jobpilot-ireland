@@ -23,17 +23,73 @@ function emptyProfile() {
     knowledgeBank: [],
   };
 }
+// Contas desta versão: ficam neste navegador (várias pessoas podem usar o mesmo computador).
+// A senha nunca é guardada, só um hash PBKDF2 com sal.
+const ACCOUNTS = "jobpilot-accounts";
+const SESSION = "jobpilot-session";
+const accounts = () => { try { return JSON.parse(localStorage.getItem(ACCOUNTS)) || {}; } catch { return {}; } };
+const setAccounts = (a) => localStorage.setItem(ACCOUNTS, JSON.stringify(a));
+const session = () => { const e = localStorage.getItem(SESSION); return e && accounts()[e] ? e : null; };
+const dataKey = (email = session()) => (email ? `${KEY}:${email}` : KEY);
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+async function hashPw(password, salt) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: 150000, hash: "SHA-256" }, key, 256));
+}
+const normEmail = (e) => String(e || "").trim().toLowerCase();
+export const signedIn = () => Boolean(session());
+export const hasAccounts = () => Object.keys(accounts()).length > 0;
+export const hasLegacyData = () => Boolean(localStorage.getItem(KEY));
+
 function load() {
-  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d?.profile) return d; } catch { /* dados corrompidos: recomeça */ }
+  try { const d = JSON.parse(localStorage.getItem(dataKey())); if (d?.profile) return d; } catch { /* dados corrompidos: recomeça */ }
   return { profile: emptyProfile(), jobs: [], applications: [], events: [], seq: 1 };
 }
 let db = load();
-const save = () => localStorage.setItem(KEY, JSON.stringify(db));
+const save = () => { if (session()) localStorage.setItem(dataKey(), JSON.stringify(db)); };
+
+async function register(b) {
+  const email = normEmail(b?.email), name = String(b?.name || "").trim();
+  if (!name) throw err("Digite seu nome");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw err("Esse e-mail não parece válido");
+  if (String(b?.password || "").length < 8) throw err("A senha precisa de pelo menos 8 caracteres");
+  const all = accounts();
+  if (all[email]) throw err("Já existe uma conta com este e-mail neste navegador. Entre com ela.");
+  const salt = crypto.randomUUID();
+  const first = !Object.keys(all).length;
+  all[email] = { name, salt, hash: await hashPw(b.password, salt), created_at: now() };
+  setAccounts(all);
+  // Quem já usava a versão antiga (sem conta) leva os dados para a primeira conta criada.
+  const legacy = localStorage.getItem(KEY);
+  if (first && legacy) { localStorage.setItem(dataKey(email), legacy); localStorage.removeItem(KEY); }
+  localStorage.setItem(SESSION, email);
+  db = load();
+  db.profile.personal.name ||= name;
+  db.profile.personal.email ||= email;
+  save();
+  return { ok: true };
+}
+async function login(b) {
+  const email = normEmail(b?.email), acc = accounts()[email];
+  if (!acc || (await hashPw(String(b?.password || ""), acc.salt)) !== acc.hash) throw err("E-mail ou senha incorretos", 401);
+  localStorage.setItem(SESSION, email);
+  db = load();
+  return { ok: true };
+}
+export function removeAccount(email) {
+  email = normEmail(email);
+  const all = accounts();
+  if (!all[email]) throw err("Não há conta com este e-mail neste navegador");
+  delete all[email]; setAccounts(all);
+  localStorage.removeItem(dataKey(email));
+  if (localStorage.getItem(SESSION) === email) localStorage.removeItem(SESSION);
+  db = load();
+}
 const nextId = () => db.seq++;
 const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
 export const exportData = () => JSON.stringify(db, null, 1);
-export function wipe() { localStorage.removeItem(KEY); db = load(); }
+export function wipe() { const e = session(); if (e) removeAccount(e); else { localStorage.removeItem(KEY); db = load(); } }
 export function importData(text) {
   const d = JSON.parse(text);
   if (!d?.profile || !Array.isArray(d.jobs)) throw err("Arquivo de backup inválido");
@@ -125,7 +181,10 @@ function stats() {
 }
 
 const routes = [
-  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || "você", email: db.profile.personal.email, aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "" })],
+  ["POST", /^\/api\/auth\/register$/, register],
+  ["POST", /^\/api\/auth\/login$/, login],
+  ["POST", /^\/api\/auth\/logout$/, () => { localStorage.removeItem(SESSION); db = load(); return { ok: true }; }],
+  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || accounts()[session()]?.name || "você", email: session(), aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "" })],
   ["GET", /^\/api\/config$/, () => ({ inviteRequired: false })],
   ["GET", /^\/api\/profile$/, () => structuredClone(db.profile)],
   ["PUT", /^\/api\/profile$/, (b) => { db.profile = b; save(); return { ok: true }; }],
@@ -207,9 +266,11 @@ const routes = [
 
 export async function localApi(path, { method = "GET", body } = {}) {
   db = load(); // outra aba pode ter alterado
+  const open = path.startsWith("/api/auth/") || path === "/api/config";
+  if (!open && !session()) throw err("Entre na sua conta", 401);
   for (const [m, re, fn] of routes) {
     const match = m === method && path.match(re);
-    if (match) { const out = fn(body, match); save(); return structuredClone(out); }
+    if (match) { const out = await fn(body, match); if (!open) save(); return structuredClone(out); }
   }
   throw err(`Rota não disponível na versão estática: ${method} ${path}`, 404);
 }

@@ -9,6 +9,8 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 ## Para quem é leigo
 
 - **Página inicial** explicando o produto, com preços e perguntas frequentes.
+- **Tela de entrar/criar conta animada**: o painel da ilustração atravessa o cartão com a borda ondulando, com validação clara, mostrar senha, aviso de Caps Lock e medidor de força da senha. Funciona no celular (a troca vira uma onda que cruza a tela).
+- **Animações em todo o site**: seções que aparecem ao rolar, números que sobem, gráficos que crescem e telas que entram em cascata. Quem prefere menos movimento no sistema recebe tudo sem animação.
 - **Assistente de 3 passos** no primeiro acesso: enviar o CV (ou começar do zero, ou ver um exemplo) → visto e vagas que procura → primeira busca já feita.
 - **"Seu próximo passo"** sempre visível no início, e uma lista de 5 primeiros passos com progresso.
 - **Salva sozinho** enquanto a pessoa escreve. **Força do perfil** de 0 a 100% com dicas do que falta.
@@ -74,7 +76,7 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 A cada push na `main`, o workflow `.github/workflows/pages.yml` roda `scripts/build-pages.sh` e publica uma versão que funciona inteira no navegador:
 
 - mesma página inicial, assistente e visual da versão com servidor;
-- sem login: os dados ficam no navegador de cada pessoa (menu **Meus dados** para baixar, restaurar ou apagar);
+- com login: cada conta e seus dados ficam guardados neste navegador (a senha vira um hash, nunca é salva); várias pessoas podem usar o mesmo computador. Menu **Meus dados** para baixar, restaurar ou apagar;
 - importação de CV por texto (.txt ou colado), perfil de exemplo, follow-up e preparação para entrevista funcionam;
 - CV e carta pelo modo heurístico, sem IA (uma chave de API num site estático ficaria exposta);
 - vagas de exemplo + "Colar vaga". Busca real, importação por link e busca de freelas precisam do servidor.

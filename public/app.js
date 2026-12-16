@@ -1,6 +1,7 @@
 // JobPilot Ireland: app de página única, sem build. Rotas por hash (#/painel etc.).
 import { esc, icon } from "./ui.js";
 import { landingHtml } from "./landing.js";
+import { mountAuth } from "./auth.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -36,10 +37,13 @@ const docUrl = (id, kind) => (LOCAL ? `cv.html?id=${id}&kind=${kind}` : `/${kind
 const cfg = () => state.config || {};
 
 async function api(path, opts = {}) {
-  if (LOCAL) return local.localApi(path, opts);
+  if (LOCAL) {
+    try { return await local.localApi(path, opts); }
+    catch (e) { if (e.status === 401 && state.me && !path.startsWith("/api/auth")) { state.me = null; goAuth("login"); throw Object.assign(new Error("Entre na sua conta"), { quiet: true }); } throw e; }
+  }
   const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.startsWith("/api/auth") && !path.startsWith("/api/account")) { state.me = null; renderLanding(); throw Object.assign(new Error("Sua sessão expirou. Entre de novo."), { quiet: true }); }
+  if (res.status === 401 && state.me && !path.startsWith("/api/auth") && !path.startsWith("/api/account")) { state.me = null; goAuth("login"); throw Object.assign(new Error("Sua sessão expirou. Entre de novo."), { quiet: true }); }
   if (!res.ok) throw Object.assign(new Error(data.error || `Erro ${res.status}`), { status: res.status, upgrade: data.upgrade });
   return data;
 }
@@ -138,34 +142,68 @@ function showUpgrade(reason = "") {
 document.addEventListener("click", (e) => { if (e.target.closest("[data-upgrade]")) { e.preventDefault(); showUpgrade(); } });
 
 // ---------- página inicial e entrada ----------
+const AUTH_HASH = { login: "#/entrar", register: "#/criar-conta" };
+const authFromHash = () => (location.hash.startsWith("#/entrar") ? "login" : location.hash.startsWith("#/criar-conta") ? "register" : null);
+let authCtl = null;
 function renderLanding() {
+  authCtl?.destroy(); authCtl = null;
+  document.body.classList.remove("is-auth");
   document.body.classList.add("is-landing");
   app.innerHTML = landingHtml({ price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail });
   app.onclick = (e) => {
     const b = e.target.closest("[data-go]"); if (!b) return;
-    if (LOCAL) { localStorage.setItem("jp-started", "1"); document.body.classList.remove("is-landing"); app.onclick = null; boot(); }
-    else authModal(b.dataset.go === "login" ? "login" : "register");
+    e.preventDefault();
+    goAuth(b.dataset.go === "login" ? "login" : "register");
   };
+  revealOnScroll(app);
   window.scrollTo(0, 0);
 }
-function authModal(mode = "register") {
-  const reg = mode === "register";
-  openModal(`<span class="eyebrow">${reg ? "Comece grátis" : "Bem-vindo de volta"}</span><h2 style="font-size:28px;margin:6px 0 4px">${reg ? "Crie sua conta" : "Entrar"}</h2>
-    <p class="sub" style="margin-bottom:6px">${reg ? `Leva 30 segundos. Sem cartão de crédito.${cfg().billing ? ` Você ganha ${cfg().freeCredits} candidaturas completas para testar.` : ""}` : "Use o e-mail e a senha do cadastro."}</p>
-    <form id="authf">${reg ? `<label>Seu nome</label><input name="name" required autocomplete="name" placeholder="Ex.: Mariana Costa">` : ""}
-      ${reg && cfg().inviteRequired ? `<label>Código de acesso</label><input name="invite" required placeholder="Recebido após o pagamento">` : ""}
-      <label>E-mail</label><input name="email" type="email" required autocomplete="email" placeholder="voce@email.com">
-      <label>Senha <span class="opt">${reg ? "(8 ou mais caracteres)" : ""}</span></label><input name="password" type="password" required minlength="8" autocomplete="${reg ? "new-password" : "current-password"}">
-      ${reg ? `<label class="check" style="margin-top:14px"><input type="checkbox" required> <span class="small">Aceito os <a href="privacy.html" target="_blank">termos e a política de privacidade</a></span></label>` : ""}
-      <button class="btn primary lg block" style="margin-top:18px">${reg ? "Criar conta grátis" : "Entrar"}</button></form>
-    <p class="center small" style="margin:16px 0 0">${reg ? "Já tem conta?" : "Ainda não tem conta?"} <button class="linkbtn" id="swap">${reg ? "Entrar" : "Criar conta grátis"}</button></p>
-    ${reg ? "" : `<p class="center tiny muted">Esqueceu a senha? ${cfg().contactEmail ? `Escreva para <a href="mailto:${esc(cfg().contactEmail)}">${esc(cfg().contactEmail)}</a>` : "Fale com o suporte"} que redefinimos para você.</p>`}`, { narrow: true, refresh: false });
-  $("#swap").onclick = () => authModal(reg ? "login" : "register");
-  $("#authf").onsubmit = (e) => {
-    e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target));
-    busy(e.submitter, async () => { await api(`/api/auth/${mode}`, { method: "POST", body }); $("#modal").hidden = true; document.body.style.overflow = ""; await boot(); });
-  };
+// Muda a URL; o hashchange mostra a tela (ou só troca o modo, com a animação, se ela já estiver aberta).
+function goAuth(mode) {
+  if (location.hash === AUTH_HASH[mode]) showAuth(mode); else location.hash = AUTH_HASH[mode];
+}
+function showAuth(mode) {
+  if (LOCAL) localStorage.setItem("jp-started", "1");
+  if (authCtl && app.contains(app.querySelector(".au"))) return authCtl.setMode(mode);
+  document.body.classList.remove("is-landing");
+  document.body.classList.add("is-auth");
+  app.onclick = null;
+  $("#modal").hidden = true; document.body.style.overflow = "";
+  window.scrollTo(0, 0);
+  authCtl = mountAuth(app, {
+    mode, local: LOCAL, appUrl: SITE.appUrl,
+    inviteRequired: cfg().inviteRequired, freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3,
+    billing: LOCAL ? Boolean(SITE.appUrl) : cfg().billing, contactEmail: cfg().contactEmail || SITE.contactEmail,
+    onMode: (m) => history.replaceState(null, "", AUTH_HASH[m]),
+    onHome: () => { location.hash = "#/"; },
+    onSubmit: (m, body) => api(`/api/auth/${m}`, { method: "POST", body }),
+    onReset: (email) => local.removeAccount(email),
+    onDone: async () => {
+      authCtl = null;
+      document.body.classList.remove("is-auth");
+      document.body.classList.add("app-enter");
+      setTimeout(() => document.body.classList.remove("app-enter"), 1400);
+      history.replaceState(null, "", "#/");
+      await boot();
+    },
+  });
+}
+// Elementos com data-reveal aparecem quando entram na tela.
+function revealOnScroll(root) {
+  const els = [...root.querySelectorAll("[data-reveal]")];
+  if (!("IntersectionObserver" in window)) return els.forEach((el) => el.classList.add("in"));
+  const io = new IntersectionObserver((list) => list.forEach((x) => { if (x.isIntersecting) { x.target.classList.add("in"); io.unobserve(x.target); countUp(x.target); } }), { threshold: 0.15, rootMargin: "0px 0px -40px 0px" });
+  els.forEach((el) => io.observe(el));
+}
+// Números que "contam" até o valor final (respeita quem prefere menos movimento).
+function countUp(root) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const el of root.querySelectorAll("[data-count]")) {
+    const end = Number(el.dataset.count); if (!Number.isFinite(end) || end <= 0) continue;
+    const t0 = performance.now(), dur = 900 + Math.min(end, 60) * 8;
+    const tick = (t) => { const k = Math.min(1, (t - t0) / dur); el.textContent = Math.round(end * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(tick); };
+    el.textContent = "0"; requestAnimationFrame(tick);
+  }
 }
 
 // ---------- estrutura ----------
@@ -181,17 +219,18 @@ function layout(view, html) {
   const p = plan();
   app.innerHTML = `<div class="shell">
     <aside class="side">${brand}${NAV.slice(0, 4).map((n) => link(...n)).join("")}<div class="navsec eyebrow">Mais</div>${NAV.slice(4).map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}
-      <div class="foot">${planCard()}<div class="who"><span class="avatar">${firstName().slice(0, 1) || "?"}</span><div style="min-width:0"><div class="name">${esc(state.me.name || "Você")}</div><div class="mail">${LOCAL ? "dados neste navegador" : esc(state.me.email)}</div></div>
-        ${LOCAL ? "" : `<button class="btn ghost sm" id="logout" title="Sair" aria-label="Sair" style="margin-left:auto">${icon("logout")}</button>`}</div></div></aside>
+      <div class="foot">${planCard()}<div class="who"><span class="avatar">${firstName().slice(0, 1) || "?"}</span><div style="min-width:0"><div class="name">${esc(state.me.name || "Você")}</div><div class="mail">${esc(state.me.email || "")}</div></div>
+        <button class="btn ghost sm" id="logout" title="Sair" aria-label="Sair" style="margin-left:auto">${icon("logout")}</button></div></div></aside>
     <header class="topbar">${brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge" data-upgrade style="border:0;cursor:pointer">${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
     <main id="main">${html}</main>
     <nav class="tabbar">${[["dashboard", "home", "Início"], ["search", "search", "Buscar"], ["pipeline", "board", "Candidaturas"], ["profile", "user", "Perfil"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""}" data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
       <button id="moreb" class="${["jobs", "freelance", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
-    <div class="sheet" id="sheet"><div>${NAV.slice(4).map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}${LOCAL ? "" : `<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a>`}</div></div></div>`;
-  const out = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); state.me = null; location.hash = ""; renderLanding(); };
+    <div class="sheet" id="sheet"><div>${NAV.slice(4).map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
+  const out = async (e) => { e.preventDefault(); await flushSave(); await api("/api/auth/logout", { method: "POST" }); state.me = null; state.profile = null; toast("Você saiu. Até logo!"); goAuth("login"); };
   if ($("#logout")) $("#logout").onclick = out;
   if ($("#logout2")) $("#logout2").onclick = out;
+  countUp($("#main"));
   $("#moreb").onclick = () => $("#sheet").classList.add("open");
   $("#sheet").onclick = (e) => { if (e.target.id === "sheet" || e.target.closest("a")) $("#sheet").classList.remove("open"); };
   refreshBadge();
@@ -267,10 +306,10 @@ async function viewDashboard() {
     <div class="steps">${checklist.map(([ok, t, href], i) => `<a class="step ${ok ? "done" : ""}" href="${href}"><span class="dot">${ok ? icon("check") : i + 1}</span><span class="t">${t}</span><span class="go">${ok ? "" : icon("arrow")}</span></a>`).join("")}</div></div>` : ""}
   ${!LOCAL && !state.me.aiEnabled && state.me.isAdmin ? `<div class="callout warn">${icon("bulb")}<div>A IA está desligada: os CVs são montados reorganizando o perfil, sem reescrever. Configure <code>ANTHROPIC_API_KEY</code> no servidor para CVs reescritos para cada vaga.</div></div>` : ""}
   <div class="grid g4" style="margin-bottom:16px">
-    <div class="kpi"><span class="eyebrow">Enviadas</span><div class="v">${s.applied}</div><div class="h">${s.appliedThisWeek} nos últimos 7 dias</div></div>
-    <div class="kpi"><span class="eyebrow">Responderam</span><div class="v">${s.responseRate}<small style="font-size:22px">%</small></div><div class="h">${s.responded} de ${s.applied}${s.avgDaysToResponse ? ` · em ~${s.avgDaysToResponse} dias` : ""}</div></div>
-    <div class="kpi"><span class="eyebrow">Entrevistas</span><div class="v">${s.interviews}</div><div class="h">${s.offers ? `${s.offers} oferta${s.offers > 1 ? "s" : ""} 🎉` : `${s.interviewRate}% das enviadas`}</div></div>
-    <div class="kpi"><span class="eyebrow">Prontas para enviar</span><div class="v">${s.byStatus.ready}</div><div class="h"><a href="#/pipeline">abrir candidaturas →</a></div></div>
+    <div class="kpi"><span class="eyebrow">Enviadas</span><div class="v" data-count="${s.applied}">${s.applied}</div><div class="h">${s.appliedThisWeek} nos últimos 7 dias</div></div>
+    <div class="kpi"><span class="eyebrow">Responderam</span><div class="v"><span data-count="${s.responseRate}">${s.responseRate}</span><small style="font-size:22px">%</small></div><div class="h">${s.responded} de ${s.applied}${s.avgDaysToResponse ? ` · em ~${s.avgDaysToResponse} dias` : ""}</div></div>
+    <div class="kpi"><span class="eyebrow">Entrevistas</span><div class="v" data-count="${s.interviews}">${s.interviews}</div><div class="h">${s.offers ? `${s.offers} oferta${s.offers > 1 ? "s" : ""} 🎉` : `${s.interviewRate}% das enviadas`}</div></div>
+    <div class="kpi"><span class="eyebrow">Prontas para enviar</span><div class="v" data-count="${s.byStatus.ready}">${s.byStatus.ready}</div><div class="h"><a href="#/pipeline">abrir candidaturas →</a></div></div>
   </div>
   ${due.length > 1 ? `<div class="card"><h3>${icon("mail")} Hora do follow-up</h3><p class="small muted" style="margin-top:-4px">Enviadas há ${state.me.followupDays || 7}+ dias sem resposta.</p>
     ${due.slice(0, 5).map((a) => `<div class="row" style="padding:10px 0;border-top:1px solid var(--line)"><span><b>${esc(a.title)}</b> <span class="muted">· ${esc(a.company || "")} · enviada ${ago(a.applied_at)}</span></span><span class="spacer"></span><a class="btn sm" href="#/pipeline/${a.id}">Escrever follow-up</a></div>`).join("")}</div>` : ""}
@@ -364,7 +403,7 @@ async function viewStart(step = "1") {
       <p class="muted small" style="margin:4px 0 0">Quanto mais completo, melhores os CVs. Dá para completar a qualquer momento em <i>Meu perfil</i>.</p>
       ${st.tips.length ? `<ul class="tips">${st.tips.slice(0, 3).map((t) => `<li>${icon("plus")}<a href="#/profile/${t.tab}">${t.text}</a></li>`).join("")}</ul>` : ""}</div></div></div>
     <div class="row" style="margin-top:22px"><button class="btn primary lg" id="wgo">${icon("search")} Buscar vagas${role ? ` de ${esc(role)}` : ""}</button><a class="btn lg" href="#/profile">Completar meu perfil</a></div></div>`;
-  localStorage.setItem("jp-onboarded", "1");
+  localStorage.setItem(onboardKey(), "1");
   $("#wgo").onclick = () => { state.autoSearch = role || "customer service"; location.hash = "#/search"; };
 }
 
@@ -777,13 +816,13 @@ async function viewAccount() {
       ${billing() ? `<div class="card gold"><h3>${icon("star")} Plano grátis</h3><p style="margin-top:0">${plan().creditsLeft} de ${plan().freeCredits} candidaturas completas restantes.</p><button class="btn primary" data-upgrade>Conhecer o Pro</button></div>` : ""}
       <div class="card"><h3>${icon("download")} Backup</h3><p class="muted" style="margin-top:0">Um arquivo com o perfil, as vagas e as candidaturas.</p>
         <div class="row"><button class="btn primary" id="bexp">${icon("download")} Baixar backup</button><label class="btn" style="margin:0">${icon("upload")} Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div></div>
-      <div class="card"><h3>${icon("trash")} Apagar tudo</h3><p class="muted" style="margin-top:0">Remove perfil, vagas e candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar todos os dados</button></div>`);
+      <div class="card"><h3>${icon("trash")} Apagar conta</h3><p class="muted" style="margin-top:0">Remove a conta ${esc(state.me.email || "")}, o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar conta e dados</button></div>`);
     $("#bexp").onclick = () => download(`jobpilot-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
     $("#bimp").onchange = async (e) => {
       try { local.importData(await e.target.files[0].text()); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Backup restaurado ✓"); location.hash = "#/dashboard"; }
       catch (x) { fail(x); }
     };
-    $("#wipe").onclick = async () => { if (confirm("Apagar TODOS os dados deste navegador?")) { local.wipe(); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Dados apagados"); location.hash = "#/start"; } };
+    $("#wipe").onclick = async () => { if (confirm("Apagar sua conta e TODOS os dados dela deste navegador? Não dá para desfazer.")) { local.wipe(); localStorage.removeItem(onboardKey()); state.me = null; state.profile = null; toast("Conta e dados apagados"); goAuth("register"); } };
     return;
   }
   const me = state.me = await api("/api/me");
@@ -822,10 +861,10 @@ async function viewAdmin() {
   layout("admin", `<div class="pagehead"><div><span class="eyebrow">Administração</span><h1 style="margin-top:6px">Seu negócio</h1>
     <p class="sub">${d.accessControl ? `Plano grátis com ${d.freeCredits} candidaturas completas.` : "<b>Cobrança desligada</b>: todos usam tudo. Configure PAYMENT_LINK_URL e STRIPE_WEBHOOK_SECRET para vender."}</p></div></div>
     <div class="grid g4" style="margin-bottom:16px">
-      <div class="kpi"><span class="eyebrow">Contas</span><div class="v">${t.users}</div></div>
-      <div class="kpi"><span class="eyebrow">Pro</span><div class="v">${t.active}</div><div class="h">${t.users ? Math.round((t.active / t.users) * 100) : 0}% das contas</div></div>
-      <div class="kpi"><span class="eyebrow">Usaram o grátis todo</span><div class="v">${t.freeOut}</div><div class="h">prontos para assinar</div></div>
-      <div class="kpi"><span class="eyebrow">Candidaturas</span><div class="v">${t.prepared}</div><div class="h">${t.applied} enviadas</div></div></div>
+      <div class="kpi"><span class="eyebrow">Contas</span><div class="v" data-count="${t.users}">${t.users}</div></div>
+      <div class="kpi"><span class="eyebrow">Pro</span><div class="v" data-count="${t.active}">${t.active}</div><div class="h">${t.users ? Math.round((t.active / t.users) * 100) : 0}% das contas</div></div>
+      <div class="kpi"><span class="eyebrow">Usaram o grátis todo</span><div class="v" data-count="${t.freeOut}">${t.freeOut}</div><div class="h">prontos para assinar</div></div>
+      <div class="kpi"><span class="eyebrow">Candidaturas</span><div class="v" data-count="${t.prepared}">${t.prepared}</div><div class="h">${t.applied} enviadas</div></div></div>
     <form class="card row" id="grantf"><div style="flex:1;min-width:220px"><input name="email" type="email" required placeholder="email@cliente.com"></div><button class="btn primary">Liberar o Pro</button><span class="small muted">Funciona antes ou depois de a pessoa criar a conta (ex.: pagou por Pix ou Revolut).</span></form>
     <div class="card" style="overflow-x:auto"><table><tr><th>Nome</th><th>E-mail</th><th>Desde</th><th>Plano</th><th>Grátis usado</th><th>Preparadas</th><th>Enviadas</th><th></th></tr>
       ${d.users.map((u) => `<tr><td>${esc(u.name)}${u.isAdmin ? ' <span class="tag moss">admin</span>' : ""}</td><td>${esc(u.email)}</td><td>${esc((u.created_at || "").slice(0, 10))}</td>
@@ -892,23 +931,30 @@ async function route() {
   } catch (e) { if (state.me) fail(e); }
 }
 window.addEventListener("hashchange", async () => {
+  if (!state.me) { const m = authFromHash(); return m ? showAuth(m) : renderLanding(); }
+  if (authFromHash()) return history.replaceState(null, "", "#/dashboard"), route();
   $("#modal").hidden = true; document.body.style.overflow = "";
   await flushSave(); // não perde o que foi digitado no perfil
   route(); window.scrollTo(0, 0);
 });
 
+const onboardKey = () => `jp-onboarded:${state.me?.email || ""}`;
 async function boot() {
+  const wanted = authFromHash();
   if (LOCAL) {
     state.config = { priceLabel: SITE.priceLabel, contactEmail: SITE.contactEmail, freeCredits: SITE.freeCredits ?? 3 };
-    if (!localStorage.getItem("jp-started") && (!location.hash || location.hash === "#/")) return renderLanding();
-    localStorage.setItem("jp-started", "1");
+    if (!local.signedIn()) {
+      if (wanted) return showAuth(wanted);
+      if (!localStorage.getItem("jp-started") && (!location.hash || location.hash === "#/")) return renderLanding();
+      return goAuth(local.hasAccounts() ? "login" : "register");
+    }
     state.me = await api("/api/me"); state.profile = await api("/api/profile");
   } else {
     state.config ??= await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
-    try { state.me = await api("/api/me"); } catch { return renderLanding(); }
+    try { state.me = await api("/api/me"); } catch { return wanted ? showAuth(wanted) : renderLanding(); }
     state.profile = await api("/api/profile");
   }
-  if (!location.hash || location.hash === "#/") location.hash = profileEmpty(state.profile) && !localStorage.getItem("jp-onboarded") ? "#/start" : "#/dashboard";
-  else route();
+  if (!location.hash || location.hash === "#/" || wanted) history.replaceState(null, "", profileEmpty(state.profile) && !localStorage.getItem(onboardKey()) ? "#/start" : "#/dashboard");
+  route();
 }
 boot();
