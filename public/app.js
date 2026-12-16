@@ -258,28 +258,32 @@ const since = (iso) => { if (!iso) return ""; const m = Math.round((Date.now() -
 function pilotSummary(s) {
   if (!s) return "";
   const bits = [`<b>${s.newJobs}</b> vaga${s.newJobs === 1 ? "" : "s"} nova${s.newJobs === 1 ? "" : "s"}`, `<b>${s.goodMatches}</b> com bom encaixe`];
-  if (s.prepared.length) bits.push(`<b>${s.prepared.length}</b> pronta${s.prepared.length > 1 ? "s" : ""} para enviar`);
+  const sent = s.sent || [], waiting = s.prepared.filter((p) => !sent.some((x) => x.id === p.id));
+  if (sent.length) bits.push(`<b>${sent.length}</b> enviada${sent.length > 1 ? "s" : ""} sozinho`);
+  if (waiting.length) bits.push(`<b>${waiting.length}</b> pronta${waiting.length > 1 ? "s" : ""} para enviar`);
+  const items = [...sent.map((x) => ({ ...x, sent: true })), ...waiting];
   return `<p class="pilot-last">Última busca ${since(s.at)}: ${bits.join(" · ")}.${s.needsPro ? ` <a href="#" data-upgrade>Com o Pro, ele prepara todas.</a>` : ""}${s.errors?.length ? ` <span class="muted">(${s.errors.length} site${s.errors.length > 1 ? "s" : ""} não respondeu)</span>` : ""}</p>
-    ${s.prepared.length ? `<div class="pilot-list">${s.prepared.map((x) => `<a href="#/pipeline" class="pilot-item">${ring(x.score, 34)}<span><b>${esc(x.title)}</b><small>${esc(x.company || "")}</small></span><span class="tag ok">${icon("check")} pronta</span></a>`).join("")}</div>` : ""}`;
+    ${items.length ? `<div class="pilot-list">${items.slice(0, 8).map((x) => `<a href="#/pipeline${x.appId ? "/" + x.appId : ""}" class="pilot-item">${ring(x.score, 34)}<span><b>${esc(x.title)}</b><small>${esc(x.company || "")}</small></span>${x.sent ? `<span class="tag ok" title="${esc(x.to)}">${icon("mail")} enviada</span>` : `<span class="tag gold">${icon("check")} pronta</span>`}</a>`).join("")}</div>` : ""}`;
 }
 function pilotCard(ap) {
   if (!ap) return "";
   if (!ap.enabled) return `<div class="card pilot off"><div class="pilot-ic">${icon("plane", "lg")}</div><div class="pilot-body"><span class="eyebrow">Piloto automático</span>
       <h3>Deixe o JobPilot buscar vagas por você, todo dia.</h3>
-      <p class="muted" style="margin:0">Ele procura ${ap.roles.length ? `<b>${ap.roles.map(esc).join(", ")}</b>` : "os cargos que você quer"} em ${esc(ap.location || "toda a Irlanda")}, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe${ap.mail ? ". Você recebe um resumo por e-mail" : ""}. O envio continua com você.</p></div>
+      <p class="muted" style="margin:0">Ele procura ${ap.roles.length ? `<b>${ap.roles.map(esc).join(", ")}</b>` : "os cargos que você quer"} em ${esc(ap.location || "toda a Irlanda")}, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe${ap.canSend ? ". Quando a vaga pede o CV por e-mail, ele <b>envia sozinho</b>" : ". O envio fica com você, em 1 clique"}.</p></div>
     <div class="pilot-act"><button class="btn primary lg" data-pilot="setup">${icon("sparkle")} Ligar piloto</button></div></div>`;
   const nextAt = ap.lastRun ? Math.max(0, ap.everyHours - (Date.now() - toDate(ap.lastRun)) / 36e5) : 0;
   return `<div class="card pilot on"><div class="pilot-ic live">${icon("plane", "lg")}</div><div class="pilot-body">
       <div class="row" style="gap:8px"><span class="eyebrow">Piloto automático</span><span class="live-dot">ligado</span></div>
       <h3>Buscando <em class="s">${ap.roles.map(esc).join(", ")}</em> em ${esc(ap.location)}</h3>
-      <p class="muted small" style="margin:0">${ap.local ? "Roda quando você abre o app, uma vez por dia." : `Próxima busca ${nextAt < 1 ? "em breve" : `em ~${Math.round(nextAt)} h`}.`} ${ap.autoPrepare ? `Prepara CV + carta para vagas com ${ap.minScore}%+ de encaixe.` : "Só busca (não prepara CVs)."}</p>
+      <p class="muted small" style="margin:0">${ap.local ? "Roda quando você abre o app, uma vez por dia." : `Próxima busca ${nextAt < 1 ? "em breve" : `em ~${Math.round(nextAt)} h`}.`} ${ap.autoPrepare ? `Prepara CV + carta para vagas com ${ap.minScore}%+ de encaixe${ap.autoSend ? " e <b>envia sozinho</b> as que pedem CV por e-mail" : ""}.` : "Só busca (não prepara CVs)."}</p>
       ${pilotSummary(ap.lastSummary)}</div>
     <div class="pilot-act"><button class="btn primary" data-pilot="run">${icon("refresh")} Buscar agora</button><button class="btn ghost" data-pilot="setup">${icon("edit")} Ajustar</button></div></div>`;
 }
 async function pilotRun(btn, quiet = false) {
   const r = await api("/api/autopilot/run", { method: "POST", body: quiet ? { auto: true } : {} });
   const s = r.lastSummary;
-  toast(s.prepared.length ? `Piloto: ${s.prepared.length} candidatura(s) pronta(s) para enviar ✓` : s.newJobs ? `Piloto: ${s.newJobs} vaga(s) nova(s)` : "Piloto: nenhuma vaga nova desde a última busca");
+  const ns = s.sent?.length || 0;
+  toast(ns ? `Piloto: ${ns} candidatura(s) enviada(s) por e-mail ✓` : s.prepared.length ? `Piloto: ${s.prepared.length} candidatura(s) pronta(s) para enviar ✓` : s.newJobs ? `Piloto: ${s.newJobs} vaga(s) nova(s)` : "Piloto: nenhuma vaga nova desde a última busca");
   await refreshMe().catch(() => {});
   return r;
 }
@@ -287,8 +291,8 @@ async function pilotSetup() {
   const ap = await api("/api/autopilot");
   const roles = ap.roles.length ? ap.roles : (state.profile?.targetRoles || []);
   const billing = state.me.billing && !state.me.pro;
-  openModal(`<span class="eyebrow">Piloto automático</span><h2 class="big" style="font-size:36px;margin:6px 0 6px">Busca e prepara <em class="s">sozinho</em>.</h2>
-    <p class="muted" style="margin-top:0">Uma vez por dia ele procura as vagas, guarda as novas e deixa CV + carta prontos. Você só revisa e envia.</p>
+  openModal(`<span class="eyebrow">Piloto automático</span><h2 class="big" style="font-size:36px;margin:6px 0 6px">Busca, prepara${ap.canSend ? " e envia" : ""} <em class="s">sozinho</em>.</h2>
+    <p class="muted" style="margin-top:0">Uma vez por dia ele procura as vagas, guarda as novas e deixa CV + carta prontos${ap.canSend ? ". Se você deixar, também envia por e-mail as que pedem CV por e-mail" : ". Você só abre e envia"}.</p>
     <form id="pf">
       <label>Cargos para buscar <span class="opt">(separe por vírgula, até 5)</span></label>
       <input name="roles" value="${esc(roles.join(", "))}" placeholder="Ex.: Customer Service, Barista">
@@ -297,6 +301,9 @@ async function pilotSetup() {
       <label>Preparar CV + carta para vagas com encaixe a partir de <b id="msv">${ap.minScore}%</b></label>
       <input type="range" name="minScore" min="40" max="95" step="5" value="${ap.minScore}">
       <label class="check" style="margin-top:16px"><input type="checkbox" name="autoPrepare" ${ap.autoPrepare ? "checked" : ""}> <span>Preparar CV + carta automaticamente (até ${ap.maxPerRun} por dia)${billing ? ` <span class="muted small">— usa suas ${state.me.plan.creditsLeft} candidaturas grátis restantes</span>` : ""}</span></label>
+      ${ap.canSend ? `<div class="pilot-send"><label class="check"><input type="checkbox" name="autoSend" ${ap.autoSend ? "checked" : ""}> <span><b>Enviar sozinho</b> quando a vaga pede o CV por e-mail</span></label>
+        <p class="tiny muted">Vai do nosso e-mail como <b>“${esc(state.profile?.personal?.name || "Seu nome")} via JobPilot”</b>, com a carta no corpo e o CV em PDF anexado. As respostas chegam direto no seu e-mail. Para proteger seu nome: até ${ap.sendMax} por dia, 1 por empresa a cada 30 dias, nunca repete e só para vagas com o encaixe acima. Vagas que são pelo site da empresa ficam prontas para você enviar em 1 clique.</p></div>`
+        : ap.local ? `<p class="tiny muted" style="margin-top:10px">${icon("mail")} Envio automático por e-mail: disponível na versão com servidor.</p>` : ""}
       ${ap.mail ? `<label class="check"><input type="checkbox" name="emailDigest" ${ap.emailDigest ? "checked" : ""}> <span>Me mandar um resumo por e-mail quando houver novidade</span></label>` : ""}
       <div class="row" style="margin-top:22px"><button class="btn primary lg" id="pgo">${icon("sparkle")} ${ap.enabled ? "Salvar" : "Ligar e buscar agora"}</button>
         ${ap.enabled ? `<button type="button" class="btn ghost danger" id="poff">Desligar piloto</button>` : ""}</div>
@@ -307,7 +314,7 @@ async function pilotSetup() {
   if ($("#poff")) $("#poff").onclick = (e) => busy(e.target, async () => { await api("/api/autopilot", { method: "PUT", body: { enabled: false } }); $("#modal").hidden = true; document.body.style.overflow = ""; toast("Piloto desligado"); route(); });
   f.onsubmit = (e) => {
     e.preventDefault();
-    const body = { enabled: true, roles: f.roles.value.split(",").map((x) => x.trim()).filter(Boolean), location: f.location.value, minScore: +f.minScore.value, autoPrepare: f.autoPrepare.checked, emailDigest: f.emailDigest ? f.emailDigest.checked : false };
+    const body = { enabled: true, roles: f.roles.value.split(",").map((x) => x.trim()).filter(Boolean), location: f.location.value, minScore: +f.minScore.value, autoPrepare: f.autoPrepare.checked, emailDigest: f.emailDigest ? f.emailDigest.checked : false, autoSend: f.autoSend ? f.autoSend.checked : false };
     busy($("#pgo"), async () => {
       await api("/api/autopilot", { method: "PUT", body });
       if (!ap.enabled) await pilotRun();
@@ -824,16 +831,23 @@ async function openApplication(id) {
   const letter = L || { subject: "", body: "" };
   const mailto = j.apply_email && L ? `mailto:${j.apply_email}?subject=${encodeURIComponent(letter.subject)}&body=${encodeURIComponent(letter.body)}` : "";
   const step = (n, title, inner, done = false) => `<div class="s ${done ? "done" : ""}"><span class="k">PASSO ${n}</span><b>${title}</b>${inner}</div>`;
+  const emailed = a.events.find((ev) => ev.type === "emailed");
+  const sendBox = emailed ? `<div class="callout ok sendbox">${icon("mail")}<div><b>Enviada por e-mail${a.sent_to ? ` para ${esc(a.sent_to)}` : ""}</b> ${ago(emailed.created_at)}, com o CV em PDF anexado e a carta no corpo. As respostas chegam no seu e-mail.</div></div>`
+    : a.send?.ok ? `<div class="callout gold sendbox">${icon("mail")}<div><b>Esta vaga aceita candidatura por e-mail.</b> A gente envia por você para <b>${esc(a.send.to)}</b>: carta no corpo e CV em PDF anexado, com respostas direto no seu e-mail.
+        <div style="margin-top:10px"><button class="btn primary" id="sendnow">${icon("mail")} Enviar agora</button></div></div></div>`
+    : a.send && ["profile", "cap", "dup", "bademail"].includes(a.send.code) && !a.applied_at ? `<div class="callout sendbox">${icon("bulb")}<div>${esc(a.send.reason)}${a.send.code === "profile" ? ` <a href="#/profile">Abrir perfil</a>` : ""}</div></div>` : "";
   openModal(`<div class="mhead">${ring(j.match_score, 58)}<div style="flex:1;min-width:0"><h2>${esc(j.title)}</h2><p class="muted" style="margin:4px 0 0">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</p></div></div>
     <div class="row" style="margin-top:14px"><label class="check" style="font-weight:600">Situação:</label><select id="st" style="width:auto;padding:7px 12px">${Object.entries(STATUS).filter(([k]) => k !== "draft").map(([k, l]) => `<option value="${k}" ${a.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       ${a.applied_at ? `<span class="tag ok">${icon("check")} enviada ${ago(a.applied_at)}</span>` : ""}</div>
+  ${sendBox}
   ${tracked ? `<div class="callout" style="margin-top:16px">${icon("bulb")}<div>Candidatura registrada para acompanhar. Quer um CV e uma carta sob medida para ela também?<div style="margin-top:10px"><button class="btn primary sm" id="prepnow">${icon("sparkle")} Criar CV + carta</button></div></div></div>`
     : `<div class="howto">
       ${isF ? step(1, "Copie a proposta", `<button class="btn sm" id="copyl">${icon("copy")} Copiar</button>`)
-        : step(1, "Baixe o CV em PDF", `<a class="btn sm" href="${docUrl(a.id, "cv")}" target="_blank">${icon("file")} Abrir CV</a>`)}
+        : step(1, "Baixe o CV em PDF", LOCAL ? `<a class="btn sm" href="${docUrl(a.id, "cv")}" target="_blank">${icon("file")} Abrir CV</a>`
+          : `<div class="row" style="gap:6px"><a class="btn sm" href="/cv/${a.id}.pdf?dl=1" download>${icon("file")} Baixar PDF</a><a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank">Ver</a></div>`)}
       ${isF ? step(2, "Abra o projeto", j.url ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir</a>` : `<span class="tiny muted">Na plataforma onde você viu</span>`)
         : step(2, "Copie a carta", `<div class="row" style="gap:6px"><button class="btn sm" id="copyl">${icon("copy")} Copiar</button><a class="btn sm ghost" href="${docUrl(a.id, "letter")}" target="_blank">PDF</a></div>`)}
-      ${step(3, "Envie no site da vaga", mailto ? `<a class="btn sm" href="${mailto}">${icon("mail")} Enviar por e-mail</a>` : j.url && !isF ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
+      ${step(3, a.send?.ok || emailed ? "Ou envie você mesmo" : "Envie no site da vaga", mailto ? `<a class="btn sm" href="${mailto}">${icon("mail")} Enviar por e-mail</a>` : j.url && !isF ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
       ${step(4, "Marque como enviada", a.applied_at ? `<span class="tag ok">${icon("check")} Feito</span>` : `<button class="btn sm primary" id="markap">${icon("check")} Marquei como enviada</button>`, Boolean(a.applied_at))}
     </div>`}
   ${a.applied_at && !isF ? `<div class="card ${a.followup_due ? "gold" : "flat"}" style="padding:14px 16px"><div class="row"><div style="flex:1;min-width:200px"><b>${icon("mail")} Follow-up</b><div class="small muted">${a.followup_due ? "Já passou uma semana sem resposta: é a hora certa de mandar um e-mail curto." : "Se não responderem em uma semana, mande um e-mail curto. A gente escreve para você."}</div></div>
@@ -877,6 +891,11 @@ async function openApplication(id) {
   $("#saveapp").onclick = (e) => busy(e.target, async () => { await save(); toast("Salvo ✓"); });
   $("#st").onchange = async (e) => { try { await save({ status: e.target.value }); toast(e.target.value === "offer" ? "Oferta! Parabéns 🎉" : `Situação: ${STATUS[e.target.value]}`); openApplication(id); } catch (x) { fail(x); } };
   if ($("#markap")) $("#markap").onclick = (e) => busy(e.target, async () => { await save({ status: "applied" }); toast("Enviada ✓ Agora é acompanhar"); openApplication(id); });
+  if ($("#sendnow")) $("#sendnow").onclick = (e) => busy(e.target, async () => {
+    if (!confirm(`Enviar a candidatura para ${a.send.to} agora?`)) return;
+    await save(); await api(`/api/applications/${id}/send`, { method: "POST" });
+    toast("Enviada por e-mail ✓ As respostas chegam no seu e-mail"); openApplication(id);
+  });
   if ($("#copyl")) $("#copyl").onclick = async () => { try { await navigator.clipboard.writeText(draft.letter.body); toast("Carta copiada ✓ Cole no site da vaga"); } catch { toast("Não deu para copiar. Selecione o texto na aba Carta.", true); } };
   if ($("#regen")) $("#regen").onclick = (e) => { if (confirm("Gerar de novo substitui as edições feitas aqui. Continuar?")) busy(e.target, async () => { await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); toast("Gerado de novo ✓"); openApplication(id); }); };
   if ($("#prepnow")) $("#prepnow").onclick = (e) => busy(e.target, async () => { await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); await refreshMe(); toast("CV e carta prontos ✓"); openApplication(id); });

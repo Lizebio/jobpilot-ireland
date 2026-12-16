@@ -108,3 +108,76 @@ describe("páginas de carreira (Greenhouse/Lever/Ashby)", () => {
     delete process.env.EMPLOYER_BOARDS;
   });
 });
+
+describe("envio automático por e-mail", () => {
+  test("envia com CV em PDF anexado, marca como enviada e nunca repete", async () => {
+    const srv = await startServer({ SMTP_URL: "log", JOB_SOURCES: "demo" }); const req = srv.client();
+    try {
+      const email = await newUser(req);
+      const on = (await req("PUT", "/api/autopilot", { enabled: true, minScore: 0, autoSend: true })).json;
+      assert.equal(on.autoSend, true); assert.equal(on.canSend, true);
+      // Sem telefone no perfil: prepara tudo, mas não envia.
+      let s = (await req("POST", "/api/autopilot/run")).json.lastSummary;
+      assert.equal(s.prepared.length, 5); assert.equal(s.sent.length, 0);
+      assert.equal(s.sendSkipped.profile, 3); assert.equal(s.needsClick, 2);
+      const p = (await req("GET", "/api/profile")).json;
+      await req("PUT", "/api/profile", { ...p, personal: { ...p.personal, phone: "+353 85 000 0000" } });
+
+      const apps = (await req("GET", "/api/applications")).json;
+      const barista = apps.find((a) => /Barista/.test(a.title)), dev = apps.find((a) => /Developer/.test(a.title));
+      const d = (await req("GET", `/api/applications/${barista.id}`)).json;
+      assert.equal(d.send.ok, true); assert.equal(d.send.to, "jobs@grafton-coffee.example");
+      assert.equal((await req("GET", `/api/applications/${dev.id}`)).json.send.code, "noemail");
+
+      const sent = (await req("POST", `/api/applications/${barista.id}/send`)).json;
+      assert.equal(sent.status, "applied"); assert.ok(sent.applied_at);
+      assert.ok(sent.events.some((e) => e.type === "emailed"));
+      const msg = (await req("GET", "/api/test/outbox")).json.at(-1);
+      assert.equal(msg.to, "jobs@grafton-coffee.example");
+      assert.equal(msg.replyTo, email);
+      assert.match(msg.from, /^"Ana Lima via JobPilot" </);
+      assert.equal(msg.attachments[0].filename, "Ana_Lima_CV.pdf");
+      assert.ok(msg.attachments[0].size > 1500);
+      assert.match(msg.text, /Dear/);
+      assert.equal((await req("POST", `/api/applications/${barista.id}/send`)).status, 400); // nunca repete
+
+      // O piloto envia as outras que têm e-mail; as do site da empresa ficam para 1 clique.
+      s = (await req("POST", "/api/autopilot/run")).json.lastSummary;
+      assert.equal(s.sent.length, 2); assert.equal(s.needsClick, 2);
+      const stats = (await req("GET", "/api/stats")).json;
+      assert.equal(stats.applied, 3);
+
+      const pdf = await req("GET", `/cv/${barista.id}.pdf`);
+      assert.equal(pdf.status, 200); assert.match(pdf.headers.get("content-type"), /application\/pdf/);
+      assert.ok(pdf.text.startsWith("%PDF"));
+    } finally { srv.stop(); }
+  });
+
+  test("limite diário e uma candidatura por empresa", async () => {
+    const srv = await startServer({ SMTP_URL: "log", JOB_SOURCES: "demo", AUTOSEND_MAX: "2", AUTOPILOT_MAX_PREPARE: "10" }); const req = srv.client();
+    try {
+      await newUser(req);
+      const p = (await req("GET", "/api/profile")).json;
+      await req("PUT", "/api/profile", { ...p, personal: { ...p.personal, phone: "+353 85 000 0000" } });
+      await req("PUT", "/api/autopilot", { enabled: true, roles: ["Node", "Java"], minScore: 0, autoSend: true });
+      const s = (await req("POST", "/api/autopilot/run")).json.lastSummary;
+      assert.equal(s.sent.length, 2);
+      assert.equal(s.sendSkipped.cap, 1);
+      assert.equal(new Set(s.sent.map((x) => x.to)).size, 2);
+    } finally { srv.stop(); }
+  });
+
+  test("sem SMTP não liga o envio", async () => {
+    const srv = await startServer({ JOB_SOURCES: "demo" }); const req = srv.client();
+    try {
+      await newUser(req);
+      const cfg = (await req("PUT", "/api/autopilot", { enabled: true, minScore: 0, autoSend: true })).json;
+      assert.equal(cfg.autoSend, false); assert.equal(cfg.canSend, false);
+      const s = (await req("POST", "/api/autopilot/run")).json.lastSummary;
+      assert.equal(s.sent.length, 0);
+      const id = (await req("GET", "/api/applications")).json[0].id;
+      assert.equal((await req("GET", `/api/applications/${id}`)).json.send.code, "nomail");
+      assert.equal((await req("POST", `/api/applications/${id}/send`)).status, 400);
+    } finally { srv.stop(); }
+  });
+});

@@ -8,7 +8,8 @@ import { renderCV, renderLetter } from "./render.js";
 import { verifyStripeSignature } from "./stripe.js";
 import { cvFileToText } from "./cvfile.js";
 import { heuristicFollowup } from "./heuristic.js";
-import { mailEnabled, sendMail, layout as mailLayout, esc as mailEsc, appUrl, outbox } from "./mail.js";
+import { mailEnabled, sendMail, layout as mailLayout, esc as mailEsc, appUrl, outbox, fromAddress, realMail } from "./mail.js";
+import { cvPdf, pdfName } from "./pdf.js";
 
 const app = express();
 const PROD = process.env.NODE_ENV === "production";
@@ -472,6 +473,66 @@ function followupDue(a) {
   return !one("SELECT 1 FROM events WHERE application_id=? AND type='followup_sent'", a.id);
 }
 
+// ---------- Envio automático por e-mail ----------
+// Para vagas que pedem "mande seu CV para fulano@empresa": envia do nosso SMTP como
+// "Nome via JobPilot", com Responder-para no e-mail da pessoa, a carta no corpo e o CV em PDF anexado.
+// Travas: só para e-mails de recrutamento, nunca repete, 1 por empresa a cada 30 dias e limite diário.
+const AUTOSEND_MAX = Number(process.env.AUTOSEND_MAX || 10);
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+const BLOCKED_USER = /^(no-?reply|do-?not-?reply|privacy|gdpr|dpo|data-?protection|unsubscribe|abuse|postmaster|mailer-daemon|webmaster|billing|invoices?|accounts?|sales|press|media|legal|marketing|newsletter)$/;
+const RESERVED_TLD = /\.(example|test|invalid|localhost|local)$/;
+const cleanEmail = (e) => String(e || "").trim().replace(/^mailto:/i, "").replace(/[.,;:)\]]+$/, "").toLowerCase();
+function sendCheck(uid, d) {
+  const no = (code, reason) => ({ ok: false, code, reason });
+  if (!d) return no("missing", "Candidatura não encontrada");
+  if (!mailEnabled) return no("nomail", "O envio por e-mail não está ligado neste site.");
+  if (d.job?.kind === "freelance") return no("freelance", "Propostas freelance são enviadas dentro da plataforma do gig.");
+  if (d.sent_to || d.events?.some((e) => e.type === "emailed")) return no("sent", `Já enviada para ${d.sent_to || "a empresa"}.`);
+  if (!["draft", "ready"].includes(d.status)) return no("status", "Esta candidatura já saiu da fase de envio.");
+  if (!d.cv_data || !d.cover_letter) return no("notready", "Prepare o CV e a carta primeiro.");
+  const to = cleanEmail(d.job?.apply_email);
+  if (!to || !EMAIL_RE.test(to)) return no("noemail", "Esta vaga não tem e-mail para candidatura: o envio é pelo site da empresa (1 clique).");
+  if (BLOCKED_USER.test(to.split("@")[0]) || (realMail && RESERVED_TLD.test(to))) return no("bademail", `O e-mail da vaga (${to}) não parece ser de recrutamento. Envie pelo site da empresa.`);
+  const user = one("SELECT email FROM users WHERE id=?", uid), p = getProfile(uid).personal || {};
+  if ([user?.email, p.email].some((e) => e && cleanEmail(e) === to)) return no("self", "O e-mail da vaga é o seu próprio e-mail.");
+  if (!p.name || !(p.email || user?.email) || !p.phone) return no("profile", "Complete nome, e-mail e telefone no perfil antes de enviar.");
+  if (p.email && (/@example\.(com|org|net)$/i.test(p.email) || RESERVED_TLD.test(p.email.toLowerCase()))) return no("profile", "O perfil ainda está com o e-mail de exemplo. Coloque o seu e-mail de verdade antes de enviar.");
+  const company = (d.job?.company || "").trim().toLowerCase();
+  const dup = one(`SELECT 1 FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? AND a.id<>? AND a.sent_to IS NOT NULL
+                   AND a.applied_at >= datetime('now','-30 days') AND (a.sent_to=? OR (?<>'' AND lower(trim(j.company))=?))`, uid, d.id, to, company, company);
+  if (dup) return no("dup", "Você já enviou uma candidatura para esta empresa nos últimos 30 dias.");
+  const today = one(`SELECT COUNT(*) n FROM events e JOIN applications a ON a.id=e.application_id WHERE a.user_id=? AND e.type='emailed' AND e.created_at >= datetime('now','-1 day')`, uid).n;
+  if (today >= AUTOSEND_MAX) return no("cap", `Limite de ${AUTOSEND_MAX} envios por dia atingido (protege sua reputação). Continua amanhã.`);
+  return { ok: true, to };
+}
+async function sendApplication(uid, appId, { auto = false } = {}) {
+  const d = appDetail(uid, appId);
+  const chk = sendCheck(uid, d);
+  if (!chk.ok) throw Object.assign(bad(chk.reason), { code: chk.code });
+  // Reserva antes de enviar: dois cliques (ou piloto + clique) nunca mandam duas vezes.
+  if (!run("UPDATE applications SET sent_to=? WHERE id=? AND sent_to IS NULL", chk.to, d.id).changes) throw bad("Já enviada.");
+  const profile = getProfile(uid), p = profile.personal || {};
+  const replyTo = p.email || one("SELECT email FROM users WHERE id=?", uid).email;
+  const letter = d.cover_letter;
+  const subject = (letter.subject || `Application: ${d.job.title} – ${p.name}`).slice(0, 200);
+  const body = String(letter.body || "");
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#1d1d1b">${body.split(/\n{2,}/).map((para) => `<p>${mailEsc(para).replace(/\n/g, "<br>")}</p>`).join("")}</div>`;
+  let ok = false;
+  try {
+    const pdf = await cvPdf(d.cv_data, profile);
+    ok = await sendMail({
+      to: chk.to, subject, html, text: body, replyTo,
+      from: `"${String(p.name).replace(/["\\\r\n]/g, "")} via JobPilot" <${fromAddress()}>`,
+      attachments: [{ filename: pdfName(p.name), content: pdf, contentType: "application/pdf" }],
+    });
+  } catch (e) { console.error("envio:", e.message); }
+  if (!ok) { run("UPDATE applications SET sent_to=NULL WHERE id=?", d.id); throw bad("Não deu para enviar o e-mail agora. Tente de novo mais tarde.", 502); }
+  run("UPDATE applications SET status='applied', applied_at=COALESCE(applied_at, datetime('now')), updated_at=datetime('now') WHERE id=?", d.id);
+  logEvent(d.id, "emailed", `Enviada por e-mail para ${chk.to}${auto ? " (piloto automático)" : ""}`);
+  return appDetail(uid, d.id);
+}
+app.post("/api/applications/:id/send", auth, wrap(async (req, res) => res.json(await sendApplication(req.uid, req.params.id))));
+
 app.post("/api/jobs/:id/prepare", auth, wrap(async (req, res) => res.json(await prepare(req.user, req.params.id))));
 
 // Só acompanhar: a pessoa já se candidatou por fora (grátis e ilimitado).
@@ -543,7 +604,7 @@ app.post("/api/applications/:id/interview-prep", auth, wrap(async (req, res) => 
 }));
 app.get("/api/applications/:id", auth, (req, res) => {
   const d = appDetail(req.uid, req.params.id);
-  d ? res.json(d) : res.status(404).json({ error: "Não encontrada" });
+  d ? res.json({ ...d, send: sendCheck(req.uid, d) }) : res.status(404).json({ error: "Não encontrada" });
 });
 app.patch("/api/applications/:id", auth, wrap((req, res) => {
   const a = one("SELECT * FROM applications WHERE id=? AND user_id=?", req.params.id, req.uid);
@@ -597,6 +658,13 @@ app.get("/api/stats", auth, (req, res) => {
 });
 
 // ---------- CV / carta para imprimir (PDF pelo navegador) ----------
+// CV em PDF de verdade (download com 1 clique, o mesmo arquivo que vai anexado no e-mail).
+app.get("/cv/:id.pdf", auth, wrap(async (req, res) => {
+  const d = appDetail(req.uid, req.params.id);
+  if (!d?.cv_data) return res.status(404).send("CV não gerado");
+  const p = getProfile(req.uid);
+  res.type("application/pdf").set("Content-Disposition", `${req.query.dl ? "attachment" : "inline"}; filename="${pdfName(p.personal?.name)}"`).send(await cvPdf(d.cv_data, p));
+}));
 app.get("/cv/:id", auth, (req, res) => {
   const d = appDetail(req.uid, req.params.id);
   if (!d?.cv_data) return res.status(404).send("CV não gerado");
@@ -611,7 +679,8 @@ app.get("/letter/:id", auth, (req, res) => {
 // ---------- Piloto automático ----------
 // Todo dia: busca as vagas dos cargos escolhidos em todas as fontes, guarda as novas e, se ligado,
 // prepara CV + carta para as de maior encaixe. Depois manda um resumo por e-mail (se houver SMTP).
-// Não envia candidaturas: o envio fica com a pessoa (regras dos sites e qualidade).
+// Com "enviar sozinho" ligado (consentimento explícito), também envia por e-mail as candidaturas
+// de vagas que pedem CV por e-mail. As que são pelo site da empresa ficam prontas para 1 clique.
 const AUTOPILOT_HOURS = Number(process.env.AUTOPILOT_HOURS || 24);
 const AUTOPILOT_MAX = Number(process.env.AUTOPILOT_MAX_PREPARE || 5);
 function autopilotOf(uid) {
@@ -621,6 +690,7 @@ function autopilotOf(uid) {
   return {
     enabled: !!r?.enabled, roles, location: r?.location ?? (p.ireland?.counties?.[0] || "Dublin"),
     minScore: r?.min_score ?? 65, autoPrepare: r ? !!r.auto_prepare : true, emailDigest: r ? !!r.email_digest : true,
+    autoSend: mailEnabled && !!r?.auto_send, canSend: mailEnabled, sendMax: AUTOSEND_MAX,
     lastRun: r?.last_run || null, lastSummary: r?.last_summary ? JSON.parse(r.last_summary) : null,
     everyHours: AUTOPILOT_HOURS, maxPerRun: AUTOPILOT_MAX, mail: mailEnabled,
   };
@@ -632,12 +702,13 @@ app.put("/api/autopilot", auth, wrap((req, res) => {
   const next = {
     enabled: b.enabled ?? cur.enabled, roles, location: String(b.location ?? cur.location).slice(0, 60),
     minScore: Math.min(100, Math.max(0, Number(b.minScore ?? cur.minScore) || 0)), autoPrepare: b.autoPrepare ?? cur.autoPrepare, emailDigest: b.emailDigest ?? cur.emailDigest,
+    autoSend: mailEnabled && Boolean(b.autoSend ?? cur.autoSend),
   };
   if (next.enabled && !next.roles.length) throw bad("Diga pelo menos um cargo para o piloto buscar");
-  run(`INSERT INTO autopilot(user_id,enabled,roles,location,min_score,auto_prepare,email_digest) VALUES(?,?,?,?,?,?,?)
+  run(`INSERT INTO autopilot(user_id,enabled,roles,location,min_score,auto_prepare,email_digest,auto_send) VALUES(?,?,?,?,?,?,?,?)
        ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, roles=excluded.roles, location=excluded.location,
-       min_score=excluded.min_score, auto_prepare=excluded.auto_prepare, email_digest=excluded.email_digest`,
-    req.uid, next.enabled ? 1 : 0, JSON.stringify(next.roles), next.location, next.minScore, next.autoPrepare ? 1 : 0, next.emailDigest ? 1 : 0);
+       min_score=excluded.min_score, auto_prepare=excluded.auto_prepare, email_digest=excluded.email_digest, auto_send=excluded.auto_send`,
+    req.uid, next.enabled ? 1 : 0, JSON.stringify(next.roles), next.location, next.minScore, next.autoPrepare ? 1 : 0, next.emailDigest ? 1 : 0, next.autoSend ? 1 : 0);
   res.json(autopilotOf(req.uid));
 }));
 const running = new Set();
@@ -675,11 +746,26 @@ async function runAutopilot(user, { manual = false } = {}) {
         catch (e) { if (e.upgrade) { needsPro = true; break; } console.error("piloto: preparar", e.message); }
       }
     }
+    // Envia sozinho as prontas com bom encaixe (as que têm e-mail de recrutamento).
+    const sent = [], sendSkipped = {};
+    let needsClick = 0;
+    if (cfg.autoSend) {
+      const ready = all(`SELECT a.id, j.id AS job_id, j.title, j.company, j.match_score FROM applications a JOIN jobs j ON j.id=a.job_id
+                         WHERE a.user_id=? AND a.status IN ('draft','ready') AND a.sent_to IS NULL AND j.kind='job' AND a.cover_letter IS NOT NULL
+                         AND COALESCE(j.match_score,0) >= ? ORDER BY j.match_score DESC`, uid, cfg.minScore);
+      for (const r of ready) {
+        const chk = sendCheck(uid, appDetail(uid, r.id));
+        if (!chk.ok) { sendSkipped[chk.code] = (sendSkipped[chk.code] || 0) + 1; if (chk.code === "cap") break; continue; }
+        try { await sendApplication(uid, r.id, { auto: true }); sent.push({ id: r.job_id, appId: r.id, title: r.title, company: r.company, score: r.match_score, to: chk.to }); }
+        catch (e) { sendSkipped.error = (sendSkipped.error || 0) + 1; console.error("piloto: enviar", e.message); }
+      }
+      needsClick = (sendSkipped.noemail || 0) + (sendSkipped.bademail || 0);
+    }
     autoGhost(uid);
     const followups = all("SELECT * FROM applications WHERE user_id=? AND status='applied'", uid).filter(followupDue).length;
     const summary = {
       at: new Date().toISOString(), manual, searched: cfg.roles, found, newJobs: fresh.length, goodMatches: good.length,
-      prepared, needsPro, followups, errors: [...errors],
+      prepared, sent, needsClick, sendSkipped, needsPro, followups, errors: [...errors],
       top: good.slice(0, 5).map((j) => ({ id: j.id, title: j.title, company: j.company, score: j.match_score })),
     };
     run(`INSERT INTO autopilot(user_id,last_run,last_summary) VALUES(?,datetime('now'),?)
@@ -690,19 +776,25 @@ async function runAutopilot(user, { manual = false } = {}) {
 }
 
 async function digest(user, s) {
-  if (!mailEnabled || (!s.prepared.length && !s.goodMatches && !s.followups)) return;
+  const sent = s.sent || [];
+  if (!mailEnabled || (!s.prepared.length && !sent.length && !s.goodMatches && !s.followups)) return;
   const site = appUrl();
   if (!site) return console.error("[mail] defina APP_URL para os links do resumo diário");
   const li = (x) => `<li><b>${mailEsc(x.title)}</b>${x.company ? ` · ${mailEsc(x.company)}` : ""} <span style="color:#1f5c3e">(${x.score}% de encaixe)</span></li>`;
   const parts = [];
-  if (s.prepared.length) parts.push(`<p><b>${s.prepared.length} candidatura(s) prontas para enviar</b>, com CV e carta sob medida:</p><ul>${s.prepared.map(li).join("")}</ul>`);
-  const others = s.top.filter((t) => !s.prepared.some((p) => p.id === t.id));
+  if (sent.length) parts.push(`<p><b>${sent.length} candidatura(s) enviadas automaticamente</b> por e-mail, com CV em PDF e carta sob medida. As respostas chegam direto no seu e-mail:</p><ul>${sent.map(li).join("")}</ul>`);
+  const waiting = s.prepared.filter((p) => !sent.some((x) => x.id === p.id));
+  if (waiting.length) parts.push(`<p><b>${waiting.length} candidatura(s) prontas</b>${s.needsClick ? " que são pelo site da empresa: é só abrir e enviar (1 clique)" : ", com CV e carta sob medida"}:</p><ul>${waiting.map(li).join("")}</ul>`);
+  const others = s.top.filter((t) => !s.prepared.some((p) => p.id === t.id) && !sent.some((p) => p.id === t.id));
   if (others.length) parts.push(`<p>Outras vagas com bom encaixe:</p><ul>${others.map(li).join("")}</ul>`);
   if (s.needsPro) parts.push(`<p>Havia mais vagas boas, mas as candidaturas grátis acabaram. Com o Pro, o piloto prepara todas.</p>`);
   if (s.followups) parts.push(`<p>${s.followups} candidatura(s) sem resposta há mais de ${FOLLOWUP_DAYS} dias: a mensagem de follow-up já está escrita.</p>`);
-  await sendMail({ to: user.email, subject: s.prepared.length ? `${s.prepared.length} candidatura(s) prontas para enviar hoje` : `${s.goodMatches} vaga(s) nova(s) com bom encaixe`,
+  const subject = sent.length ? `${sent.length} candidatura(s) enviadas hoje pelo piloto`
+    : waiting.length ? `${waiting.length} candidatura(s) prontas para enviar hoje` : `${s.goodMatches} vaga(s) nova(s) com bom encaixe`;
+  const toPipe = sent.length || waiting.length;
+  await sendMail({ to: user.email, subject,
     html: mailLayout(`Bom dia, ${user.name.split(" ")[0]}!`, parts.join("") + `<p style="font-size:13px;color:#8a8679">Para mudar ou desligar, abra o Piloto automático no app.</p>`,
-      { url: `${site}/#/${s.prepared.length ? "pipeline" : "search"}`, label: s.prepared.length ? "Abrir candidaturas" : "Ver as vagas" }) });
+      { url: `${site}/#/${toPipe ? "pipeline" : "search"}`, label: toPipe ? "Abrir candidaturas" : "Ver as vagas" }) });
 }
 
 // Agenda: a cada AUTOPILOT_TICK_MIN minutos, roda para quem está na hora (poucos por vez).

@@ -818,3 +818,11 @@ input[type="range"] { padding: 0; border: 0; accent-color: var(--forest-2); box-
 .ap-btn { display: inline-flex; gap: 8px; align-items: center; margin-top: 14px; background: var(--forest-2); color: var(--paper); padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: 14px; }
 @media (max-width: 960px) { .autopilot-sec { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .ap-row .tag { display: none; } .ap-mail > b { font-size: 24px; } }
+
+/* envio automático por e-mail */
+.callout.ok { background: var(--good-soft); color: #1d5a36; }
+.tag.gold { background: var(--gold-soft); color: var(--gold-ink); }
+.sendbox { margin-top: 16px; }
+.pilot-send { margin-top: 14px; padding: 12px 14px 4px; border-radius: 14px; background: var(--moss-soft); }
+.pilot-send .check { margin-top: 0; }
+.pilot-send p { margin: 6px 0 8px 28px; line-height: 1.5; }

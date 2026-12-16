@@ -105,6 +105,8 @@ for (const sql of [
   "ALTER TABLE applications ADD COLUMN prep TEXT",
   "ALTER TABLE users ADD COLUMN credits_used INTEGER NOT NULL DEFAULT 0", // candidaturas completas usadas no plano grátis
   "ALTER TABLE users ADD COLUMN jobs_seen_at TEXT", // vagas criadas depois disso aparecem como "novas"
+  "ALTER TABLE autopilot ADD COLUMN auto_send INTEGER NOT NULL DEFAULT 0", // enviar sozinho por e-mail (só com consentimento)
+  "ALTER TABLE applications ADD COLUMN sent_to TEXT", // e-mail da empresa para onde a candidatura foi enviada
 ]) {
   try { db.exec(sql); } catch { /* coluna já existe */ }
 }

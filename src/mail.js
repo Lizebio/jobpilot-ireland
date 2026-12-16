@@ -28,9 +28,19 @@ ${cta ? `<p style="margin:26px 0 8px"><a href="${escH(cta.url)}" style="backgrou
 }
 export const esc = escH;
 
-export async function sendMail({ to, subject, html, text }) {
+// Só endereço de remetente (sem nome), para montar "Nome via JobPilot <endereço>".
+export const fromAddress = () => (FROM.match(/<([^>]+)>/)?.[1] || FROM).trim();
+export const realMail = Boolean(transport);
+
+export async function sendMail({ to, subject, html, text, from, replyTo, attachments }) {
   if (!mailEnabled) return false;
-  const msg = { from: FROM, to, subject, html, text: text || html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
-  if (!transport) { outbox.push(msg); if (outbox.length > 200) outbox.shift(); console.log(`[mail] para ${to}: ${subject}`); return true; }
+  const msg = { from: from || FROM, to, subject, html, text: text || html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
+  if (replyTo) msg.replyTo = replyTo;
+  if (attachments?.length) msg.attachments = attachments;
+  if (!transport) {
+    // Na memória guarda só nome e tamanho do anexo (não o arquivo).
+    outbox.push({ ...msg, attachments: attachments?.map((a) => ({ filename: a.filename, size: a.content?.length || 0 })) });
+    if (outbox.length > 200) outbox.shift(); console.log(`[mail] para ${to}: ${subject}`); return true;
+  }
   try { await transport.sendMail(msg); return true; } catch (e) { console.error("[mail] falhou:", e.message); return false; }
 }
