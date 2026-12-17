@@ -6,34 +6,44 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
   const cta = `<button class="btn primary lg" data-go="start">Começar grátis ${icon("arrow")}</button>`;
   return `<div class="lp">
   <header class="lp-nav"><a class="brand" href="#"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></a>
-    <nav><a href="#como">Como funciona</a><a href="#recursos">Recursos</a><a href="#precos">Preços</a><a href="#duvidas">Dúvidas</a></nav>
+    <nav><a href="#turbo">Modo Turbo</a><a href="#como">Como funciona</a><a href="#precos">Preços</a><a href="#duvidas">Dúvidas</a></nav>
     <span class="spacer"></span>${local && appUrl ? `<a class="btn ghost hide-sm" href="${esc(appUrl)}">Já sou Pro</a>` : ""}<button class="btn ghost" data-go="login">Entrar</button>
     <button class="btn primary" data-go="start">Começar grátis</button></header>
 
   <section class="hero">
     <div class="hero-copy">
       <span class="eyebrow">Para quem procura emprego na Irlanda</span>
-      <h1>Um currículo <em class="s">sob medida</em> para cada vaga. Pronto em segundos.</h1>
-      <p class="lead">Conte tudo o que você sabe uma única vez, inclusive o que nunca coube no seu CV. O JobPilot monta o CV no padrão irlandês para cada vaga, escreve a carta, envia sozinho quando a vaga pede CV por e-mail e acompanha cada candidatura até a resposta.</p>
-      <div class="row">${cta}<a class="btn lg" href="#como">Ver como funciona</a></div>
-      <p class="trust">${icon("check")} Grátis para começar ${icon("check")} Sem cartão ${icon("check")} Em português</p>
+      <h1>15 vagas. 15 currículos diferentes. <em class="s">Uma tarde.</em></h1>
+      <p class="lead">Envie seu CV uma vez. O JobPilot acha as vagas na Irlanda que combinam com você, cria um CV e uma carta <b>sob medida para cada uma, ao mesmo tempo</b>, e envia. Você só acompanha as respostas chegando.</p>
+      <div class="row">${cta}<a class="btn lg" href="#turbo">${icon("bolt")} Ver o Modo Turbo</a></div>
+      <p class="trust">${icon("check")} Grátis para começar ${icon("check")} Sem cartão ${icon("check")} Em português ${local ? "" : `${icon("shield")} Garantia de resposta`}</p>
     </div>
     <div class="hero-art" aria-hidden="true">
       <div class="blob">${art()}</div>
       <div class="mock m1"><div class="mock-top"><span class="ring-mini">92</span><div><b>Customer Support Specialist</b><small>Fintech Dublin · Dublin 2 · híbrido</small></div></div>
         <div class="mock-tags"><span class="tag ok">Zendesk</span><span class="tag ok">CRM</span><span class="tag ok">Portuguese</span><span class="tag miss">Salesforce?</span></div>
         <div class="mock-btn">${icon("sparkle")} CV + carta prontos</div></div>
-      <div class="mock m2"><span class="eyebrow">Esta semana</span><div class="mock-kpis"><div><b>12</b><small>enviadas</small></div><div><b>33%</b><small>responderam</small></div><div><b>2</b><small>entrevistas</small></div></div></div>
+      <div class="mock m2"><span class="eyebrow">${icon("bolt")} Modo Turbo</span><div class="mock-kpis"><div><b>15</b><small>CVs gerados</small></div><div><b>9</b><small>enviados</small></div><div><b>6</b><small>1 clique</small></div></div><div class="mock-bar"><i></i></div></div>
     </div>
   </section>
 
   <section class="strip" data-reveal><span>Feito para quem tem</span><b>Stamp 2</b><b>Stamp 1G</b><b>Stamp 4</b><b>Critical Skills</b><b>Passaporte europeu</b></section>
 
   <section class="lp-sec pain island">
-    <div class="pain-item" data-reveal><span class="num"><span data-count="45">45</span> min</span><p>é quanto leva adaptar um CV à mão para <b>uma</b> vaga. Com o JobPilot: segundos.</p></div>
-    <div class="pain-item" data-reveal style="--d:.1s"><span class="num">1 CV</span><p>igual para todas as vagas é o motivo nº 1 de silêncio. Recrutador na Irlanda filtra por palavras da vaga.</p></div>
-    <div class="pain-item" data-reveal style="--d:.2s"><span class="num">?</span><p>"Para quem eu já mandei? Quem respondeu?" Sem controle, você perde follow-ups e entrevistas.</p></div>
+    <div class="pain-item" data-reveal><span class="num"><span data-count="68">68</span>%</span><p>dos recrutadores na Irlanda rejeitam por <b>falta de competências relevantes</b>. Muitas vezes você tem, só não estava no CV. O JobPilot coloca as palavras da vaga que você realmente tem.</p></div>
+    <div class="pain-item" data-reveal style="--d:.1s"><span class="num"><span data-count="21">21</span>%</span><p>das candidaturas caem por <b>formato ruim</b>. Aqui o CV sai no padrão irlandês: 2 páginas, sem foto, legível pelos robôs de triagem.</p></div>
+    <div class="pain-item" data-reveal style="--d:.2s"><span class="num">2,3★</span><p>é a nota no Trustpilot de um dos robôs mais conhecidos que disparam <b>milhares de candidaturas</b> em vagas erradas. Spam queima seu nome. O JobPilot só envia onde você encaixa.</p></div>
+    <p class="sources">Fontes: pesquisa IrishJobs 2025 com 553 recrutadores; avaliações públicas no Trustpilot de ferramentas de auto-apply em massa.</p>
   </section>
+
+  <section class="lp-sec turbo-sec" id="turbo">
+    <div class="ts-copy" data-reveal><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h2 class="lp-h2">Aplique para <em class="s">dezenas de vagas</em> de uma vez.</h2>
+      <p class="lead">Escolha até 5 cargos. Em segundos o JobPilot analisa as vagas, marca as compatíveis e gera um CV diferente para cada uma, todas ao mesmo tempo. As que aceitam e-mail <b>vão sozinhas</b>. As de site da empresa viram uma fila de 1 clique: a carta já copiada, o CV já baixado, menos de 1 minuto cada.</p>
+      <ol class="ts-steps">${[["search", "Analisa", "todas as vagas dos seus cargos"], ["sparkle", "Gera", "um CV + carta para cada vaga"], ["send", "Envia", "sozinho o que aceita e-mail"], ["bolt", "1 clique", "para o resto, em sequência"]].map(([i, t, d]) => `<li>${icon(i)}<b>${t}</b><span>${d}</span></li>`).join("")}</ol></div>
+    <div class="ts-demo" aria-hidden="true">
+      <div class="ts-head"><b>Gerando currículos sob medida</b><span>15 vagas</span></div><div class="ts-bar"><i></i></div>
+      <div class="ts-grid">${[["Customer Support Specialist", "Fintech Dublin", 96], ["Senior Customer Support", "Harbour Fintech", 92], ["Data Analyst", "Galway Medtech", 89], ["Support Associate", "Liffey Digital", 88], ["Operations Coordinator", "Kilkenny Cloud", 86], ["Junior Data Analyst", "Emerald Retail", 84], ["Customer Success", "Shannon Systems", 83], ["Admin Assistant", "Atlantic Health", 81], ["Sales Assistant", "Corrib Analytics", 79]].map(([t, c, n], i) => `<div class="ts-card" style="--i:${i}"><span class="ring-mini sm">${n}</span><b>${t}</b><small>${c}</small><span class="ts-st"><em>escrevendo…</em><em>${icon("check")} CV pronto</em><em>${i % 3 === 2 ? `${icon("bolt")} 1 clique` : `${icon("mail")} enviada`}</em></span></div>`).join("")}</div>
+    </div></section>
 
   <section class="lp-sec" id="como"><span class="eyebrow">Como funciona</span><h2 class="lp-h2" data-reveal>Quatro passos. <em class="s">Sem complicação.</em></h2>
     <div class="how">
@@ -66,31 +76,41 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
       ].map(([i, t, d], n) => `<div data-reveal style="--d:${(n % 4) * 0.07}s">${icon(i, "lg")}<b>${t}</b><p>${d}</p></div>`).join("")}
     </div></section>
 
-  <section class="lp-sec honest" data-reveal><div><span class="eyebrow">Automático, sem queimar seu nome</span><h2 class="lp-h2">O que ele envia sozinho, e o que não.</h2></div>
-    <p>Quando a vaga pede “mande seu CV para fulano@empresa.ie”, o JobPilot <b>envia sozinho</b>: carta no corpo, CV em PDF anexado e as respostas direto no seu e-mail. Com limite diário, uma candidatura por empresa e nunca repetindo. Já LinkedIn, Indeed e formulários de empresas proíbem robôs (contas são suspensas e há captcha). Nesses, tudo fica pronto e você envia em 1 clique. Mais candidaturas por dia, todas sob medida, e sua conta segura.</p></section>
+  <section class="lp-sec vs-sec island" data-reveal><span class="eyebrow">Por que é diferente</span><h2 class="lp-h2">Volume <em class="s">e</em> qualidade. Pela primeira vez.</h2>
+    <div class="vs-wrap"><table class="vs"><thead><tr><th></th><th>Fazer na mão</th><th>Robôs de “auto-apply”</th><th class="us">JobPilot</th></tr></thead><tbody>
+      ${[["Tempo por candidatura", "30–45 min", "0 min", "<b>segundos</b>"], ["CV sob medida para cada vaga", "às vezes", "no", "yes"], ["Só vagas compatíveis com você", "yes", "no", "yes"], ["Padrão irlandês e filtro de visto", "depende", "no", "yes"], ["Risco de suspender sua conta", "nenhum", "alto", "<b>nenhum</b>"], ["Follow-up e acompanhamento", "planilha", "no", "yes"], ["Garantia de resposta", "no", "no", local ? "no" : "yes"]]
+        .map(([r, ...c]) => `<tr><th>${r}</th>${c.map((v, i) => `<td class="${i === 2 ? "us" : ""}">${v === "yes" ? icon("check") : v === "no" ? `<span class="x">${icon("x")}</span>` : v}</td>`).join("")}</tr>`).join("")}
+    </tbody></table></div>
+    <p class="muted small" style="max-width:760px">Quando a vaga pede “mande seu CV para fulano@empresa.ie”, o JobPilot envia sozinho, com limite diário e uma candidatura por empresa. LinkedIn, Indeed e formulários de empresas proíbem robôs (contas são suspensas e há captcha): nesses, tudo fica pronto e você envia em 1 clique. Seu nome continua limpo.</p></section>
+
+  ${local ? "" : `<section class="lp-sec guarantee-sec" data-reveal><div class="seal-big">${icon("shield", "lg")}<span>100%</span></div>
+    <div><span class="eyebrow">Garantia de resposta</span><h2 class="lp-h2">Resposta das empresas <em class="s">ou seu dinheiro de volta.</em></h2>
+      <p class="lead">Assine o Pro e envie pelo menos 30 candidaturas pelo JobPilot em 30 dias. Se nenhuma empresa responder, nem com um “não”, devolvemos 100% do que você pagou. Sem letras miúdas: o próprio app mostra seu progresso.</p></div></section>`}
 
   <section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2" data-reveal>Comece grátis. <em class="s">Assine quando quiser mais.</em></h2>
     <div class="prices">
       <div class="price" data-reveal><span class="free-badge">Grátis</span><div class="amount">€0</div><p class="muted">Para sempre</p>
-        <ul>${["Perfil mestre completo", "Busca de vagas", "Quadro de candidaturas ilimitado", "Painel com seus números", "Piloto automático: busca vagas todo dia", `<b>${freeCredits} candidaturas completas</b> com tudo do Pro, para testar`].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
+        <ul>${["Perfil mestre completo", "Busca de vagas", "Quadro de candidaturas ilimitado", "Painel com seus números", "Piloto automático: busca vagas todo dia", `<b>${freeCredits} candidaturas completas</b> no Modo Turbo, para testar`].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn block lg" data-go="start">Começar grátis</button></div>
       <div class="price pro" data-reveal style="--d:.12s"><span class="pro-badge">${icon("star")} Pro</span><div class="amount">${esc(price.split("/")[0] || price)}<small>${price.includes("/") ? "/" + esc(price.split("/").slice(1).join("/")) : ""}</small></div><p class="muted">Cancele quando quiser</p>
-        <ul>${["Tudo do plano grátis", "<b>CV + carta ilimitados</b>, sob medida para cada vaga", "<b>Piloto automático completo</b>: prepara e envia por e-mail todo dia", "Preparação em lote (várias vagas de uma vez)", "Treino de entrevista em todas as vagas", "Follow-up pronto em todas as candidaturas", "Suporte por e-mail"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
+        <ul>${["Tudo do plano grátis", "<b>Modo Turbo ilimitado</b>: dezenas de vagas de uma vez", "<b>CV + carta ilimitados</b>, sob medida para cada vaga", "<b>Envio automático</b> por e-mail, com o CV em PDF", "Piloto automático completo, todo dia", "Treino de entrevista e follow-up em todas", ...(local ? [] : ["<b>Garantia de resposta</b> ou seu dinheiro de volta"])].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Testar grátis primeiro</button></div>
     </div>
-    <p class="muted small center">Pagamento seguro pelo Stripe. Um mês costuma bastar para chegar às primeiras entrevistas.</p></section>
+    <p class="muted small center">Pagamento seguro pelo Stripe. Cancele quando quiser.</p></section>
 
   <section class="lp-sec faq island" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
     ${[["Preciso saber usar computador bem?", "Não. Você envia o seu CV atual (ou responde algumas perguntas) e o app guia cada passo, com um botão de \"próximo passo\" sempre à vista. Funciona no celular."],
       ["O JobPilot inventa experiência no meu CV?", "Nunca. Ele só escolhe, reorganiza e reescreve o que você contou. Quando a vaga pede algo que você não tem, ele mostra como \"faltando\" para você decidir."],
       ["Ele se candidata sozinho?", "Sim, nas vagas que pedem o CV por e-mail: o piloto envia sozinho, com o CV em PDF e a carta, e as respostas chegam no seu e-mail. No LinkedIn, Indeed e formulários de empresas, não: esses sites proíbem robôs e suspendem contas. Nesses, tudo fica pronto e você envia em 1 clique."],
+      ["Para quantas vagas consigo aplicar por dia?", "No Modo Turbo você gera CVs para dezenas de vagas de uma vez (sem limite no Pro). As que aceitam e-mail vão sozinhas, até 30 por dia para proteger o seu nome. As de site viram uma fila de 1 clique, menos de 1 minuto cada. Dá para passar de 50 por dia, e o app só envia para vagas que combinam com você."],
+      ...(local ? [] : [["Como funciona a garantia?", "Assine o Pro e envie pelo menos 30 candidaturas pelo JobPilot em até 30 dias. Registre no quadro as respostas que chegarem. Se nenhuma empresa responder, nem para dizer não, é só pedir: devolvemos 100% do valor pago."]]),
       ["Funciona com Stamp 2?", "Sim. Você informa seu visto e o JobPilot prioriza vagas part-time compatíveis, coloca a linha certa de permissão de trabalho no CV e avisa sobre vagas que exigem outro visto."],
       ["O CV sai em inglês?", "Sim, em inglês irlandês/britânico e no formato que os recrutadores daqui esperam. O app em si é todo em português."],
       ["O que acontece quando acabam as candidaturas grátis?", "Você continua usando o perfil, a busca e o quadro de candidaturas de graça. Só a criação de novos CVs e cartas sob medida pede o Pro."],
       ["Posso cancelar?", "Sim, a qualquer momento, sem multa. Seus dados continuam disponíveis e você pode baixá-los ou apagá-los quando quiser."],
     ].map(([q, a], n) => `<details data-reveal style="--d:${n * 0.04}s"><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
 
-  <section class="final island" data-reveal><h2>Sua próxima entrevista começa com <em class="s">um CV certo</em>.</h2><p>Leva 2 minutos para montar o perfil e ver o primeiro CV adaptado.</p>${cta}</section>
+  <section class="final island" data-reveal><h2>Enquanto você lê isto, alguém já enviou <em class="s">15 candidaturas</em>.</h2><p>Leva 2 minutos para enviar seu CV e ver as vagas que combinam com você.</p>${cta}</section>
 
   <footer class="lp-foot"><a class="brand" href="#"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></a>
     <span class="spacer"></span><a href="privacy.html">Privacidade e termos</a>${contactEmail ? `<a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : ""}<span class="muted">© ${new Date().getFullYear()} JobPilot Ireland</span></footer>

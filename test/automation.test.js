@@ -22,7 +22,7 @@ describe("piloto automático", () => {
       const on = (await req("PUT", "/api/autopilot", { enabled: true, minScore: 0 })).json;
       assert.equal(on.enabled, true);
       const r = (await req("POST", "/api/autopilot/run")).json;
-      assert.equal(r.lastSummary.newJobs, 5);
+      assert.equal(r.lastSummary.newJobs, 8);
       assert.equal(r.lastSummary.prepared.length, 5);
       const apps = (await req("GET", "/api/applications")).json;
       assert.equal(apps.filter((a) => a.status === "ready").length, 5);
@@ -42,7 +42,7 @@ describe("piloto automático", () => {
       assert.equal(s.prepared.length, 3); assert.equal(s.needsPro, true);
       const me = (await req("GET", "/api/me")).json;
       assert.equal(me.plan.creditsLeft, 0);
-      assert.equal(me.newJobs, 2); // as 2 que não couberam no grátis
+      assert.equal(me.newJobs, 5); // as 5 que não couberam no grátis
       await req("POST", "/api/jobs/seen");
       assert.equal((await req("GET", "/api/me")).json.newJobs, 0);
     } finally { srv.stop(); }
@@ -111,15 +111,15 @@ describe("páginas de carreira (Greenhouse/Lever/Ashby)", () => {
 
 describe("envio automático por e-mail", () => {
   test("envia com CV em PDF anexado, marca como enviada e nunca repete", async () => {
-    const srv = await startServer({ SMTP_URL: "log", JOB_SOURCES: "demo" }); const req = srv.client();
+    const srv = await startServer({ SMTP_URL: "log", JOB_SOURCES: "demo", AUTOPILOT_MAX_PREPARE: "20" }); const req = srv.client();
     try {
       const email = await newUser(req);
       const on = (await req("PUT", "/api/autopilot", { enabled: true, minScore: 0, autoSend: true })).json;
       assert.equal(on.autoSend, true); assert.equal(on.canSend, true);
       // Sem telefone no perfil: prepara tudo, mas não envia.
       let s = (await req("POST", "/api/autopilot/run")).json.lastSummary;
-      assert.equal(s.prepared.length, 5); assert.equal(s.sent.length, 0);
-      assert.equal(s.sendSkipped.profile, 3); assert.equal(s.needsClick, 2);
+      assert.equal(s.prepared.length, 8); assert.equal(s.sent.length, 0);
+      assert.equal(s.sendSkipped.profile, 5); assert.equal(s.needsClick, 3);
       const p = (await req("GET", "/api/profile")).json;
       await req("PUT", "/api/profile", { ...p, personal: { ...p.personal, phone: "+353 85 000 0000" } });
 
@@ -143,9 +143,9 @@ describe("envio automático por e-mail", () => {
 
       // O piloto envia as outras que têm e-mail; as do site da empresa ficam para 1 clique.
       s = (await req("POST", "/api/autopilot/run")).json.lastSummary;
-      assert.equal(s.sent.length, 2); assert.equal(s.needsClick, 2);
+      assert.equal(s.sent.length, 4); assert.equal(s.needsClick, 3);
       const stats = (await req("GET", "/api/stats")).json;
-      assert.equal(stats.applied, 3);
+      assert.equal(stats.applied, 5);
 
       const pdf = await req("GET", `/cv/${barista.id}.pdf`);
       assert.equal(pdf.status, 200); assert.match(pdf.headers.get("content-type"), /application\/pdf/);

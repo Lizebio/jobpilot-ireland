@@ -23,6 +23,8 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 | **Perfil mestre** | Dados pessoais, situação de visto (EU, Stamp 1/1G/2/3/4, precisa de sponsorship), cargos-alvo, skills, experiências, formação, projetos, idiomas, certificações |
 | **"O que você fez mas não está no CV"** | Cada experiência tem um campo extra, e existe um **Banco de conhecimento** (cursos, voluntariado, freelas, ferramentas). A IA usa o que for relevante para cada vaga |
 | **Importar CV** | Envia o **PDF** do CV atual (ou cola o texto) e ele vira perfil estruturado, sem apagar o que já estava preenchido. Há também um **perfil de exemplo** para testar em 1 clique |
+| **Modo Turbo** | Até 5 cargos de uma vez: analisa todas as vagas, marca as compatíveis, gera um CV + carta diferentes para cada uma **em paralelo** (com animação ao vivo), envia sozinho as que aceitam e-mail e põe o resto numa **fila de 1 clique** (modo maratona: abre a vaga, copia a carta, baixa o PDF, "Enviei, próxima"). Grátis: os créditos; Pro: ilimitado |
+| **Garantia de resposta** | Pro: 30 candidaturas em 30 dias sem nenhuma resposta (nem um "não") = reembolso de 100%. A página Conta mostra o progresso. O reembolso é manual pelo Stripe. Nada de respostas falsas: veja `docs/pesquisa.md` |
 | **Piloto automático** | Ligado uma vez, busca todo dia (`AUTOPILOT_HOURS`) os cargos escolhidos em todas as fontes, guarda as vagas novas e prepara CV + carta para as de maior encaixe (até `AUTOPILOT_MAX_PREPARE` por vez; no grátis, usa os créditos e depois convida para o Pro). Manda um resumo por e-mail. Na versão do navegador roda quando o app é aberto |
 | **Busca agregada** | **Páginas de carreira de empresas na Irlanda** (Greenhouse, Lever e Ashby, sem chave), Jooble IE (agrega IrishJobs, Jobs.ie…), Careerjet IE, Remotive (remoto Europa) e vagas demo. Tudo ordenado por **% de compatibilidade**; vagas novas ganham um aviso no menu |
 | **E-mails automáticos** | Com `SMTP_URL`: boas-vindas, **recuperar senha sozinho** (link de uso único, 1 hora) e resumo diário do piloto |
@@ -61,7 +63,7 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `APP_URL` | Endereço público do site, usado nos links dos e-mails |
 | `SMTP_URL`, `MAIL_FROM` | Envio de e-mails (ex.: `smtp://usuario:senha@smtp-relay.brevo.com:587`). Sem isso, recuperar senha é pelo suporte |
 | `AUTOPILOT_HOURS`, `AUTOPILOT_MAX_PREPARE` | Intervalo do piloto automático (padrão 24 h) e quantas candidaturas ele prepara por vez (padrão 5) |
-| `AUTOSEND_MAX` | Máximo de candidaturas enviadas por e-mail por pessoa a cada 24 h (padrão 10). Para entregar bem, use `MAIL_FROM` num domínio seu com SPF e DKIM |
+| `AUTOSEND_MAX` | Máximo de candidaturas enviadas por e-mail por pessoa a cada 24 h (padrão 30). Para entregar bem, use `MAIL_FROM` num domínio seu com SPF e DKIM |
 | `EMPLOYER_BOARDS` | Lista de páginas de carreira, ex. `greenhouse:stripe,lever:empresa,ashby:empresa`. Vazio = lista padrão de empresas com escritório na Irlanda; `0` desliga |
 | `JOOBLE_API_KEY` | Chave grátis em jooble.org/api/about. É a melhor cobertura da Irlanda |
 | `CAREERJET_AFFID` | ID de afiliado grátis do Careerjet |

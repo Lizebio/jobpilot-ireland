@@ -18,7 +18,7 @@ describe("fluxo principal (cadastro aberto)", () => {
     assert.equal((await req("PUT", "/api/profile", sampleProfile(p))).status, 200);
 
     const s = (await req("POST", "/api/search", { keywords: "Node", kind: "job", sources: ["demo"] })).json;
-    assert.equal(s.jobs.length, 5);
+    assert.equal(s.jobs.length, 8);
     const dev = s.jobs.find((j) => /Developer/.test(j.title)), sup = s.jobs.find((j) => /Support/.test(j.title));
     assert.equal(dev.visa_sponsorship, 1);
 

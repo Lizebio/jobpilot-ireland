@@ -97,8 +97,8 @@ function rateLimit(req, res, next) {
   if (attempts.size > 10_000) attempts.clear();
   next();
 }
-const STATUSES = ["draft", "ready", "applied", "screening", "interview", "offer", "rejected", "ghosted", "withdrawn"];
-const RESPONDED = ["screening", "interview", "offer", "rejected"];
+const STATUSES = ["draft", "ready", "applied", "screening", "interview", "offer", "hired", "rejected", "ghosted", "withdrawn"];
+const RESPONDED = ["screening", "interview", "offer", "hired", "rejected"];
 
 // ---------- Auth ----------
 const hash = (pw, salt = crypto.randomBytes(16).toString("hex")) =>
@@ -477,7 +477,7 @@ function followupDue(a) {
 // Para vagas que pedem "mande seu CV para fulano@empresa": envia do nosso SMTP como
 // "Nome via JobPilot", com Responder-para no e-mail da pessoa, a carta no corpo e o CV em PDF anexado.
 // Travas: só para e-mails de recrutamento, nunca repete, 1 por empresa a cada 30 dias e limite diário.
-const AUTOSEND_MAX = Number(process.env.AUTOSEND_MAX || 10);
+const AUTOSEND_MAX = Number(process.env.AUTOSEND_MAX || 30);
 const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 const BLOCKED_USER = /^(no-?reply|do-?not-?reply|privacy|gdpr|dpo|data-?protection|unsubscribe|abuse|postmaster|mailer-daemon|webmaster|billing|invoices?|accounts?|sales|press|media|legal|marketing|newsletter)$/;
 const RESERVED_TLD = /\.(example|test|invalid|localhost|local)$/;
@@ -636,7 +636,7 @@ app.get("/api/stats", auth, (req, res) => {
   all("SELECT status, COUNT(*) n FROM applications WHERE user_id=? GROUP BY status", u).forEach((r) => (byStatus[r.status] = r.n));
   const applied = one("SELECT COUNT(*) n FROM applications WHERE user_id=? AND applied_at IS NOT NULL", u).n;
   const responded = one("SELECT COUNT(*) n FROM applications WHERE user_id=? AND applied_at IS NOT NULL AND responded_at IS NOT NULL", u).n;
-  const interviews = byStatus.interview + byStatus.offer;
+  const interviews = byStatus.interview + byStatus.offer + byStatus.hired;
   const weekly = all(`SELECT strftime('%Y-%W', applied_at) wk, MIN(date(applied_at,'weekday 1','-7 days')) start, COUNT(*) n
                       FROM applications WHERE user_id=? AND applied_at >= datetime('now','-56 days') GROUP BY wk ORDER BY wk`, u);
   const bySource = all(`SELECT j.source, COUNT(*) applied, SUM(a.responded_at IS NOT NULL) responded
@@ -648,7 +648,7 @@ app.get("/api/stats", auth, (req, res) => {
   res.json({
     jobsSaved: one("SELECT COUNT(*) n FROM jobs WHERE user_id=? AND kind='job'", u).n,
     gigsSaved: one("SELECT COUNT(*) n FROM jobs WHERE user_id=? AND kind='freelance'", u).n,
-    applied, responded, interviews, offers: byStatus.offer,
+    applied, responded, interviews, offers: byStatus.offer + byStatus.hired, hired: byStatus.hired,
     appliedThisWeek: one("SELECT COUNT(*) n FROM applications WHERE user_id=? AND applied_at >= datetime('now','-7 days')", u).n,
     responseRate: applied ? Math.round((responded / applied) * 100) : 0,
     interviewRate: applied ? Math.round((interviews / applied) * 100) : 0,

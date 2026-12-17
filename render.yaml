@@ -49,4 +49,4 @@ services:
       - key: AUTOPILOT_HOURS
         value: "24"
       - key: AUTOSEND_MAX
-        value: "10"
+        value: "30"

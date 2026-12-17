@@ -5,8 +5,8 @@ import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heur
 const KEY = "jobpilot-data-v1";
 const GHOST_DAYS = 21;
 const FOLLOWUP_DAYS = 7;
-const STATUSES = ["draft", "ready", "applied", "screening", "interview", "offer", "rejected", "ghosted", "withdrawn"];
-const RESPONDED = ["screening", "interview", "offer", "rejected"];
+const STATUSES = ["draft", "ready", "applied", "screening", "interview", "offer", "hired", "rejected", "ghosted", "withdrawn"];
+const RESPONDED = ["screening", "interview", "offer", "hired", "rejected"];
 const now = () => new Date().toISOString();
 // Plano grátis só vale quando existe a versão Pro (site-config.js → appUrl). Sem ela, tudo liberado.
 const SITE = globalThis.JOBPILOT_SITE || {};
@@ -192,7 +192,7 @@ function stats() {
   const apps = db.applications, jobOf = (a) => db.jobs.find((j) => j.id === a.job_id) || {};
   const byStatus = Object.fromEntries(STATUSES.map((s) => [s, apps.filter((a) => a.status === s).length]));
   const sent = apps.filter((a) => a.applied_at), resp = sent.filter((a) => a.responded_at);
-  const interviews = byStatus.interview + byStatus.offer;
+  const interviews = byStatus.interview + byStatus.offer + byStatus.hired;
   const weeks = {};
   sent.filter((a) => Date.now() - new Date(a.applied_at) < 56 * 864e5).forEach((a) => { const w = monday(a.applied_at); weeks[w] = (weeks[w] || 0) + 1; });
   const group = (fn) => Object.values(sent.reduce((acc, a) => { const k = fn(a); (acc[k] ||= { key: k, applied: 0, responded: 0 }); acc[k].applied++; if (a.responded_at) acc[k].responded++; return acc; }, {}));
@@ -200,7 +200,7 @@ function stats() {
   const days = resp.map((a) => (new Date(a.responded_at) - new Date(a.applied_at)) / 864e5);
   return {
     jobsSaved: db.jobs.filter((j) => j.kind === "job").length, gigsSaved: db.jobs.filter((j) => j.kind === "freelance").length,
-    applied: sent.length, responded: resp.length, interviews, offers: byStatus.offer,
+    applied: sent.length, responded: resp.length, interviews, offers: byStatus.offer + byStatus.hired, hired: byStatus.hired,
     appliedThisWeek: sent.filter((a) => Date.now() - new Date(a.applied_at) < 7 * 864e5).length,
     responseRate: sent.length ? Math.round((resp.length / sent.length) * 100) : 0,
     interviewRate: sent.length ? Math.round((interviews / sent.length) * 100) : 0,
