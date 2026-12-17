@@ -333,7 +333,7 @@ async function importText(uid, raw) {
   const cur = getProfile(uid);
   const keep = (v, fallback) => (v === undefined || v === "" || (Array.isArray(v) && !v.length) ? fallback : v);
   const merged = { ...cur };
-  for (const k of Object.keys(profile)) if (k !== "personal") merged[k] = keep(profile[k], cur[k]);
+  for (const k of Object.keys(profile)) if (k !== "personal") merged[k] = k === "ireland" ? { ...cur.ireland, ...profile.ireland } : keep(profile[k], cur[k]);
   merged.personal = { ...cur.personal };
   for (const [k, v] of Object.entries(profile.personal || {})) merged.personal[k] = keep(v, cur.personal[k]);
   merged.experience = (merged.experience || []).map((e) => ({ hidden: [], tech: [], bullets: [], ...e }));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { heuristicMatch, heuristicTailor, detectVisa, demoJobs, heuristicInterviewPrep, heuristicFollowup } from "../src/heuristic.js";
+import { heuristicMatch, heuristicTailor, detectVisa, demoJobs, heuristicInterviewPrep, heuristicFollowup, heuristicImport } from "../src/heuristic.js";
 import { verifyStripeSignature, signStripePayload } from "../src/stripe.js";
 import { renderCV } from "../src/render.js";
 import { sampleProfile } from "./helpers.js";
@@ -55,4 +55,42 @@ test("CV escapa HTML (sem injeção)", () => {
   const html = renderCV({ ...heuristicTailor(profile, dev), summary: "<script>alert(1)</script>" }, { ...profile, personal: { name: "<b>x</b>" } });
   assert.ok(!html.includes("<script>alert(1)"));
   assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;"));
+});
+
+test("importa CV em texto: contato, seções, cargos com datas, formação e idiomas", () => {
+  const cv = `Joana Pereira
+Barista & Customer Service
+Cork · +353 87 765 4321 · joana.p@mail.ie · linkedin.com/in/joana-p
+Stamp 2 student
+RESUMO
+Atendente com 3 anos de experiência em cafeterias e atendimento ao cliente, acostumada a ritmo intenso e trabalho em equipe.
+HABILIDADES
+Barista, Latte art, HACCP, Cash handling, Customer service
+EXPERIÊNCIA PROFISSIONAL
+Barista — Café Central, Cork Jan 2023 – Present
+• Served 200+ customers a day during peak hours
+• Trained 2 new baristas
+Atendente | Padaria Doce Lar | 2020 - 2022
+- Handled payments and stock
+  and opened the shop daily
+FORMAÇÃO
+English Course — ATC Language School (2023 – 2024)
+IDIOMAS
+Portuguese (Native), English (B2)`;
+  const p = heuristicImport(cv);
+  assert.equal(p.personal.name, "Joana Pereira");
+  assert.equal(p.personal.email, "joana.p@mail.ie");
+  assert.match(p.personal.phone, /87 765 4321/);
+  assert.equal(p.personal.location, "Cork");
+  assert.equal(p.ireland.visaStatus, "stamp2");
+  assert.match(p.summary, /3 anos/);
+  assert.ok(p.skills.some((s) => s.name === "Latte art"));
+  assert.equal(p.experience.length, 2);
+  assert.deepEqual([p.experience[0].role, p.experience[0].company, p.experience[0].start, p.experience[0].end], ["Barista", "Café Central", "Jan 2023", "Present"]);
+  assert.equal(p.experience[0].bullets.length, 2);
+  assert.equal(p.experience[1].company, "Padaria Doce Lar");
+  assert.equal(p.experience[1].bullets[0], "Handled payments and stock and opened the shop daily");
+  assert.equal(p.education[0].school, "ATC Language School");
+  assert.deepEqual(p.languages.map((l) => l.level), ["Native", "B2"]);
+  assert.deepEqual(p.targetRoles.slice(0, 1), ["Barista"]);
 });

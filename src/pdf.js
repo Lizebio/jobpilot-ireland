@@ -51,7 +51,7 @@ export function cvPdf(cv, profile) {
     if (cv.projects?.length) { h2("Projects"); for (const pr of cv.projects) { doc.font("Helvetica-Bold").text(safe(pr.name), { continued: !!pr.link }); if (pr.link) doc.font("Helvetica").text(` — ${safe(pr.link)}`); doc.font("Helvetica").text(safe(pr.description)).moveDown(0.3); } }
     if (cv.education?.length) { h2("Education"); for (const e of cv.education) doc.font("Helvetica-Bold").text(safe(e.degree), { continued: true }).font("Helvetica").text(` — ${safe(e.school)}${e.start || e.end ? `  (${safe([e.start, e.end].filter(Boolean).join(" – "))})` : ""}`); }
     if (cv.certifications?.length) { h2("Certifications"); for (const c of cv.certifications) doc.text(`•  ${safe(c)}`); }
-    if (cv.languages?.length) { h2("Languages"); doc.text(cv.languages.map(safe).join("  ·  ")); }
+    if (cv.languages?.length) { h2("Languages"); doc.text(cv.languages.map((l) => safe(typeof l === "string" ? l : l.level ? `${l.name} (${l.level})` : l.name)).join("  ·  ")); }
     doc.moveDown(1).fontSize(9).fillColor("#555").text("References available on request.");
     doc.end();
   });

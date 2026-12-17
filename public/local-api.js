@@ -235,7 +235,14 @@ const routes = [
     if (text.length < 50) throw err("Cole o texto completo do seu CV");
     const p = heuristicImport(text);
     const known = new Set(db.profile.skills.map((x) => x.name.toLowerCase()));
-    return { mode: "heuristic", profile: { ...db.profile, summary: p.summary || db.profile.summary, skills: [...db.profile.skills, ...p.skills.filter((s) => !known.has(s.name.toLowerCase()))] } };
+    // Mesmo critério do servidor: o que o CV trouxe preenche; o que veio vazio mantém o que já existia.
+    const cur = db.profile, keep = (v, f) => (v === undefined || v === "" || (Array.isArray(v) && !v.length) ? f : v);
+    const merged = { ...cur };
+    for (const k of ["targetRoles", "summary", "experience", "education", "certifications", "languages", "projects"]) merged[k] = keep(p[k], cur[k]);
+    merged.skills = [...(cur.skills || []), ...p.skills.filter((x) => !known.has(x.name.toLowerCase()))];
+    merged.personal = { ...cur.personal }; for (const [k, v] of Object.entries(p.personal || {})) merged.personal[k] = keep(v, cur.personal?.[k]);
+    merged.ireland = { ...cur.ireland, ...(p.ireland || {}) };
+    return { mode: "heuristic", profile: merged };
   }],
   ["GET", /^\/api\/sources$/, () => [{ id: "demo", label: "Vagas de exemplo (demo)", kind: "job", enabled: true }]],
   ["POST", /^\/api\/search$/, (b) => {

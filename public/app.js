@@ -1173,7 +1173,8 @@ async function turboGenerate() {
       const j = queue.shift(); const c = card(j.id);
       c.className = "tcard gen"; c.querySelector(".tc-st").textContent = "escrevendo…";
       try {
-        const a = await api(`/api/jobs/${j.id}/prepare`, { method: "POST" });
+        // Ritmo mínimo por cartão só para a animação ser legível (o trabalho em si é mais rápido).
+        const [a] = await Promise.all([api(`/api/jobs/${j.id}/prepare`, { method: "POST" }), new Promise((r) => setTimeout(r, 380))]);
         turbo.apps.push(a);
         const kw = a.cv_data?.keywords_matched?.length || 0;
         c.className = "tcard ok"; c.querySelector(".tc-top").innerHTML = `${ring(a.job?.match_score ?? j.match_score, 38)}<span class="tc-st">${icon("check")} CV pronto</span>`;

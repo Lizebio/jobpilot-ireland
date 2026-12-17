@@ -136,16 +136,113 @@ ${name}`,
 }
 
 
+// Lê um CV em texto (vindo de PDF ou colado) e monta o perfil mestre, sem IA:
+// contato no topo, seções por título (inglês e português), cargos com datas, bullets, formação, idiomas.
+const SECTION = [
+  ["summary", /^(profile|summary|professional summary|about( me)?|personal statement|objective|career objective|resumo( profissional)?|perfil( profissional)?|sobre( mim)?|objetivo)$/],
+  ["skills", /^((key |core |technical )?skills|competencies|core competencies|skills (&|and) tools|tools|technologies|habilidades|competências|competencias|conhecimentos)$/],
+  ["experience", /^((professional |work |relevant )?experience|employment( history)?|work history|career history|experiência( profissional)?|experiencia( profissional)?|histórico profissional)$/],
+  ["education", /^(education|qualifications|academic background|education (&|and) training|formação( acadêmica)?|formacao( academica)?|educação|escolaridade)$/],
+  ["certifications", /^(certifications?|certificates|courses|training|licen[cs]es( (&|and) certifications)?|certificações|certificacoes|cursos)$/],
+  ["languages", /^(languages?|idiomas|línguas)$/],
+  ["projects", /^(projects|personal projects|portfolio|projetos)$/],
+  ["other", /^(interests|hobbies|references|volunteering|volunteer experience|achievements|awards|interesses|referências|voluntariado)$/],
+];
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|fev|abr|mai|ago|set|out|dez)[a-z]*\\.?";
+const DATE_RANGE = new RegExp(`\\(?\\s*((?:${MONTH}\\s+)?(?:\\d{1,2}/)?\\d{4})\\s*(?:–|-|—|to|até|a)\\s*((?:${MONTH}\\s+)?(?:\\d{1,2}/)?\\d{4}|present|current|now|today|atual|presente|hoje|o momento)\\s*\\)?`, "i");
+const BULLET = /^[•·▪●◦*\-–]\s*/;
+const PLACES_IE = /(dublin|cork|galway|limerick|waterford|kilkenny|wexford|sligo|athlone|drogheda|dundalk|bray|kildare|meath|wicklow|ireland|remote|são paulo|rio de janeiro|brazil|brasil|lisbon|portugal)/i;
+
 export function heuristicImport(text) {
   // Mantém a grafia usada no próprio CV ("Zendesk", "SQL"), não a do dicionário.
   const original = (t) => {
     const esc = t.replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
     return text.match(new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i"))?.[0] || t;
   };
-  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  // Resumo: o primeiro parágrafo "de verdade" (pula nome/contato no topo).
-  const summary = lines.find((l) => l.length > 80 && !/@|\+\d|linkedin/i.test(l)) || "";
-  return { summary: summary.slice(0, 800), skills: SKILL_DICT.filter((t) => hasTerm(norm(text), t)).map((t) => ({ name: original(t) })) };
+  const lines = text.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const headKey = (l) => {
+    const t = l.replace(/[:：]$/, "").trim().toLowerCase();
+    if (t.length > 40) return null;
+    return SECTION.find(([, re]) => re.test(t))?.[0] || null;
+  };
+  // Topo (antes da primeira seção) e as seções.
+  const sections = {}; const top = [];
+  let cur = null;
+  for (const l of lines) {
+    const k = headKey(l);
+    if (k) { cur = k; sections[k] = sections[k] || []; continue; }
+    (cur ? sections[cur] : top).push(l);
+  }
+
+  // Contato.
+  const email = text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/)?.[0] || "";
+  const phone = (text.match(/(\+\d{1,3}[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}/g) || []).find((x) => x.replace(/\D/g, "").length >= 9 && !/^(19|20)\d{2}\s*[–-]/.test(x))?.trim() || "";
+  const linkedin = text.match(/(https?:\/\/)?([\w]+\.)?linkedin\.com\/in\/[\w-]+\/?/i)?.[0] || "";
+  const github = text.match(/(https?:\/\/)?github\.com\/[\w-]+/i)?.[0] || "";
+  const isContact = (l) => /@|\+\d|linkedin|github|https?:|\d{3}[\s.-]\d{3}/i.test(l);
+  const name = top.find((l) => /^[\p{L}' .-]{3,50}$/u.test(l) && l.split(" ").length >= 2 && l.split(" ").length <= 5 && !headKey(l)) || "";
+  const afterName = top.slice(top.indexOf(name) + 1);
+  const headline = afterName.find((l) => !isContact(l) && l.length < 110 && !/^work authori[sz]ation/i.test(l) && !/^(visa|stamp)/i.test(l)) || "";
+  const contactLine = top.find(isContact) || "";
+  const location = contactLine.split(/[·|•,]/).map((x) => x.trim()).find((x) => PLACES_IE.test(x) && !/@/.test(x)) || "";
+
+  // Resumo.
+  const summary = (sections.summary?.join(" ") || lines.find((l) => l.length > 80 && !isContact(l)) || "").slice(0, 900);
+
+  // Competências: lista da seção + dicionário.
+  const listed = (sections.skills || []).join(" · ").split(/\s*[·•|;,]\s*|\s{2,}/).map((x) => x.replace(BULLET, "").trim())
+    .filter((x) => x && x.length <= 40 && !/:$/.test(x)).map((x) => x.replace(/^[^:]{2,25}:\s*/, ""));
+  const dict = SKILL_DICT.filter((t) => hasTerm(norm(text), t)).map(original).map((x) => (x === x.toLowerCase() ? x.replace(/\b\w/g, (c) => c.toUpperCase()) : x));
+  const skills = [...new Map([...listed, ...dict].map((x) => [x.toLowerCase(), x])).values()].slice(0, 30).map((name) => ({ name }));
+
+  // Experiência: cabeçalho (cargo — empresa, local, datas) + bullets.
+  const experience = [];
+  const parseHeader = (l) => {
+    const dm = l.match(DATE_RANGE);
+    let rest = (dm ? l.replace(dm[0], "") : l).replace(/[|,–—-]\s*$/, "").trim();
+    let role = rest, company = "", loc = "";
+    const parts = rest.split(/\s+[—–|]\s+|\s+-\s+|\s+at\s+|\s+@\s+|\s+na\s+|\s+em\s+/i);
+    if (parts.length >= 2) { role = parts[0]; company = parts.slice(1).join(" – "); }
+    const cl = company.split(/,\s*/);
+    if (cl.length > 1 && PLACES_IE.test(cl.at(-1))) { loc = cl.pop(); company = cl.join(", "); }
+    return { role: role.trim(), company: company.trim(), location: loc.trim(), start: dm?.[1] || "", end: dm?.[2] ? dm[2].replace(/^(current|now|today|atual|presente|hoje|o momento)$/i, "Present") : "" };
+  };
+  for (const l of sections.experience || []) {
+    const isBullet = BULLET.test(l);
+    const looksHeader = !isBullet && (DATE_RANGE.test(l) || (/\s[—–|]\s|\sat\s/.test(l) && l.length < 120 && !/\.$/.test(l)));
+    if (looksHeader) { experience.push({ ...parseHeader(l), bullets: [], hidden: [], tech: [] }); continue; }
+    const e = experience.at(-1);
+    if (!e) continue;
+    if (isBullet || !e.bullets.length) e.bullets.push(l.replace(BULLET, ""));
+    else if (!e.company && !e.bullets.length) e.company = l;
+    else e.bullets[e.bullets.length - 1] += " " + l; // linha quebrada continua o bullet anterior
+  }
+  experience.forEach((e) => { e.bullets = e.bullets.map((b) => b.trim()).filter((b) => b.length > 2).slice(0, 8); e.tech = SKILL_DICT.filter((t) => e.bullets.some((b) => hasTerm(norm(b), t))).map(original).slice(0, 6); });
+
+  // Formação.
+  const education = (sections.education || []).filter((l) => !BULLET.test(l) || l.length < 120).map((l) => {
+    const h = parseHeader(l.replace(BULLET, ""));
+    const single = !h.start && l.match(/\b(19|20)\d{2}\b/)?.[0];
+    return { degree: h.role, school: h.company, start: h.start, end: h.end || single || "" };
+  }).filter((e) => e.degree).slice(0, 6);
+
+  const certifications = (sections.certifications || []).map((l) => l.replace(BULLET, "").trim()).filter((l) => l.length > 2).slice(0, 12);
+  const languages = (sections.languages || []).join(" · ").split(/\s*[·•|;,]\s*/).map((x) => x.replace(BULLET, "").trim()).filter(Boolean).map((x) => {
+    const m = x.match(/^([\p{L} ]+?)\s*(?:\((.+)\)|[-–:]\s*(.+))?$/u);
+    return m ? { name: m[1].trim(), level: (m[2] || m[3] || "").trim() } : { name: x, level: "" };
+  }).filter((l) => l.name && l.name.length < 30).slice(0, 6);
+  const projects = (sections.projects || []).filter((l) => !BULLET.test(l)).slice(0, 4).map((l) => ({ name: l.split(/[—–:-]/)[0].trim(), description: l, link: "", tech: [] }));
+
+  const roleGuess = (headline.split(/[|·,&]/)[0] || experience[0]?.role || "").trim();
+  const tv = norm(text);
+  const visa = /stamp\s*4/.test(tv) ? "stamp4" : /stamp\s*1\s*g/.test(tv) ? "stamp1g" : /stamp\s*2/.test(tv) ? "stamp2" : /stamp\s*3/.test(tv) ? "stamp3" : /stamp\s*1\b/.test(tv) ? "stamp1"
+    : /(eu|irish|eea) (citizen|passport)|cidadania (europeia|italiana|portuguesa)|passaporte europeu/.test(tv) ? "eu" : "";
+  return {
+    personal: { name, headline, email, phone, location, linkedin, github },
+    ...(visa ? { ireland: { visaStatus: visa } } : {}),
+    targetRoles: [...new Set([roleGuess, experience[0]?.role].filter((r) => r && r.length < 60))].slice(0, 3),
+    summary, skills, experience, education, certifications, languages, projects,
+  };
 }
 
 export function heuristicProposal(profile, gig) {
