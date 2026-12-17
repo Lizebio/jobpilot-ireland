@@ -66,6 +66,7 @@ let modalRefresh = true;
 function openModal(html, { narrow = false, refresh = true } = {}) {
   $("#modal-body").innerHTML = html; $(".modal-box").classList.toggle("narrow", narrow);
   $("#modal").hidden = false; modalRefresh = refresh; document.body.style.overflow = "hidden";
+  $("#modal").scrollTop = 0; $(".modal-box").scrollTop = 0; // após uma ação, mostra o topo (situação atualizada)
 }
 function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; if (modalRefresh && state.me) route(); }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest(".modal-close")) closeModal(); });
