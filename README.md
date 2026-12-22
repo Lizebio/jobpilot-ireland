@@ -178,14 +178,28 @@ public/styles.css       Visual (fontes hospedadas em public/fonts, licença OFL)
 public/site-config.js   Configuração da versão do navegador (appUrl, preço, contato)
 public/local-api.js     "API" no navegador para a versão GitHub Pages
 public/pdf-text.js      Lê o texto do CV em PDF no navegador (versão GitHub Pages)
-public/privacy.html     Privacidade e termos
+public/privacy.html     Privacidade
+public/terms.html       Termos, passes e reembolso
+public/cv-pdf.js        CV e carta em PDF gerados no navegador
+extension/              Extensão do navegador (preencher formulários, capturar vagas)
 docs/estudo-de-caso.md  Público, concorrentes, modelo de cobrança e princípios de design
 scripts/build-pages.sh  Monta a versão estática
+scripts/fetch-jobs.mjs  Monta o feed diário de vagas reais
+scripts/zip-extension.mjs  Empacota a extensão para baixar
 test/                   Testes (node:test)
 ```
 
+## Antes de lançar (depende de você)
+
+1. **Forma jurídica e visto**: quem vende o serviço (sole trader ou empresa) e se o seu visto permite.
+2. **Stripe**: conta, os três Payment Links dos passes (`PASSES`) e o webhook (`STRIPE_WEBHOOK_SECRET`).
+3. **Hospedagem do servidor** (Render, Fly, VPS) com `APP_URL`, disco persistente para `DATA_DIR` e domínio próprio.
+4. **E-mail**: `SMTP_URL` e `MAIL_FROM` num domínio seu com SPF e DKIM; para ler as respostas das empresas, `INBOUND_DOMAIN` e `INBOUND_SECRET` no provedor (Postmark, Mailgun…).
+5. **Dados legais**: `CONTACT_EMAIL`, `LEGAL_NAME`, `LEGAL_ADDRESS` (servidor) e os mesmos campos em `public/site-config.js` (versão do navegador), mais `alertsApi`/`appUrl` apontando para o servidor.
+6. **Mais vagas**: chaves do Jooble e do Careerjet (`JOOBLE_API_KEY`, `CAREERJET_AFFID`).
+7. **Chrome Web Store**: conta de desenvolvedor (taxa única de US$ 5) para publicar a extensão e instalar com 1 clique.
+
 ## Próximos passos sugeridos
 
-1. **Publicar a extensão na Chrome Web Store** (conta de desenvolvedor, taxa única de US$ 5), para instalar com 1 clique em vez de “Carregar sem compactação”.
-2. **Leitura da caixa de e-mail** (Gmail API) para mover o status sozinho quando chega "Unfortunately…" ou um convite de entrevista.
-3. Alertas também por WhatsApp; exportar DOCX; Postgres para escalar.
+1. Leitura da caixa do Gmail (para quem envia candidaturas por fora do StampWise) para mover o status sozinho.
+2. Alertas também por WhatsApp; exportar DOCX; Postgres para escalar.

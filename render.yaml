@@ -28,12 +28,14 @@ services:
         sync: false
       - key: CAREERJET_AFFID
         sync: false
-      - key: PAYMENT_LINK_URL
+      - key: PASSES
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
-      - key: PRICE_LABEL
-        value: "€9,90/mês"
+      - key: LEGAL_NAME
+        sync: false
+      - key: LEGAL_ADDRESS
+        sync: false
       - key: ADMIN_EMAILS
         sync: false
       - key: CONTACT_EMAIL
@@ -50,3 +52,7 @@ services:
         value: "24"
       - key: AUTOSEND_MAX
         value: "30"
+      - key: INBOUND_DOMAIN
+        sync: false
+      - key: INBOUND_SECRET
+        generateValue: true
