@@ -655,6 +655,9 @@ app.get("/api/stats", auth, (req, res) => {
     interviewRate: applied ? Math.round((interviews / applied) * 100) : 0,
     avgDaysToResponse: avgResp ? Math.round(avgResp * 10) / 10 : null,
     byStatus, weekly, bySource, scoreBands,
+    // Garantia: só candidaturas reais (sem vagas de exemplo) enviadas nos últimos GUARANTEE_DAYS dias.
+    guarantee: one(`SELECT COUNT(*) applied, COALESCE(SUM(a.responded_at IS NOT NULL),0) responded FROM applications a JOIN jobs j ON j.id=a.job_id
+                    WHERE a.user_id=? AND a.applied_at >= datetime('now','-30 days') AND j.source != 'demo'`, u),
   });
 });
 

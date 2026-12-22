@@ -39,8 +39,13 @@ function jobTerms(job) {
 
 export function detectVisa(text) {
   const t = norm(text);
-  if (/(no|not|unable to|cannot|can't) (offer |provide )?(visa )?sponsor/.test(t) || /must (already )?have (the )?(right|permission) to work/.test(t) || /stamp 4 (required|only)/.test(t)) return 0;
-  if (/visa sponsorship (is )?(available|provided|offered)|will sponsor|critical skills employment permit|work permit (support|provided|sponsorship)/.test(t)) return 1;
+  if (/(no|not|unable to|cannot|can't|do not|don't|won't) (currently )?(offer|provide|support)?( (visa|work permit|employment permit))? ?sponsor/.test(t)
+    || /sponsorship (is )?(not |un)available/.test(t)
+    || /must (already )?(have|hold|be eligible|possess)[^.]{0,40}(right|permission|eligib|entitle|authori[sz]ed|permit)[^.]{0,20}work/.test(t)
+    || /(must|need to|required to) be (legally )?(eligible|entitled|authori[sz]ed) to work/.test(t)
+    || /(valid|full) (right|permission|eligibility) to work in (ireland|the eu|the eea|europe)/.test(t)
+    || /(stamp 4|eu\/eea (citizen|passport))[^.]{0,20}(required|only|essential)/.test(t)) return 0;
+  if (/(visa|work permit|employment permit) sponsorship (is )?(available|provided|offered|possible)|will sponsor|happy to sponsor|can sponsor|critical skills employment permit|work permit (support|provided|sponsorship)|relocation and visa support/.test(t)) return 1;
   return null;
 }
 
@@ -53,19 +58,25 @@ export function heuristicMatch(profile, job) {
   // Título: sobreposição com cargos-alvo / cargos anteriores
   const roles = [...(profile.targetRoles || []), ...(profile.experience || []).map((e) => e.role)].map(norm);
   const titleHit = roles.some((r) => r && r.split(/\s+/).filter((w) => w.length > 3).some((w) => hasTerm(norm(job.title), w)));
-  const base = jt.size ? matched.length / jt.size : 0.4;
-  let score = Math.round(base * 80 + (titleHit ? 20 : 0));
+  // Com poucas competências detectadas, a nota puxa para o meio: 2 de 2 não é o mesmo que 12 de 12.
+  const conf = Math.min(1, jt.size / 8);
+  const base = jt.size ? (matched.length / jt.size) * conf + 0.4 * (1 - conf) : 0.4;
+  let score = Math.round(base * 78 + (titleHit ? 20 : 0));
   if (!jt.size && titleHit) score = 70;
   const v = detectVisa(jobText);
-  const needsSponsor = profile.ireland?.visaStatus === "needs_sponsorship";
-  if (needsSponsor && v === 0) score = Math.min(score, 15);
+  const visa = profile.ireland?.visaStatus;
+  if ((visa === "needs_sponsorship" || visa === "stamp3") && v === 0) score = Math.min(score, 15);
+  const partTime = /part[- ]?time|\b([4-9]|1\d|20) ?(h|hrs|hours)\b|weekend|flexible hours|casual/.test(jobText);
+  const fullTime = /full[- ]?time|\b(3[5-9]|40) ?(h|hrs|hours)\b|permanent/.test(jobText);
+  if (visa === "stamp2") score += partTime ? 8 : fullTime ? -12 : 0;
   return {
-    match_score: Math.max(0, Math.min(100, score)),
+    match_score: Math.max(0, Math.min(98, score)),
     keywords_matched: matched,
     keywords_missing: missing,
     visa_sponsorship: v === 1 ? "yes" : v === 0 ? "no" : "unknown",
     seniority: /senior|lead|principal|head of/i.test(job.title) ? "senior" : /junior|graduate|entry|intern/i.test(job.title) ? "junior" : "mid",
-    summary: `${matched.length} de ${jt.size} competências detectadas na vaga aparecem no seu perfil.`,
+    hours: partTime ? "part_time" : fullTime ? "full_time" : "unknown",
+    summary: `${matched.length} de ${jt.size} competências detectadas na vaga aparecem no seu perfil.${visa === "stamp2" && fullTime && !partTime ? " A vaga parece ser de tempo integral: com Stamp 2, confirme se aceitam até 20h por semana nas aulas." : ""}`,
   };
 }
 
@@ -100,7 +111,8 @@ export function heuristicTailor(profile, job) {
     .map(({ pr }) => ({ name: pr.name || "", description: pr.description || "", link: pr.link || "" }));
 
   return {
-    headline: job.title || p.personal?.headline || "",
+    // Título honesto: o seu, não o da vaga (evita parecer que você já ocupa o cargo).
+    headline: p.personal?.headline || (p.experience || [])[0]?.role || (p.targetRoles || [])[0] || "",
     summary: p.summary || "",
     skills: skills.slice(0, 16),
     experience,
@@ -117,21 +129,39 @@ export function heuristicTailor(profile, job) {
   };
 }
 
+// Frase de direito ao trabalho, verdadeira para cada visto. Sem frase quando não ajuda o candidato.
+export function workRightsLine(visa) {
+  return {
+    eu: "As an EU citizen, I have full permission to work in Ireland and do not need sponsorship.",
+    stamp4: "I hold Stamp 4 permission, so I can work in Ireland without restrictions or sponsorship.",
+    stamp1g: "I hold Stamp 1G permission, which allows me to work full-time in Ireland without sponsorship.",
+    stamp2: "I am a student on Stamp 2, able to work up to 20 hours a week during term and up to 40 hours during holidays.",
+    stamp1: "I currently hold a Stamp 1 employment permit.",
+  }[visa] || "";
+}
+
 export function heuristicLetter(profile, job) {
   const name = profile.personal?.name || "";
   const top = (profile.experience || [])[0];
+  const m = heuristicMatch(profile, job);
+  // Pontos fortes: habilidades do perfil que a vaga cita primeiro; nunca o próprio cargo da vaga.
+  const title = norm(job.title || ""), seen = new Set();
+  const skills = (profile.skills || []).map((s) => String(s.name || s).trim()).filter(Boolean);
+  const strengths = [...skills.filter((k) => m.keywords_matched.some((t) => hasTerm(norm(k), t) || hasTerm(t, norm(k)))), ...skills]
+    .filter((k) => !hasTerm(title, norm(k)) && !seen.has(norm(k)) && seen.add(norm(k))).slice(0, 3).map((k) => (/^[A-Z][a-z]/.test(k) && !/^[A-Z]{2}/.test(k) ? k[0].toLowerCase() + k.slice(1) : k));
+  const highlight = (top?.bullets?.[0] || "").trim().replace(/\.$/, "");
+  const summary = (profile.summary || "").trim();
+  const firstPerson = /^(i|i'm|i am|my)\b/i.test(summary);
+  const where = profile.personal?.location || "Ireland";
+  const rights = workRightsLine(profile.ireland?.visaStatus);
+  const paras = [
+    `I am writing to apply for the ${job.title} position${job.company ? " at " + job.company : ""}.${top?.role ? ` I currently work${top.end && !/present|current|now/i.test(top.end) ? "ed" : ""} as ${top.role}${top.company ? " at " + top.company : ""}${highlight ? ", where one of my main results was: " + highlight : ""}.` : ""}`,
+    firstPerson ? summary : strengths.length ? `I would bring hands-on experience with ${strengths.length > 1 ? strengths.slice(0, -1).join(", ") + " and " + strengths.at(-1) : strengths[0]}, and I am quick to learn the way a new team works.` : "",
+    `I am based in ${where}.${rights ? " " + rights : ""} I would welcome the chance to talk about how I can help your team, and I am available for an interview at your convenience.`,
+  ].filter(Boolean);
   return {
-    subject: `Application: ${job.title}${job.company ? " - " + job.company : ""}`,
-    body: `Dear Hiring Manager,
-
-I am writing to apply for the ${job.title} position${job.company ? " at " + job.company : ""}. ${top ? `In my most recent role as ${top.role} at ${top.company}, I ${(top.bullets?.[0] || "delivered results for the team").replace(/^[A-Z]/, (c) => c.toLowerCase()).replace(/\.$/, "")}.` : ""}
-
-${profile.summary || ""}
-
-I am based in ${profile.personal?.location || "Ireland"}${profile.ireland?.visaStatus && profile.ireland.visaStatus !== "needs_sponsorship" ? " and have full permission to work in Ireland" : ""}, and I would welcome the opportunity to discuss how I can contribute to your team.
-
-Kind regards,
-${name}`,
+    subject: `Application: ${job.title}${job.company ? " - " + job.company : ""}${name ? " - " + name : ""}`,
+    body: `Dear Hiring Manager,\n\n${paras.join("\n\n")}\n\nKind regards,\n${name}`,
   };
 }
 

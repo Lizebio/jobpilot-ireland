@@ -9,7 +9,6 @@ const VISA_LABEL = {
   stamp1g: "Stamp 1G – full-time permission to work",
   stamp1: "Stamp 1 – employment permit holder",
   stamp2: "Stamp 2 – student (20h/week term, 40h holidays)",
-  stamp3: "Stamp 3 – dependant",
   needs_sponsorship: "",
 };
 

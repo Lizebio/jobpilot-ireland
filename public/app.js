@@ -22,7 +22,7 @@ const VISA = [
   ["stamp4", "Stamp 4", "Pode trabalhar em qualquer emprego"],
   ["eu", "Cidadão europeu (UE/EEE)", "Ex.: passaporte italiano ou português"],
   ["stamp1", "Stamp 1 — com employment permit", "Vinculado a um empregador"],
-  ["stamp3", "Stamp 3 — dependente", ""],
+  ["stamp3", "Stamp 3 — dependente", "Não permite trabalhar: veja o aviso no perfil"],
   ["needs_sponsorship", "Preciso de sponsorship", "Procuro empresa que pague o permit"],
 ];
 const VISA_LABEL = Object.fromEntries(VISA.map(([k, l]) => [k, l]));
@@ -89,7 +89,14 @@ function ring(score, size = 54) {
   return `<div class="ring ${fitClass(score ?? 0)}" style="width:${size}px;height:${size}px" title="Compatibilidade com o seu perfil: ${score ?? "–"}%">
     <svg viewBox="0 0 54 54" style="width:${size}px;height:${size}px"><circle class="bg" cx="27" cy="27" r="${r}"/><circle class="fg" cx="27" cy="27" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}"/></svg><b>${score ?? "–"}</b></div>`;
 }
-const visaTag = (v) => (v === 1 ? `<span class="tag ok">${icon("check")} oferece sponsorship</span>` : v === 0 ? `<span class="tag no">exige permissão de trabalho</span>` : "");
+// Visto: o aviso depende de quem está vendo. Quem já pode trabalhar não precisa de alerta vermelho.
+const CAN_WORK = ["eu", "stamp4", "stamp1g", "stamp2", "stamp1"];
+const visaTag = (v) => {
+  const mine = state.profile?.ireland?.visaStatus || "";
+  if (v === 1) return `<span class="tag ok">${icon("check")} oferece sponsorship</span>`;
+  if (v === 0) return CAN_WORK.includes(mine) ? `<span class="tag">pede permissão de trabalho</span>` : `<span class="tag no">não oferece sponsorship</span>`;
+  return "";
+};
 const empty = (ic, title, text, action = "") => `<div class="empty"><div class="art">${icon(ic)}</div><h3>${title}</h3><p>${text}</p>${action}</div>`;
 
 // ---------- plano grátis / Pro ----------
@@ -576,7 +583,8 @@ async function viewProfile(tab = "base", reload = false) {
     ${field("E-mail", "personal.email", "email")}${field("Telefone", "personal.phone", "tel", "+353 8x xxx xxxx")}${field("LinkedIn", "personal.linkedin", "text", "linkedin.com/in/…", "(opcional)")}</div>
     <div class="grid g2"><div><label>Situação de visto</label><select data-bind="ireland.visaStatus"><option value="">Escolha…</option>${VISA.map(([k, l]) => `<option value="${k}" ${p.ireland.visaStatus === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       ${field("Site ou portfólio", "personal.website", "text", "", "(opcional)")}</div>
-    ${p.ireland.visaStatus === "stamp2" ? `<div class="callout">${icon("bulb")}<div>Stamp 2: até 20h/semana nas aulas e 40h nas férias (junho a setembro e 15/dez a 15/jan). Priorizamos vagas part-time.</div></div>` : ""}
+    ${p.ireland.visaStatus === "stamp2" ? `<div class="callout">${icon("bulb")}<div>Stamp 2: até 20h/semana nas aulas e 40h nas férias (junho a setembro e 15/dez a 15/jan). Vagas part-time sobem no encaixe e as de tempo integral descem, com um aviso para você confirmar as horas.</div></div>` : ""}
+    ${p.ireland.visaStatus === "stamp3" ? `<div class="callout warn">${icon("bulb")}<div><b>Stamp 3 não permite trabalhar na Irlanda.</b> Se o seu parceiro ou parceira tem Critical Skills Employment Permit, você pode pedir o Stamp 1G, que libera o trabalho sem permit. Confira no site do ISD (irishimmigration.ie) antes de se candidatar. Sem uma permissão, o CV não leva linha de visto e as vagas que exigem permissão ficam com encaixe baixo.</div></div>` : ""}
     ${p.ireland.visaStatus === "needs_sponsorship" ? `<div class="callout warn">${icon("bulb")}<div>Vagas que pedem “right to work” ficam com encaixe baixo. Foque em profissões da Critical Skills Occupations List (TI, engenharia, saúde, finanças).</div></div>` : ""}
     <div class="grid g2">${chips("Vagas que você procura", "targetRoles", "Ex.: Customer Service e Enter")}${chips("Onde", "ireland.counties", "Dublin, Cork, Remote… e Enter")}</div>
     ${field("Resumo profissional", "summary", "textarea", "3–4 linhas: quem você é, sua experiência principal e o que busca. Em inglês.", "(o JobPilot adapta para cada vaga)")}
@@ -1157,8 +1165,10 @@ function turboAnalyze() {
     busy($("#tgo"), async () => {
       $("#turbo").insertAdjacentHTML("beforeend", `<div class="tscan"><div class="radar"><i></i><i></i><i></i></div><p>Procurando <b>${roles.map(esc).join(", ")}</b> em todos os sites e páginas de carreira…</p></div>`);
       const res = await Promise.allSettled(roles.map((keywords) => api("/api/search", { method: "POST", body: { keywords, location } })));
-      const byId = new Map();
-      res.forEach((r) => r.status === "fulfilled" && (r.value.jobs || []).forEach((j) => byId.set(j.id, j)));
+      const byId = new Map(), warn = new Set();
+      res.forEach((r) => (r.status === "fulfilled" ? (r.value.jobs || []).forEach((j) => byId.set(j.id, j)) : warn.add(r.reason?.message || "Uma das buscas falhou.")));
+      res.forEach((r) => r.status === "fulfilled" && (r.value.errors || []).filter((e) => !/^Nenhuma vaga/.test(e)).forEach((e) => warn.add(e)));
+      turbo.warn = [...warn];
       turbo.jobs = [...byId.values()].sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
       turbo.min = min;
       turbo.sel = new Set(turbo.jobs.filter((j) => (j.match_score || 0) >= min && !(j.application && !["draft", "ready"].includes(j.application.status))).map((j) => j.id));
@@ -1169,7 +1179,7 @@ function turboAnalyze() {
 function turboPick() {
   const J = turbo.jobs, fresh = (j) => !(j.application && !["draft", "ready"].includes(j.application.status));
   const fit = J.filter((j) => (j.match_score || 0) >= turbo.min && fresh(j)).length;
-  $("#turbo").innerHTML = `${turboSteps(1)}
+  $("#turbo").innerHTML = `${turboSteps(1)}${(turbo.warn || []).map((x) => `<div class="callout warn" style="margin-bottom:12px">${icon("bulb")}<div>${esc(x)}</div></div>`).join("")}
     <div class="tstat"><div><b data-count="${J.length}">${J.length}</b><span>vagas analisadas</span></div><div class="hl"><b data-count="${fit}">${fit}</b><span>compatíveis com você</span></div><div><b data-count="${J.filter((j) => j.apply_email).length}">${J.filter((j) => j.apply_email).length}</b><span>aceitam e-mail</span></div></div>
     <div class="row tbar"><button class="btn sm" id="tall">${icon("check")} Marcar compatíveis</button><button class="btn sm ghost" id="tnone">Desmarcar todas</button><span class="spacer"></span><span class="muted small"><b id="tn">${turbo.sel.size}</b> selecionadas</span></div>
     <div class="tlist">${J.map((j) => `<label class="trow ${fresh(j) ? "" : "dim"}">${fresh(j) ? `<input type="checkbox" data-j="${j.id}" ${turbo.sel.has(j.id) ? "checked" : ""}>` : `<span class="tag ok">${icon("check")}</span>`}${ring(j.match_score, 40)}
@@ -1301,11 +1311,12 @@ function confetti() {
 // Garantia de resposta (honesta): Pro + pelo menos GUARANTEE.apps candidaturas enviadas em GUARANTEE.days dias
 // e nenhuma resposta registrada (nem um "não") = reembolso de 100%. O reembolso é feito pelo suporte no Stripe.
 const GUARANTEE = { apps: 30, days: 30 };
-function guaranteeCard(s) {
+function guaranteeCard(all) {
+  const s = all.guarantee || all; // janela de 30 dias, sem vagas de exemplo
   const pct = Math.min(100, Math.round((s.applied / GUARANTEE.apps) * 100));
   const got = s.responded > 0;
   return `<div class="card guar"><div class="row"><span class="seal">${icon("shield", "lg")}</span><div style="flex:1;min-width:220px"><h3 style="margin:0">Garantia de resposta</h3>
       <p class="small muted" style="margin:4px 0 0">Envie ${GUARANTEE.apps} candidaturas pelo JobPilot em ${GUARANTEE.days} dias. Se nenhuma empresa responder, nem com um “não”, devolvemos 100% do valor.</p></div></div>
     ${got ? `<p class="small" style="margin:14px 0 0">${icon("check")} <b>Você já recebeu ${s.responded} resposta${s.responded > 1 ? "s" : ""}.</b> O método está funcionando: siga no ritmo.</p>`
-      : `<div class="meter" style="margin-top:14px"><i style="width:${pct}%"></i></div><p class="tiny muted" style="margin:6px 0 0"><b>${s.applied}</b> de ${GUARANTEE.apps} candidaturas enviadas. Registre no quadro cada resposta que chegar.${s.applied >= GUARANTEE.apps ? ` Chegou a ${GUARANTEE.days} dias sem nenhuma resposta? ${cfg().contactEmail ? `<a href="mailto:${esc(cfg().contactEmail)}?subject=Garantia%20de%20resposta">Peça o reembolso</a>` : "Fale com o suporte para o reembolso"}.` : ""}</p>`}</div>`;
+      : `<div class="meter" style="margin-top:14px"><i style="width:${pct}%"></i></div><p class="tiny muted" style="margin:6px 0 0"><b>${s.applied}</b> de ${GUARANTEE.apps} candidaturas enviadas nos últimos ${GUARANTEE.days} dias. Registre no quadro cada resposta que chegar.${s.applied >= GUARANTEE.apps ? ` Chegou a ${GUARANTEE.days} dias sem nenhuma resposta? ${cfg().contactEmail ? `<a href="mailto:${esc(cfg().contactEmail)}?subject=Garantia%20de%20resposta">Peça o reembolso</a>` : "Fale com o suporte para o reembolso"}.` : ""}</p>`}</div>`;
 }

@@ -237,6 +237,7 @@ function stats() {
     interviewRate: sent.length ? Math.round((interviews / sent.length) * 100) : 0,
     avgDaysToResponse: days.length ? Math.round((days.reduce((a, b) => a + b, 0) / days.length) * 10) / 10 : null,
     byStatus, weekly: Object.entries(weeks).map(([start, n]) => ({ start, n })),
+    guarantee: (() => { const g = sent.filter((a) => Date.now() - new Date(a.applied_at) < 30 * 864e5 && jobOf(a).source !== "demo"); return { applied: g.length, responded: g.filter((a) => a.responded_at).length }; })(),
     bySource: group((a) => jobOf(a).source).map((g) => ({ source: g.key, applied: g.applied, responded: g.responded })),
     scoreBands: group((a) => band(jobOf(a).match_score || 0)).map((g) => ({ band: g.key, applied: g.applied, responded: g.responded })),
   };

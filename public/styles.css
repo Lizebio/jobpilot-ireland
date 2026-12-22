@@ -942,3 +942,4 @@ input[type="range"] { padding: 0; border: 0; accent-color: var(--forest-2); box-
 
 /* arrastar e soltar o CV */
 .dropping { outline: 3px dashed var(--gold, #e9b949); outline-offset: 4px; background: rgba(233, 185, 73, .12) !important; transition: background .15s; }
+.tag.demo{background:#fbecc4;color:#6b4e00}
