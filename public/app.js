@@ -432,14 +432,16 @@ async function viewStart(step = "1") {
     app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 1 de 3</span><h1>Vamos montar seu <em class="s">perfil mestre</em>.</h1>
       <p class="sub">É daqui que saem todos os currículos sob medida. Escolha o jeito mais fácil para você:</p>
       <div class="choices">
-        <label class="choice rec"><span class="ic">${icon("upload", "lg")}</span><b>Enviar meu CV</b><span>${LOCAL ? "Arquivo .txt" : "PDF ou .txt"}. Lemos e preenchemos para você.</span><input type="file" id="wfile" accept="${LOCAL ? ".txt,text/plain" : ".pdf,.txt,application/pdf,text/plain"}" hidden></label>
+        <label class="choice rec"><span class="ic">${icon("upload", "lg")}</span><b>Enviar meu CV</b><span>PDF ou .txt. Toque aqui ou arraste o arquivo. Lemos e preenchemos para você.</span><input type="file" id="wfile" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
         <button class="choice" id="wpaste"><span class="ic">${icon("paste", "lg")}</span><b>Colar o texto do CV</b><span>Copie do Word ou Google Docs e cole aqui.</span></button>
         <button class="choice" id="wzero"><span class="ic">${icon("edit", "lg")}</span><b>Começar do zero</b><span>Sem CV? Sem problema: respondemos juntos.</span></button>
         <button class="choice" id="wsample"><span class="ic">${icon("eye", "lg")}</span><b>Só quero ver como funciona</b><span>Usamos um perfil de exemplo (dá para trocar depois).</span></button>
       </div><div id="wpastebox" hidden><textarea id="wtext" rows="10" placeholder="Cole aqui o texto completo do seu CV…"></textarea>
         <div class="row" style="margin-top:12px"><button class="btn primary lg" id="wimport">Ler meu CV ${icon("arrow")}</button></div></div></div>`;
     const done = async (r) => { state.profile = r.profile; await saveProfile(); toast(r.mode === "ai" ? "CV lido pela IA ✓" : "CV lido ✓ Confira o perfil depois"); location.hash = "#/start/2"; };
-    $("#wfile").onchange = () => busy($("#wfile").closest(".choice").querySelector("b"), async () => done(await importFile($("#wfile").files[0])));
+    const wpick = (f) => busy($("#wfile").closest(".choice").querySelector("b"), async () => done(await importFile(f)));
+    $("#wfile").onchange = () => wpick($("#wfile").files[0]);
+    dropFile($(".wizard"), wpick, $("#wfile").closest(".choice"));
     $("#wpaste").onclick = () => { $("#wpastebox").hidden = false; $("#wtext").focus(); };
     $("#wimport").onclick = (e) => busy(e.target, async () => done(await api("/api/profile/import", { method: "POST", body: { text: $("#wtext").value } })));
     $("#wzero").onclick = () => (location.hash = "#/start/2");
@@ -500,11 +502,30 @@ async function viewStart(step = "1") {
   });
 }
 
+// Arrastar e soltar um arquivo em qualquer ponto da área; destaca o alvo enquanto arrasta.
+function dropFile(area, onFile, target = area) {
+  if (!area) return;
+  let depth = 0;
+  const has = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  area.addEventListener("dragenter", (e) => { if (!has(e)) return; e.preventDefault(); depth++; target.classList.add("dropping"); });
+  area.addEventListener("dragover", (e) => { if (has(e)) e.preventDefault(); });
+  area.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; target.classList.remove("dropping"); } });
+  area.addEventListener("drop", (e) => { if (!has(e)) return; e.preventDefault(); depth = 0; target.classList.remove("dropping"); const f = e.dataTransfer.files[0]; if (f) onFile(f); });
+}
 async function importFile(f) {
   if (!f) throw new Error("Escolha um arquivo");
   if (f.size > 8 * 1024 * 1024) throw new Error("Arquivo maior que 8 MB");
-  if (LOCAL && !/\.txt$/i.test(f.name)) throw new Error("Nesta versão, envie o CV em .txt ou cole o texto. PDF funciona na versão Pro.");
-  if (LOCAL || /\.txt$/i.test(f.name)) return api("/api/profile/import", { method: "POST", body: { text: await f.text() } });
+  const isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+  if (!isPdf && !/\.(txt|md)$/i.test(f.name) && !/^text\//.test(f.type)) throw new Error("Envie o CV em PDF ou .txt (Word: Arquivo › Salvar como › PDF).");
+  if (!isPdf) return api("/api/profile/import", { method: "POST", body: { text: await f.text() } });
+  if (LOCAL) {
+    // Versão estática: o PDF é lido aqui no navegador e nunca sai do seu aparelho.
+    let text = "";
+    try { text = await (await import("./pdf-text.js")).pdfToText(f); }
+    catch { throw new Error("Não consegui abrir este PDF. Tente salvar de novo como PDF ou cole o texto do CV."); }
+    if (text.replace(/\s/g, "").length < 50) throw new Error("Este PDF parece ser uma imagem escaneada, sem texto. Cole o texto do CV.");
+    return api("/api/profile/import", { method: "POST", body: { text } });
+  }
   const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(f); });
   return api("/api/profile/import-file", { method: "POST", body: { filename: f.name, data } });
 }
@@ -580,9 +601,9 @@ async function viewProfile(tab = "base", reload = false) {
       ${chips("Palavras-chave", `knowledgeBank.${i}.tags`, "Ex.: logistics, events e Enter", null, "(ajudam a combinar com as vagas)")}<div class="row end"><button class="btn ghost sm danger" data-del="knowledgeBank.${i}">${icon("trash")} Remover</button></div></div>`).join("")}
     ${p.knowledgeBank.length ? "" : empty("brain", "Seu diferencial mora aqui", "Aquele curso, o trabalho voluntário, a planilha que você criou… Recrutador adora isso quando combina com a vaga.")}
     <button class="btn" data-add="knowledgeBank">${icon("plus")} Adicionar item</button>`;
-  if (tab === "import") body = `<p style="margin-top:0">${state.me.aiEnabled ? "A IA lê seu CV e preenche o perfil inteiro." : "Lemos o resumo e as competências do seu CV; complete as experiências nas outras abas."} O que você já preencheu não é apagado.</p>
-    <div class="row" style="margin-bottom:14px"><label class="btn primary" style="margin:0">${icon("upload")} Enviar CV (${LOCAL ? ".txt" : "PDF ou .txt"})<input type="file" id="cvfile" accept="${LOCAL ? ".txt,text/plain" : ".pdf,.txt,application/pdf,text/plain"}" hidden></label>
-      <span class="muted small">ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
+  if (tab === "import") body = `<p style="margin-top:0">${state.me.aiEnabled ? "A IA lê seu CV e preenche o perfil inteiro." : "Lemos seu CV e preenchemos contato, resumo, experiências, formação e idiomas; depois é só revisar."} O que você já preencheu não é apagado.</p>
+    <div class="row" style="margin-bottom:14px"><label class="btn primary" style="margin:0">${icon("upload")} Enviar CV (PDF ou .txt)<input type="file" id="cvfile" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
+      <span class="muted small">ou arraste o arquivo para esta página, ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
     <textarea id="cvtext" rows="12" placeholder="Cole aqui o texto do CV…"></textarea><div class="row" style="margin-top:12px"><button class="btn primary" id="doimport">Ler texto e preencher perfil</button></div>`;
 
   layout("profile", `<div class="pagehead"><div><span class="eyebrow">Meu perfil</span><h1 style="margin-top:6px">Tudo o que você sabe, <em class="s">num lugar só</em>.</h1>
@@ -626,7 +647,11 @@ async function viewProfile(tab = "base", reload = false) {
   if ($("#doimport")) $("#doimport").onclick = (e) => busy(e.target, async () => imported(await api("/api/profile/import", { method: "POST", body: { text: $("#cvtext").value } })));
   if ($("#sample")) $("#sample").onclick = async () => { if (await loadSample()) { history.replaceState(null, "", "#/profile"); viewProfile("base"); } };
   const file = $("#cvfile");
-  if (file) file.onchange = () => busy(file.parentElement, async () => imported(await importFile(file.files[0])));
+  if (file) {
+    const pick = (f) => busy(file.parentElement, async () => imported(await importFile(f)));
+    file.onchange = () => pick(file.files[0]);
+    dropFile($("main") || app, pick, file.parentElement);
+  }
 }
 
 // ---------- vagas ----------

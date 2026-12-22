@@ -88,7 +88,7 @@ A cada push na `main`, o workflow `.github/workflows/pages.yml` roda `scripts/bu
 
 - mesma página inicial, assistente e visual da versão com servidor;
 - com login: cada conta e seus dados ficam guardados neste navegador (a senha vira um hash, nunca é salva); várias pessoas podem usar o mesmo computador. Menu **Meus dados** para baixar, restaurar ou apagar;
-- importação de CV por texto (.txt ou colado), perfil de exemplo, follow-up e preparação para entrevista funcionam;
+- importação de CV em **PDF** (lido no próprio navegador com o mesmo leitor do servidor, `unpdf`; o arquivo não sai do aparelho), .txt ou texto colado, inclusive arrastando o arquivo para a página; perfil de exemplo, follow-up e preparação para entrevista funcionam;
 - CV e carta pelo modo heurístico, sem IA (uma chave de API num site estático ficaria exposta);
 - vagas de exemplo + "Colar vaga". Busca real, importação por link e busca de freelas precisam do servidor.
 
@@ -96,7 +96,7 @@ Serve para divulgar e para uso gratuito. Para vender, use a versão com servidor
 
 O workflow tenta ativar o Pages sozinho. Se o primeiro deploy falhar, ative uma vez em **Settings → Pages → Source: GitHub Actions** e rode o workflow de novo (aba **Actions → Publicar no GitHub Pages → Run workflow**).
 
-Para testar localmente: `bash scripts/build-pages.sh` e sirva a pasta `_site/` com qualquer servidor estático.
+Para testar localmente: `npm ci` (o leitor de PDF vem de `node_modules/unpdf`), depois `bash scripts/build-pages.sh` e sirva a pasta `_site/` com qualquer servidor estático.
 
 ## Colocar no ar como site (versão completa, com servidor)
 
@@ -166,6 +166,7 @@ public/ui.js            Ícones (SVG) e utilidades
 public/styles.css       Visual (fontes hospedadas em public/fonts, licença OFL)
 public/site-config.js   Configuração da versão do navegador (appUrl, preço, contato)
 public/local-api.js     "API" no navegador para a versão GitHub Pages
+public/pdf-text.js      Lê o texto do CV em PDF no navegador (versão GitHub Pages)
 public/privacy.html     Privacidade e termos
 docs/estudo-de-caso.md  Público, concorrentes, modelo de cobrança e princípios de design
 scripts/build-pages.sh  Monta a versão estática

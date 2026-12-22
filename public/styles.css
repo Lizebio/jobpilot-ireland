@@ -939,3 +939,6 @@ input[type="range"] { padding: 0; border: 0; accent-color: var(--forest-2); box-
 .ts-card b { color: inherit; } .ts-card small { color: inherit; opacity: .65; } .ts-card .ring-mini { color: inherit; }
 .lp-sec { scroll-margin-top: 96px; }
 .tcard .ring b, .pilot-item .ring b, .trow .ring b { display: grid; margin: 0; overflow: visible; white-space: normal; }
+
+/* arrastar e soltar o CV */
+.dropping { outline: 3px dashed var(--gold, #e9b949); outline-offset: 4px; background: rgba(233, 185, 73, .12) !important; transition: background .15s; }
