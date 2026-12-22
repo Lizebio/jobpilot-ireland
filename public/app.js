@@ -43,6 +43,7 @@ async function api(path, opts = {}) {
     catch (e) { if (e.status === 401 && state.me && !path.startsWith("/api/auth")) { state.me = null; goAuth("login"); throw Object.assign(new Error("Entre na sua conta"), { quiet: true }); } throw e; }
   }
   const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.me && !path.startsWith("/api/auth") && !path.startsWith("/api/account")) { state.me = null; goAuth("login"); throw Object.assign(new Error("Sua sessão expirou. Entre de novo."), { quiet: true }); }
   if (!res.ok) throw Object.assign(new Error(data.error || `Erro ${res.status}`), { status: res.status, upgrade: data.upgrade });
@@ -62,15 +63,47 @@ async function busy(btn, fn) {
   if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spin"></span>${btn.textContent.trim() ? " Aguarde…" : ""}`; }
   try { return await fn(); } catch (e) { fail(e); } finally { if (btn?.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
 }
-let modalRefresh = true;
+// Liga cada <label> ao seu campo (leitores de tela e toque no rótulo), sem mexer em cada formulário.
+let lblN = 0;
+function linkLabels(root) {
+  root.querySelectorAll("label:not([for])").forEach((l) => {
+    if (l.querySelector("input, select, textarea")) return;
+    const n = l.nextElementSibling;
+    const f = n && (n.matches("input, select, textarea") ? n : n.querySelector?.("input:not([type=hidden]), select, textarea"));
+    if (!f) return;
+    if (!f.id) f.id = `fld-${++lblN}`;
+    l.htmlFor = f.id;
+  });
+}
+let modalRefresh = true, modalOpener = null;
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 function openModal(html, { narrow = false, refresh = true } = {}) {
+  if ($("#modal").hidden) modalOpener = document.activeElement;
   $("#modal-body").innerHTML = html; $(".modal-box").classList.toggle("narrow", narrow);
   $("#modal").hidden = false; modalRefresh = refresh; document.body.style.overflow = "hidden";
   $("#modal").scrollTop = 0; $(".modal-box").scrollTop = 0; // após uma ação, mostra o topo (situação atualizada)
+  const box = $(".modal-box"), title = $("#modal-body").querySelector("h1, h2, h3");
+  if (title) { title.id ||= "modal-title"; box.setAttribute("aria-labelledby", title.id); } else box.removeAttribute("aria-labelledby");
+  linkLabels($("#modal-body"));
+  const first = $("#modal-body").querySelector("[autofocus]") || $("#modal-body").querySelector("input:not([type=hidden]):not([type=checkbox]), select, textarea");
+  box.tabIndex = -1; (first || box).focus({ preventScroll: true });
 }
-function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; if (modalRefresh && state.me) route(); }
+function closeModal() {
+  $("#modal").hidden = true; document.body.style.overflow = "";
+  if (modalRefresh && state.me) route();
+  if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
+  modalOpener = null;
+}
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest(".modal-close")) closeModal(); });
-document.addEventListener("keydown", (e) => e.key === "Escape" && !$("#modal").hidden && closeModal());
+document.addEventListener("keydown", (e) => {
+  if ($("#modal").hidden) return;
+  if (e.key === "Escape") return closeModal();
+  if (e.key !== "Tab") return;
+  const f = [...$(".modal-box").querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+  if (!f.length) return;
+  if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+  else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+});
 $(".modal-close").innerHTML = icon("x");
 
 const toDate = (d) => new Date(String(d).replace(" ", "T") + (String(d).includes("Z") || String(d).includes("+") ? "" : "Z"));
@@ -243,14 +276,15 @@ function layout(view, html) {
     <header class="topbar">${brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge" data-upgrade style="border:0;cursor:pointer">${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
     <main id="main"><svg class="liq-edge" aria-hidden="true" preserveAspectRatio="none"><path/></svg>${html}</main>
-    <nav class="tabbar">${[["dashboard", "home", "Início"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"], ["profile", "user", "Perfil"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}" data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
-      <button id="moreb" class="${["search", "jobs", "freelance", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
-    <div class="sheet" id="sheet"><div>${[NAV[2], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
+    <nav class="tabbar">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}" data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
+      <button id="moreb" aria-haspopup="true" class="${["profile", "jobs", "freelance", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
+    <div class="sheet" id="sheet"><div>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
   const out = async (e) => { e.preventDefault(); await flushSave(); await api("/api/auth/logout", { method: "POST" }); state.me = null; state.profile = null; toast("Você saiu. Até logo!"); goAuth("login"); };
   if ($("#logout")) $("#logout").onclick = out;
   if ($("#logout2")) $("#logout2").onclick = out;
   countUp($("#main"));
   liquidEdge($(".liq-edge"));
+  linkLabels(app);
   $("#moreb").onclick = () => $("#sheet").classList.add("open");
   $("#sheet").onclick = (e) => { if (e.target.id === "sheet" || e.target.closest("a")) $("#sheet").classList.remove("open"); };
   refreshBadge();
@@ -371,14 +405,14 @@ async function viewDashboard() {
 
   // Um próximo passo por vez.
   let next;
-  if (st.score < 40) next = { k: "Primeiro passo", t: "Monte seu perfil", d: "Envie seu CV atual ou responda algumas perguntas. É a base de todos os currículos sob medida.", a: `<a class="btn gold lg" href="#/start">Montar meu perfil ${icon("arrow")}</a>` };
+  if (st.score < 40) next = { k: "Primeiro passo", t: "Monte seu perfil", d: "Envie seu CV atual ou responda algumas perguntas. É a base de todos os currículos sob medida.", a: `<a class="btn gold lg" href="${wizardHref()}">Montar meu perfil ${icon("arrow")}</a>` };
   else if (ready.length) next = { k: "Próximo passo", t: `Envie ${ready.length === 1 ? "a candidatura pronta" : `as ${ready.length} candidaturas prontas`}`, d: ready.length > 1 ? "O CV e a carta já estão feitos. No modo maratona você envia uma atrás da outra, menos de 1 minuto cada." : "O CV e a carta já estão feitos. Abra, baixe o PDF, envie e marque como enviada.", a: ready.length > 1 ? `<a class="btn gold lg" href="#/turbo/fila">${icon("bolt")} Modo maratona ${icon("arrow")}</a>` : `<a class="btn gold lg" href="#/pipeline/${ready[0].id}">Abrir ${icon("arrow")}</a>` };
   else if (due.length) next = { k: "Próximo passo", t: `Faça follow-up em ${due.length} vaga${due.length > 1 ? "s" : ""}`, d: `Enviadas há ${state.me.followupDays || 7}+ dias sem resposta. Um e-mail curto aumenta muito a chance de retorno.`, a: `<a class="btn gold lg" href="#/pipeline/${due[0].id}">Escrever follow-up ${icon("arrow")}</a>` };
   else if (!s.applied) next = { k: "Próximo passo", t: "Aplique para 15 vagas de uma vez", d: "O Modo Turbo acha as vagas compatíveis, monta um CV para cada uma e envia. Leva poucos minutos.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Abrir o Modo Turbo ${icon("arrow")}</a>` };
   else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana. Bora para mais!` : "Prepare candidaturas para as melhores vagas", d: "Quem envia de 10 a 15 candidaturas sob medida por semana chega às entrevistas mais rápido.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Rodada Turbo ${icon("arrow")}</a>` };
 
   const checklist = [
-    [st.score >= 60, "Montar o perfil (60% ou mais)", st.score < 40 ? "#/start" : "#/profile"],
+    [st.score >= 60, "Montar o perfil (60% ou mais)", st.score < 40 ? wizardHref() : "#/profile"],
     [s.jobsSaved > 0, "Buscar vagas", "#/search"],
     [prepared, "Preparar o primeiro CV sob medida", "#/jobs"],
     [s.applied > 0, "Enviar a primeira candidatura", "#/pipeline"],
@@ -433,8 +467,12 @@ async function viewDashboard() {
 }
 
 // ---------- assistente de primeiro uso ----------
+// O assistente lembra o passo em que a pessoa parou (para o painel levar de volta ao mesmo ponto).
+const wstepKey = () => `jp-wstep:${state.me?.email || ""}`;
+const wizardHref = () => { const n = localStorage.getItem(wstepKey()); return n && n !== "1" ? `#/start/${n}` : "#/start"; };
 async function viewStart(step = "1") {
   document.body.classList.remove("is-landing");
+  localStorage.setItem(wstepKey(), step);
   state.profile = await api("/api/profile");
   const p = state.profile;
   const prog = `<div class="prog">${[1, 2, 3].map((n) => `<i class="${n <= +step ? "on" : ""}"></i>`).join("")}</div>`;
@@ -847,13 +885,16 @@ async function viewPipeline(openId) {
     <div class="row"><button class="btn" id="addtrack">${icon("plus")} Registrar candidatura feita por fora</button></div></div>
   ${of("ready").length ? `<div class="callout gold">${icon("send")}<div>Você tem <b>${of("ready").length}</b> pronta${of("ready").length > 1 ? "s" : ""} para enviar. Abra, baixe o CV, envie no site da vaga e marque como enviada.</div></div>` : ""}
   ${apps.length ? `<div class="kanban">${KANBAN.map((s) => `<div class="col ${of(s).length ? "" : "empty-col"}" data-col="${s}"><h4><span class="sdot" style="background:${STATUS_COLOR[s]}"></span>${STATUS[s]}<span class="n">${of(s).length}</span></h4>
-    ${of(s).map((a) => `<div class="kcard" draggable="true" data-app="${a.id}">
+    ${of(s).map((a) => `<div class="kcard" draggable="true" data-app="${a.id}" tabindex="0" role="button" aria-label="${esc(`${a.title || ""}${a.company ? " · " + a.company : ""}: abrir candidatura`)}">
       <div class="t">${esc(a.title)}</div><div class="c">${esc(a.company || "")}</div>
       <div class="meta">${a.kind === "freelance" ? `<span class="tag">freela</span>` : ""}${a.match_score != null ? `<span>${a.match_score}% encaixe</span>·` : ""}<span>${a.applied_at ? "enviada " + ago(a.applied_at) : "atualizada " + ago(a.updated_at)}</span></div>
       ${a.followup_due ? `<span class="tag signal" style="margin-top:8px">${icon("mail")} hora do follow-up</span>` : ""}</div>`).join("") || `<div class="hintdrop">Arraste para cá</div>`}</div>`).join("")}</div>`
     : `<div class="card">${empty("board", "Nenhuma candidatura ainda", "Prepare um CV para uma vaga e ela aparece aqui. Já se candidatou por fora? Registre para acompanhar.", `<div class="row" style="justify-content:center"><a class="btn primary" href="#/search">${icon("search")} Buscar vagas</a><button class="btn" id="addtrack2">Registrar candidatura</button></div>`)}</div>`}`);
   let drag;
-  $$(".kcard").forEach((c) => { c.ondragstart = () => (drag = c.dataset.app); c.onclick = () => openApplication(+c.dataset.app); });
+  $$(".kcard").forEach((c) => {
+    c.ondragstart = () => (drag = c.dataset.app); c.onclick = () => openApplication(+c.dataset.app);
+    c.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openApplication(+c.dataset.app); } };
+  });
   $$(".col").forEach((col) => {
     col.ondragover = (e) => { e.preventDefault(); col.classList.add("over"); };
     col.ondragleave = () => col.classList.remove("over");
@@ -1003,7 +1044,7 @@ async function viewAccount() {
     <div class="card"><h3>${icon("upload")} Trazer dados da versão gratuita</h3><p class="muted" style="margin-top:0">Usou o StampWise no navegador (versão sem conta)? Lá em <i>Meus dados → Baixar backup</i>, baixe o arquivo e envie aqui. Perfil, vagas e candidaturas vêm junto.</p>
       <label class="btn" style="margin:0">${icon("upload")} Enviar arquivo de backup<input type="file" id="impl" accept=".json,application/json" hidden></label></div>
     <div class="card"><h3>${icon("download")} Seus dados (GDPR)</h3><p class="muted" style="margin-top:0">Baixe uma cópia de tudo o que guardamos sobre você.</p><a class="btn" href="/api/account/export">${icon("download")} Baixar meus dados</a>
-      <p class="small muted" style="margin-bottom:0"><a href="privacy.html" target="_blank">Política de privacidade e termos</a></p></div>
+      <p class="small muted" style="margin-bottom:0"><a href="terms.html" target="_blank">Termos e reembolso</a> · <a href="privacy.html" target="_blank">Privacidade</a></p></div>
     <div class="card"><h3>${icon("trash")} Excluir conta</h3><p class="muted" style="margin-top:0">Apaga a conta e todos os dados, na hora e para sempre. ${p.source === "stripe" ? "Isso não cancela a cobrança: cancele a assinatura pelo link do recibo." : ""}</p><button class="btn danger" id="delacc">Excluir minha conta</button></div>`);
   $("#pwf").onsubmit = (e) => { e.preventDefault(); const body = Object.fromEntries(new FormData(e.target));
     busy(e.submitter, async () => { await api("/api/account/password", { method: "POST", body }); e.target.reset(); toast("Senha alterada ✓"); }); };
@@ -1106,6 +1147,7 @@ window.addEventListener("hashchange", async () => {
 
 const onboardKey = () => `jp-onboarded:${state.me?.email || ""}`;
 async function boot() {
+  app.classList.remove("prerendered"); // a cópia pronta da página inicial (para buscadores) sai de cena aqui
   const wanted = authFromHash();
   if (LOCAL) {
     state.config = { priceLabel: SITE.priceLabel, contactEmail: SITE.contactEmail, freeCredits: SITE.freeCredits ?? 3 };
@@ -1117,7 +1159,8 @@ async function boot() {
     state.me = await api("/api/me"); state.profile = await api("/api/profile");
   } else {
     state.config ??= await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
-    try { state.me = await api("/api/me"); } catch { return wanted ? showAuth(wanted) : renderLanding(); }
+    try { state.me = await api("/api/me?soft"); } catch { state.me = null; }
+    if (!state.me) return wanted ? showAuth(wanted) : renderLanding();
     state.profile = await api("/api/profile");
   }
   if (!location.hash || location.hash === "#/" || wanted) history.replaceState(null, "", profileEmpty(state.profile) && !localStorage.getItem(onboardKey()) ? "#/start" : "#/dashboard");

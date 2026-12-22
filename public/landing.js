@@ -15,7 +15,7 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
       <span class="eyebrow">Para quem procura emprego na Irlanda</span>
       <h1>Dezenas de vagas. Um currículo para cada. <em class="s">Uma tarde.</em></h1>
       <p class="lead">Envie seu CV uma vez. O StampWise acha as vagas na Irlanda que combinam com você, cria um CV e uma carta <b>sob medida para cada uma, ao mesmo tempo</b>, e envia. Você só acompanha as respostas chegando.</p>
-      <div class="row">${cta}<a class="btn lg" href="#turbo">${icon("bolt")} Ver o Modo Turbo</a></div>
+      <div class="row">${cta}<a class="btn lg" href="#turbo">${icon("bolt")} Ver o Modo Turbo</a><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
       <p class="trust"><span>${icon("check")} <span><b data-feed-count>Centenas de</b> vagas reais abertas</span></span><span>${icon("check")} Grátis para começar</span><span>${icon("check")} Sem cartão</span><span>${icon("check")} Em português</span>${local ? "" : `<span>${icon("shield")} Garantia de resposta</span>`}</p>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -112,6 +112,6 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
   <section class="final island" data-reveal><h2>Enquanto você lê isto, alguém já enviou <em class="s">dezenas de candidaturas</em>.</h2><p>Leva 2 minutos para enviar seu CV e ver as vagas que combinam com você.</p>${cta}</section>
 
   <footer class="lp-foot"><a class="brand" href="#">${brandLockup()}</a>
-    <span class="spacer"></span><a href="privacy.html">Privacidade e termos</a>${contactEmail ? `<a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : ""}<span class="muted">© ${new Date().getFullYear()} StampWise</span></footer>
+    <span class="spacer"></span><a href="terms.html">Termos e reembolso</a><a href="privacy.html">Privacidade</a>${contactEmail ? `<a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : ""}<span class="muted">© ${new Date().getFullYear()} StampWise</span></footer>
 </div>`;
 }

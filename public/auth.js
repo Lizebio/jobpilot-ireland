@@ -132,7 +132,7 @@ export function mountAuth(root, opts) {
       ${field({ name: "email", label: "E-mail", type: "email", auto: "email", ph: "voce@email.com" })}
       ${field({ name: "password", label: "Senha", type: "password", auto: "new-password", ph: "8 ou mais caracteres", min: 8 })}
       <div class="au-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><span></span></div>
-      <label class="au-check"><input type="checkbox" name="terms" required><span>Aceito os <a href="privacy.html" target="_blank">termos e a privacidade</a></span></label>
+      <label class="au-check"><input type="checkbox" name="terms" required><span>Aceito os <a href="terms.html" target="_blank">termos de uso</a> e a <a href="privacy.html" target="_blank">privacidade</a></span></label>
       <p class="au-err" role="alert"></p>
       <button class="au-btn" type="submit"><span class="t">Criar conta grátis</span>${icon("arrow")}</button>
       <p class="au-swap">Já tem conta? <button type="button" class="au-link strong" data-swap="login">Entrar</button></p>

@@ -58,7 +58,7 @@ function grant(email, source, customer = null) {
 const revoke = (email) => run("UPDATE entitlements SET status='canceled', updated_at=datetime('now') WHERE email=?", email.toLowerCase());
 
 app.get("/api/config", (req, res) => res.json({
-  inviteRequired: INVITE_CODES.length > 0 && !PAYMENT_LINK_URL, paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, contactEmail: CONTACT_EMAIL,
+  inviteRequired: INVITE_CODES.length > 0 && !PAYMENT_LINK_URL, paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, contactEmail: CONTACT_EMAIL, legalName: process.env.LEGAL_NAME || "", legalAddress: process.env.LEGAL_ADDRESS || "",
   freeCredits: FREE_CREDITS, billing: ACCESS_CONTROL, mail: mailEnabled,
 }));
 
@@ -204,7 +204,11 @@ app.post("/api/auth/logout", (req, res) => {
   res.setHeader("Set-Cookie", "sid=; Path=/; Max-Age=0");
   res.json({ ok: true });
 });
-app.get("/api/me", session, (req, res) => {
+// Visitante sem login: responde 204 em vez de 401 (sem erro vermelho no console de quem só abriu o site).
+app.get("/api/me", (req, res, next) => {
+  if (req.query.soft === undefined || cookie(req, "sid")) return next();
+  res.status(204).end();
+}, session, (req, res) => {
   const e = entitlement(req.user.email);
   res.json({
     ...req.user, aiEnabled: ai.aiEnabled, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS,

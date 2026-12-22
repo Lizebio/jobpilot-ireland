@@ -20,7 +20,11 @@ sed -i 's#import("unpdf/pdfjs")#import("./pdfjs.mjs")#g; s#import("\#pdfjs-decod
 # Liga o modo local antes de carregar o app.
 sed -i 's#<script type="module" src="app.js"></script>#<script>window.JOBPILOT_LOCAL = true;</script>\n  <script type="module" src="app.js"></script>#' "$OUT/index.html"
 grep -q "JOBPILOT_LOCAL" "$OUT/index.html"
-sed -i 's#<script>#<script>window.JOBPILOT_LOCAL = true;</script>\n<script>#' "$OUT/privacy.html"
-grep -q "JOBPILOT_LOCAL" "$OUT/privacy.html"
+for f in privacy.html terms.html; do
+  sed -i 's#<script src="site-config.js"></script>#<script>window.JOBPILOT_LOCAL = true;</script>\n  <script src="site-config.js"></script>#' "$OUT/$f"
+  grep -q "JOBPILOT_LOCAL" "$OUT/$f"
+done
+# Página inicial pronta no HTML (busca e prévias de link), robots.txt e sitemap.
+node scripts/prerender.mjs "$OUT" "${SITE_URL:-https://lizebio.github.io/jobpilot-ireland/}"
 touch "$OUT/.nojekyll"
 echo "Versão estática pronta em $OUT/"

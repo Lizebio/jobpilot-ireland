@@ -3,65 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacidade e termos — StampWise</title>
+  <title>Privacidade — StampWise</title>
+  <meta name="description" content="Como o StampWise trata os seus dados: o que guardamos, com quem processamos, por quanto tempo e como exercer os seus direitos pelo GDPR.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
-  <style>main.doc { max-width: 760px; margin: 0 auto; padding: 32px 20px 60px; line-height: 1.6; } main.doc h2 { margin: 32px 0 8px; font-size: 20px; } main.doc h1 { font-size: 40px; margin: 18px 0 8px; }</style>
+  <style>main.doc { max-width: 760px; margin: 0 auto; padding: 32px 20px 60px; line-height: 1.6; } main.doc h2 { margin: 32px 0 8px; font-size: 20px; } main.doc h1 { font-size: 40px; margin: 18px 0 8px; } main.doc nav a { margin-right: 14px; }</style>
+  <script src="site-config.js"></script>
 </head>
 <body>
 <main class="doc">
   <p><a href="./">← Voltar ao StampWise</a></p>
-  <h1>Privacidade e termos de uso</h1>
-  <p class="muted">Versão de 15 de dezembro de 2026. Este texto segue o Regulamento Geral de Proteção de Dados da UE (GDPR), aplicável na Irlanda.</p>
+  <h1>Privacidade</h1>
+  <p class="muted">Versão de 22 de dezembro de 2026. Segue o Regulamento Geral de Proteção de Dados da UE (GDPR), aplicável na Irlanda. Veja também os <a href="terms.html">Termos de uso</a>.</p>
 
-  <h2>1. Quais dados guardamos</h2>
+  <h2>1. Quem é o responsável</h2>
+  <p>O responsável pelo tratamento dos dados é <span data-legal="name">o operador do StampWise</span><span data-legal="address"></span>. Contato para qualquer assunto de privacidade: <span data-legal="email">o e-mail de suporte mostrado na página de entrada</span>.</p>
+
+  <h2>2. Quais dados guardamos</h2>
   <ul>
-    <li><b>Conta:</b> nome, e-mail e senha (guardada apenas como hash scrypt, nunca em texto).</li>
-    <li><b>Perfil profissional:</b> o que você cadastra — experiências, formação, competências, situação de visto, banco de conhecimento e o texto do CV importado.</li>
+    <li><b>Conta:</b> nome, e-mail e senha (guardada só como hash scrypt, nunca em texto).</li>
+    <li><b>Perfil profissional:</b> o que você cadastra: experiências, formação, competências, situação de visto, banco de conhecimento e o texto do CV importado.</li>
     <li><b>Vagas e candidaturas:</b> vagas salvas, CVs e cartas gerados, status, notas e histórico.</li>
-    <li><b>Pagamento:</b> processado pelo Stripe. Nós recebemos só o e-mail e o identificador do cliente para liberar o acesso; dados de cartão nunca passam por nós.</li>
+    <li><b>Pagamento:</b> processado pelo Stripe. Recebemos só o e-mail, o identificador do pagamento e o passe comprado; dados de cartão nunca passam por nós.</li>
   </ul>
-  <p>Não pedimos nem guardamos foto, data de nascimento, PPSN, passaporte ou dados bancários.</p>
+  <p>Não pedimos nem guardamos foto, data de nascimento, PPSN, número de passaporte ou dados bancários. A situação de visto é opcional e serve só para escrever a linha de permissão de trabalho no CV e ordenar as vagas.</p>
 
-  <h2>2. Para que usamos</h2>
-  <p>Exclusivamente para prestar o serviço: montar seus CVs e cartas, buscar e ordenar vagas e mostrar suas estatísticas. Base legal: execução do contrato (art. 6(1)(b) GDPR). Não vendemos nem compartilhamos seus dados para marketing, e não enviamos nada a empregadores — é você quem envia cada candidatura.</p>
+  <h2>3. Para que usamos</h2>
+  <p>Só para prestar o serviço que você pediu: montar CVs e cartas, buscar e ordenar vagas, enviar as candidaturas que você mandar enviar e mostrar suas estatísticas. Base legal: execução do contrato (art. 6(1)(b) do GDPR). Não vendemos seus dados, não fazemos publicidade com eles e não criamos perfis para terceiros.</p>
+  <p><b>O que vai para empregadores:</b> só a candidatura que você escolheu enviar (carta e CV em PDF), para a vaga escolhida, com o seu e-mail como endereço de resposta. Na versão do navegador, quem envia é o seu próprio programa de e-mail.</p>
 
-  <h2>3. Com quem os dados são processados</h2>
+  <h2>4. Com quem os dados são processados</h2>
   <ul>
-    <li><b>Anthropic (Claude API):</b> quando a IA está ligada, o perfil e a descrição da vaga são enviados para gerar o CV, a carta e a preparação de entrevista. A Anthropic não usa dados da API para treinar modelos.</li>
-    <li><b>Hospedagem:</b> servidor na União Europeia (Frankfurt) com disco criptografado.</li>
-    <li><b>Stripe:</b> pagamentos e assinaturas.</li>
-    <li><b>Envio de e-mails:</b> um provedor de e-mail (SMTP) entrega só as mensagens da sua conta: boas-vindas, link para redefinir a senha e o resumo do piloto automático (que você pode desligar).</li>
-    <li><b>Candidaturas por e-mail:</b> só quando você liga “Enviar sozinho” ou clica em “Enviar agora”, enviamos à empresa da vaga a sua carta e o seu CV em PDF, com o seu e-mail como endereço de resposta. Nada é enviado sem essa escolha, e você pode desligar a qualquer momento.</li>
-    <li><b>Fontes de vagas</b> (páginas de carreira das empresas no Greenhouse, Lever e Ashby; Jooble, Careerjet, Remotive, Freelancer.com): recebem só as palavras-chave da busca, nunca seu perfil.</li>
+    <li><b>Anthropic (Claude API), Estados Unidos:</b> só quando a IA está ligada na versão com servidor. O perfil e a descrição da vaga são enviados para gerar o CV, a carta e a preparação de entrevista. A transferência para os EUA é feita com as Cláusulas Contratuais Padrão da Comissão Europeia. A Anthropic não usa dados enviados pela API para treinar modelos. Sem a IA, tudo é feito no nosso servidor (ou no seu navegador).</li>
+    <li><b>Hospedagem:</b> servidor na União Europeia (Frankfurt), com disco criptografado.</li>
+    <li><b>Stripe:</b> pagamentos.</li>
+    <li><b>Envio de e-mails:</b> um provedor de e-mail entrega as mensagens da sua conta (boas-vindas, confirmação de e-mail, redefinição de senha, avisos de vagas que você ativou) e as candidaturas que você mandou enviar.</li>
+    <li><b>Fontes de vagas</b> (páginas de carreira das empresas no Greenhouse, Lever, Ashby e SmartRecruiters; Jooble; Careerjet; Freelancer.com): recebem só as palavras da busca, nunca o seu perfil. As vagas da página de busca são baixadas uma vez por dia por nós, sem nenhum dado seu.</li>
   </ul>
 
-  <h2>4. Versão de demonstração (GitHub Pages)</h2>
-  <p>Na versão de demonstração não existe servidor: todos os dados ficam apenas no armazenamento local do seu navegador e nada é enviado para nós. O CV em PDF também é lido no próprio aparelho. Use “Meus dados” para fazer backup ou apagar tudo.</p>
+  <h2>5. Versão do navegador (GitHub Pages)</h2>
+  <p>Na versão do navegador não existe servidor: seus dados ficam só no armazenamento local do navegador e nada é enviado para nós. O CV em PDF também é lido no próprio aparelho. O GitHub, que hospeda essa versão, recebe os dados técnicos normais de qualquer acesso a um site (endereço IP e navegador). Use “Meus dados” para fazer backup ou apagar tudo.</p>
 
-  <h2>5. Seus direitos</h2>
-  <p>Você pode, a qualquer momento e sem pedir a ninguém: <b>baixar todos os seus dados</b> (Conta → Baixar meus dados), <b>corrigi-los</b> (Perfil) e <b>excluir a conta</b> (Conta → Excluir minha conta) — a exclusão é imediata e definitiva. Também pode reclamar à autoridade irlandesa de proteção de dados (Data Protection Commission, dataprotection.ie).</p>
+  <h2>6. Seus direitos</h2>
+  <p>A qualquer momento, sem precisar pedir a ninguém, você pode <b>baixar todos os seus dados</b> (Conta → Baixar meus dados), <b>corrigi-los</b> (Perfil) e <b>excluir a conta</b> (Conta → Excluir minha conta); a exclusão é imediata e definitiva. Para os demais direitos (oposição, limitação, portabilidade), escreva para o contato acima: respondemos em até 30 dias. Você também pode reclamar à Data Protection Commission (dataprotection.ie).</p>
 
-  <h2>6. Por quanto tempo</h2>
-  <p>Enquanto a conta existir. Ao excluir a conta, os dados são apagados na hora; cópias de backup da hospedagem são sobrescritas em até 30 dias.</p>
+  <h2>7. Por quanto tempo</h2>
+  <p>Enquanto a conta existir. Ao excluir a conta, os dados são apagados na hora; cópias de backup da hospedagem são sobrescritas em até 30 dias. Registros de pagamento ficam pelo prazo exigido pela lei fiscal irlandesa (6 anos), só com o e-mail e o valor.</p>
 
-  <h2>7. Termos de uso</h2>
-  <ul>
-    <li>O StampWise ajuda a organizar e preparar candidaturas; <b>não garante entrevistas ou empregos</b>.</li>
-    <li>Os CVs são gerados só com informações que você cadastrou. Você é responsável por conferir que tudo é verdadeiro antes de enviar.</li>
-    <li>Não use o serviço para enviar candidaturas automatizadas em massa nem para violar os termos de sites de terceiros (como LinkedIn).</li>
-    <li>O plano grátis inclui perfil, busca, acompanhamento de candidaturas e um número limitado de candidaturas completas (CV + carta sob medida). O plano Pro libera candidaturas completas ilimitadas.</li>
-    <li>Assinaturas podem ser canceladas a qualquer momento; o acesso continua até o fim do período pago. Ao cancelar, a conta volta ao plano grátis e nenhum dado é apagado. Consumidores na UE têm 14 dias de direito de arrependimento a partir da compra.</li>
-  </ul>
+  <h2>8. Cookies</h2>
+  <p>Usamos um único cookie, necessário para manter você conectado na versão com servidor. Não usamos cookies de publicidade nem de rastreamento.</p>
 
-  <h2>8. Contato</h2>
-  <p id="contact">Dúvidas sobre privacidade: fale conosco pelo e-mail de suporte informado na página de entrada.</p>
+  <nav><a href="terms.html">Termos de uso e reembolso</a><a href="./">Página inicial</a></nav>
 </main>
-<script>
-  // Na versão com servidor, mostra o e-mail de contato configurado.
-  if (!window.JOBPILOT_LOCAL) fetch("api/config").then((r) => r.json()).then((c) => {
-    if (c.contactEmail) document.getElementById("contact").innerHTML = `Dúvidas sobre privacidade: <a href="mailto:${c.contactEmail}">${c.contactEmail.replace(/</g, "")}</a>`;
-  }).catch(() => {});
-</script>
+<script src="legal.js"></script>
 </body>
 </html>

@@ -5,9 +5,12 @@
 //  priceLabel: preço mostrado na página inicial e no convite para o Pro.
 //  contactEmail: e-mail de suporte.
 //  freeCredits: candidaturas completas (CV + carta + entrevista + follow-up) no plano grátis.
+//  legalName / legalAddress: quem opera o serviço (aparece na privacidade e nos termos). Preencha antes de cobrar.
 window.JOBPILOT_SITE = {
   appUrl: "",
-  priceLabel: "€9,90/mês",
+  priceLabel: "a partir de €4,90",
   contactEmail: "",
   freeCredits: 3,
+  legalName: "",
+  legalAddress: "",
 };
