@@ -1,8 +1,8 @@
-# JobPilot Ireland
+# StampWise
 
-![JobPilot Ireland](public/og.png)
+![StampWise](public/og.png)
 
-Assistente de candidaturas para quem mora (ou vai morar) na Irlanda. Você cadastra **tudo o que sabe uma única vez** e o JobPilot monta um **CV sob medida para cada vaga**, escreve a carta, organiza as candidaturas e mostra seu funil: quantas enviou, quantas responderam, entrevistas e ofertas.
+Assistente de candidaturas para quem mora (ou vai morar) na Irlanda. Você cadastra **tudo o que sabe uma única vez** e o StampWise monta um **CV sob medida para cada vaga**, escreve a carta, organiza as candidaturas e mostra seu funil: quantas enviou, quantas responderam, entrevistas e ofertas.
 
 Feito para ser vendido: página inicial com preços, **plano grátis** que mostra o valor (3 candidaturas completas para testar) e **Pro** por assinatura no Stripe, liberado automaticamente. O raciocínio por trás do produto, do preço e do visual está em [`docs/estudo-de-caso.md`](docs/estudo-de-caso.md).
 
@@ -28,7 +28,7 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 | **Piloto automático** | Ligado uma vez, busca todo dia (`AUTOPILOT_HOURS`) os cargos escolhidos em todas as fontes, guarda as vagas novas e prepara CV + carta para as de maior encaixe (até `AUTOPILOT_MAX_PREPARE` por vez; no grátis, usa os créditos e depois convida para o Pro). Manda um resumo por e-mail. Na versão do navegador roda quando o app é aberto |
 | **Busca agregada** | **Páginas de carreira de empresas na Irlanda** (Greenhouse, Lever e Ashby, sem chave), Jooble IE (agrega IrishJobs, Jobs.ie…), Careerjet IE, Remotive (remoto Europa) e vagas demo. Tudo ordenado por **% de compatibilidade**; vagas novas ganham um aviso no menu |
 | **E-mails automáticos** | Com `SMTP_URL`: boas-vindas, **recuperar senha sozinho** (link de uso único, 1 hora) e resumo diário do piloto |
-| **Candidatura enviada sozinha** | Vagas que pedem “mande o CV para fulano@empresa”: o piloto (com “Enviar sozinho” ligado) ou o botão “Enviar agora” manda o e-mail como “Nome via JobPilot”, carta no corpo, **CV em PDF anexado** e Responder-para no e-mail da pessoa; marca como enviada. Travas: só e-mails de recrutamento (nada de no-reply/privacy), nunca repete, 1 por empresa a cada 30 dias, `AUTOSEND_MAX` por dia, perfil com nome/e-mail/telefone. LinkedIn, Indeed e formulários de ATS não são automatizados (proibido/captcha): ficam prontos para 1 clique |
+| **Candidatura enviada sozinha** | Vagas que pedem “mande o CV para fulano@empresa”: o piloto (com “Enviar sozinho” ligado) ou o botão “Enviar agora” manda o e-mail como “Nome via StampWise”, carta no corpo, **CV em PDF anexado** e Responder-para no e-mail da pessoa; marca como enviada. Travas: só e-mails de recrutamento (nada de no-reply/privacy), nunca repete, 1 por empresa a cada 30 dias, `AUTOSEND_MAX` por dia, perfil com nome/e-mail/telefone. LinkedIn, Indeed e formulários de ATS não são automatizados (proibido/captcha): ficam prontos para 1 clique |
 | **CV em PDF de verdade** | `/cv/:id.pdf` gera o PDF no servidor (pdfkit, uma coluna, compatível com ATS): download com 1 clique e o mesmo arquivo do anexo |
 | **Importar por link** | Qualquer anúncio (LinkedIn público, IrishJobs, Indeed, Publicjobs, Greenhouse, Lever, Workday…) via JobPosting schema.org, ou colar a descrição |
 | **Detector de visto** | Marca vagas que oferecem sponsorship ou exigem permissão de trabalho; com "preciso de sponsorship", as que exigem permissão caem no ranking |
@@ -105,8 +105,8 @@ Para testar localmente: `npm ci` (o leitor de PDF vem de `node_modules/unpdf`), 
 1. Crie uma conta em **render.com** (pode entrar com o GitHub).
 2. Clique no botão acima. O Render lê o `render.yaml` e cria o site em Frankfurt (mais perto da Irlanda), com um disco de 1 GB para o banco de dados.
 3. Ele vai pedir as chaves: `ANTHROPIC_API_KEY` (para a IA; crie em console.anthropic.com), `JOOBLE_API_KEY` e `CAREERJET_AFFID`. Pode deixar alguma em branco e preencher depois em **Environment**.
-4. Clique em **Apply**. Em alguns minutos o site fica no ar num endereço `https://jobpilot-ireland.onrender.com` (ou parecido).
-5. **Domínio próprio** (ex.: `jobpilot.ie`): em Settings → Custom Domains, adicione o domínio e copie os registros DNS indicados para onde você comprou o domínio. O HTTPS é automático.
+4. Clique em **Apply**. Em alguns minutos o site fica no ar num endereço `https://stampwise.onrender.com` (ou parecido).
+5. **Domínio próprio** (ex.: `stampwise.ie`): em Settings → Custom Domains, adicione o domínio e copie os registros DNS indicados para onde você comprou o domínio. O HTTPS é automático.
 
 Custo: plano Starter (US$ 7/mês) + disco (US$ 0,25/GB/mês). O plano gratuito não serve porque apaga o banco a cada atualização. A IA é cobrada à parte pela Anthropic, por uso.
 
@@ -134,7 +134,7 @@ As chamadas à IA usam *structured outputs* (JSON validado com Zod) e *fallback*
 
 ## Por que o último clique é do usuário
 
-LinkedIn e Indeed proíbem nos termos de uso robôs que raspam vagas ou se candidatam sozinhos. As contas são suspensas, e um produto pago que depende disso pode ser derrubado de um dia para o outro. Recrutadores irlandeses também filtram candidaturas genéricas em massa. Por isso o JobPilot automatiza **o trabalho pesado** (achar, avaliar, adaptar CV e carta, organizar, medir) e deixa o envio com um clique do usuário. O ganho de volume continua (dezenas de candidaturas de qualidade por hora) e a conta da pessoa não corre risco.
+LinkedIn e Indeed proíbem nos termos de uso robôs que raspam vagas ou se candidatam sozinhos. As contas são suspensas, e um produto pago que depende disso pode ser derrubado de um dia para o outro. Recrutadores irlandeses também filtram candidaturas genéricas em massa. Por isso o StampWise automatiza **o trabalho pesado** (achar, avaliar, adaptar CV e carta, organizar, medir) e deixa o envio com um clique do usuário. O ganho de volume continua (dezenas de candidaturas de qualidade por hora) e a conta da pessoa não corre risco.
 
 ## Testes
 

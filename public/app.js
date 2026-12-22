@@ -1,8 +1,8 @@
-// JobPilot Ireland: app de página única, sem build. Rotas por hash (#/painel etc.).
-import { esc, icon } from "./ui.js";
+// StampWise: app de página única, sem build. Rotas por hash (#/painel etc.).
+import { esc, icon, brandLockup, logoMark } from "./ui.js";
 import { landingHtml } from "./landing.js";
 import { mountAuth } from "./auth.js";
-import { liquidEdge, liquidBlob } from "./liquid.js";
+import { liquidEdge } from "./liquid.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -135,14 +135,14 @@ function showUpgrade(reason = "") {
   } else {
     action = `<p class="center">Fale com o suporte${cfg().contactEmail ? ` em <a href="mailto:${esc(cfg().contactEmail)}">${esc(cfg().contactEmail)}</a>` : ""} para liberar o Pro.</p>`;
   }
-  openModal(`<div class="up-head"><div class="crown">${icon("star", "lg")}</div><span class="eyebrow">JobPilot Pro</span>
+  openModal(`<div class="up-head"><div class="crown">${icon("star", "lg")}</div><span class="eyebrow">StampWise Pro</span>
       <h2 style="font-size:28px;margin:6px 0 8px">${done ? `Você já preparou ${done} candidatura${done > 1 ? "s" : ""} completa${done > 1 ? "s" : ""}.` : "Candidaturas sob medida, sem limite."}</h2>
       <p class="sub" style="margin:0 auto 6px">${esc(reason || "Continue gerando CVs e cartas sob medida para cada vaga — é o que faz o recrutador responder.")}</p></div>
     <div class="compare"><div><span class="free-badge">Grátis</span>${list(["Perfil, busca e quadro de candidaturas", "Painel com seus números"])}${list([`Só ${p.freeCredits ?? 3} CVs + cartas sob medida`, "Entrevista e follow-up só nessas"], true)}</div>
       <div class="pro"><span class="pro-badge">${icon("star")} Pro</span>${list(["<b>CV + carta ilimitados</b>", "<b>Modo Turbo</b>: dezenas de vagas de uma vez", "Envio automático por e-mail", "Treino de entrevista e follow-up em todas", "Suporte por e-mail"])}</div></div>
     ${action}
     ${LOCAL ? "" : `<p class="center tiny muted" style="margin-top:12px">${icon("shield")} <b>Garantia de resposta:</b> envie ${GUARANTEE.apps} candidaturas em ${GUARANTEE.days} dias; se nenhuma empresa responder, devolvemos 100%.</p>`}`, { narrow: true, refresh: false });
-  if ($("#upbk")) $("#upbk").onclick = () => download(`jobpilot-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
+  if ($("#upbk")) $("#upbk").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
   if ($("#upcheck")) $("#upcheck").onclick = (e) => busy(e.target, async () => {
     state.me = await api("/api/me");
     if (state.me.pro) { $("#modal").hidden = true; document.body.style.overflow = ""; toast("Pro ativado! Obrigado ✓"); route(); }
@@ -166,7 +166,11 @@ function renderLanding() {
     goAuth(b.dataset.go === "login" ? "login" : "register");
   };
   revealOnScroll(app);
-  const blob = app.querySelector(".blob"); if (blob) liquidBlob(blob);
+  // Contador real de vagas abertas (feed diário). Se não carregar, fica o texto genérico.
+  (LOCAL ? fetch("feed/meta.json").then((r) => r.json()) : fetch("/api/feed-info").then((r) => r.json())).then((m) => {
+    if (!m?.count) return;
+    app.querySelectorAll("[data-feed-count]").forEach((el) => (el.textContent = `${m.count.toLocaleString("pt-BR")}`));
+  }).catch(() => {});
   const nav = app.querySelector(".lp-nav"); if (nav) { const on = () => nav.classList.toggle("scrolled", scrollY > 10); addEventListener("scroll", on, { passive: true }); on(); }
   window.scrollTo(0, 0);
 }
@@ -230,7 +234,7 @@ function layout(view, html) {
   document.body.classList.remove("is-landing");
   const extra = [["account", "account", LOCAL ? "Meus dados" : "Conta"], ...(state.me.isAdmin ? [["admin", "shield", "Admin"]] : [])];
   const link = (k, ic, l, cls = "nav") => `<a href="#/${k}" class="${cls} ${k === view ? "on" : ""}" data-nav="${k}">${icon(ic)}<span>${l}</span></a>`;
-  const brand = `<a class="brand" href="#/dashboard"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></a>`;
+  const brand = `<a class="brand" href="#/dashboard">${brandLockup()}</a>`;
   const p = plan();
   app.innerHTML = `<div class="shell">
     <aside class="side">${brand}${NAV.slice(0, 5).map((n) => link(...n)).join("")}<div class="navsec eyebrow">Mais</div>${NAV.slice(5).map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}
@@ -277,13 +281,13 @@ function pilotSummary(s) {
 function pilotCard(ap) {
   if (!ap) return "";
   if (!ap.enabled) return `<div class="card pilot off"><div class="pilot-ic">${icon("plane", "lg")}</div><div class="pilot-body"><span class="eyebrow">Piloto automático</span>
-      <h3>Deixe o JobPilot buscar vagas por você, todo dia.</h3>
+      <h3>Deixe o StampWise buscar vagas por você, todo dia.</h3>
       <p class="muted" style="margin:0">Ele procura ${ap.roles.length ? `<b>${ap.roles.map(esc).join(", ")}</b>` : "os cargos que você quer"} em ${esc(ap.location || "toda a Irlanda")}, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe${ap.canSend ? ". Quando a vaga pede o CV por e-mail, ele <b>envia sozinho</b>" : ". O envio fica com você, em 1 clique"}.</p></div>
     <div class="pilot-act"><button class="btn primary lg" data-pilot="setup">${icon("sparkle")} Ligar piloto</button></div></div>`;
   const nextAt = ap.lastRun ? Math.max(0, ap.everyHours - (Date.now() - toDate(ap.lastRun)) / 36e5) : 0;
   return `<div class="card pilot on"><div class="pilot-ic live">${icon("plane", "lg")}</div><div class="pilot-body">
       <div class="row" style="gap:8px"><span class="eyebrow">Piloto automático</span><span class="live-dot">ligado</span></div>
-      <h3>Buscando <em class="s">${ap.roles.map(esc).join(", ")}</em> em ${esc(ap.location)}</h3>
+      <h3>Buscando ${ap.roles.map(esc).join(", ")} em ${esc(ap.location)}</h3>
       <p class="muted small" style="margin:0">${ap.local ? "Roda quando você abre o app, uma vez por dia." : `Próxima busca ${nextAt < 1 ? "em breve" : `em ~${Math.round(nextAt)} h`}.`} ${ap.autoPrepare ? `Prepara CV + carta para vagas com ${ap.minScore}%+ de encaixe${ap.autoSend ? " e <b>envia sozinho</b> as que pedem CV por e-mail" : ""}.` : "Só busca (não prepara CVs)."}</p>
       ${pilotSummary(ap.lastSummary)}</div>
     <div class="pilot-act"><button class="btn primary" data-pilot="run">${icon("refresh")} Buscar agora</button><button class="btn ghost" data-pilot="setup">${icon("edit")} Ajustar</button></div></div>`;
@@ -300,7 +304,7 @@ async function pilotSetup() {
   const ap = await api("/api/autopilot");
   const roles = ap.roles.length ? ap.roles : (state.profile?.targetRoles || []);
   const billing = state.me.billing && !state.me.pro;
-  openModal(`<span class="eyebrow">Piloto automático</span><h2 class="big" style="font-size:36px;margin:6px 0 6px">Busca, prepara${ap.canSend ? " e envia" : ""} <em class="s">sozinho</em>.</h2>
+  openModal(`<span class="eyebrow">Piloto automático</span><h2 class="big" style="font-size:36px;margin:6px 0 6px">Busca, prepara${ap.canSend ? " e envia" : ""} sozinho.</h2>
     <p class="muted" style="margin-top:0">Uma vez por dia ele procura as vagas, guarda as novas e deixa CV + carta prontos${ap.canSend ? ". Se você deixar, também envia por e-mail as que pedem CV por e-mail" : ". Você só abre e envia"}.</p>
     <form id="pf">
       <label>Cargos para buscar <span class="opt">(separe por vírgula, até 5)</span></label>
@@ -311,7 +315,7 @@ async function pilotSetup() {
       <input type="range" name="minScore" min="40" max="95" step="5" value="${ap.minScore}">
       <label class="check" style="margin-top:16px"><input type="checkbox" name="autoPrepare" ${ap.autoPrepare ? "checked" : ""}> <span>Preparar CV + carta automaticamente (até ${ap.maxPerRun} por dia)${billing ? ` <span class="muted small">— usa suas ${state.me.plan.creditsLeft} candidaturas grátis restantes</span>` : ""}</span></label>
       ${ap.canSend ? `<div class="pilot-send"><label class="check"><input type="checkbox" name="autoSend" ${ap.autoSend ? "checked" : ""}> <span><b>Enviar sozinho</b> quando a vaga pede o CV por e-mail</span></label>
-        <p class="tiny muted">Vai do nosso e-mail como <b>“${esc(state.profile?.personal?.name || "Seu nome")} via JobPilot”</b>, com a carta no corpo e o CV em PDF anexado. As respostas chegam direto no seu e-mail. Para proteger seu nome: até ${ap.sendMax} por dia, 1 por empresa a cada 30 dias, nunca repete e só para vagas com o encaixe acima. Vagas que são pelo site da empresa ficam prontas para você enviar em 1 clique.</p></div>`
+        <p class="tiny muted">Vai do nosso e-mail como <b>“${esc(state.profile?.personal?.name || "Seu nome")} via StampWise”</b>, com a carta no corpo e o CV em PDF anexado. As respostas chegam direto no seu e-mail. Para proteger seu nome: até ${ap.sendMax} por dia, 1 por empresa a cada 30 dias, nunca repete e só para vagas com o encaixe acima. Vagas que são pelo site da empresa ficam prontas para você enviar em 1 clique.</p></div>`
         : ap.local ? `<p class="tiny muted" style="margin-top:10px">${icon("mail")} Envio automático por e-mail: disponível na versão com servidor.</p>` : ""}
       ${ap.mail ? `<label class="check"><input type="checkbox" name="emailDigest" ${ap.emailDigest ? "checked" : ""}> <span>Me mandar um resumo por e-mail quando houver novidade</span></label>` : ""}
       <div class="row" style="margin-top:22px"><button class="btn primary lg" id="pgo">${icon("sparkle")} ${ap.enabled ? "Salvar" : "Ligar e buscar agora"}</button>
@@ -434,9 +438,9 @@ async function viewStart(step = "1") {
   state.profile = await api("/api/profile");
   const p = state.profile;
   const prog = `<div class="prog">${[1, 2, 3].map((n) => `<i class="${n <= +step ? "on" : ""}"></i>`).join("")}</div>`;
-  const top = `<div class="row" style="margin-bottom:26px"><a class="brand" href="#/dashboard" style="padding:0"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></a><span class="spacer"></span><a href="#/dashboard" class="btn ghost sm">Pular por agora</a></div>`;
+  const top = `<div class="row" style="margin-bottom:26px"><a class="brand" href="#/dashboard" style="padding:0">${brandLockup()}</a><span class="spacer"></span><a href="#/dashboard" class="btn ghost sm">Pular por agora</a></div>`;
   if (step === "1") {
-    app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 1 de 3</span><h1>Vamos montar seu <em class="s">perfil mestre</em>.</h1>
+    app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 1 de 3</span><h1>Vamos montar seu perfil mestre.</h1>
       <p class="sub">É daqui que saem todos os currículos sob medida. Escolha o jeito mais fácil para você:</p>
       <div class="choices">
         <label class="choice rec"><span class="ic">${icon("upload", "lg")}</span><b>Enviar meu CV</b><span>PDF ou .txt. Toque aqui ou arraste o arquivo. Lemos e preenchemos para você.</span><input type="file" id="wfile" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
@@ -461,8 +465,8 @@ async function viewStart(step = "1") {
       $("#wroles").innerHTML = [...new Set([...roles, ...ROLE_SUGGESTIONS])].map((r) => `<button type="button" class="chipbtn ${roles.has(r) ? "on" : ""}" data-role="${esc(r)}">${roles.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
       $("#wplaces").innerHTML = PLACES.map((r) => `<button type="button" class="chipbtn ${places.has(r) ? "on" : ""}" data-place="${esc(r)}">${places.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
     };
-    app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 2 de 3</span><h1>Você e a <em class="s">Irlanda</em>.</h1>
-      <p class="sub">Com isso o JobPilot coloca a linha certa de permissão de trabalho no CV e prioriza as vagas que combinam com você.</p>
+    app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 2 de 3</span><h1>Você e a Irlanda.</h1>
+      <p class="sub">Com isso o StampWise coloca a linha certa de permissão de trabalho no CV e prioriza as vagas que combinam com você.</p>
       <form id="w2"><div class="grid g2"><div><label>Seu nome completo</label><input name="name" required value="${esc(p.personal?.name || state.me.name || "")}"></div>
         <div><label>Telefone <span class="opt">(de preferência irlandês, +353)</span></label><input name="phone" value="${esc(p.personal?.phone || "")}" placeholder="+353 8x xxx xxxx"></div>
         ${LOCAL ? `<div><label>E-mail</label><input name="email" type="email" value="${esc(p.personal?.email || "")}"></div>` : ""}</div>
@@ -496,7 +500,7 @@ async function viewStart(step = "1") {
   }
   const st = strength(p);
   const role = p.targetRoles?.[0] || p.personal?.headline || "";
-  app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 3 de 3</span><h1>Tudo pronto${firstName() ? `, ${firstName()}` : ""}. <em class="s">Vamos às vagas.</em></h1>
+  app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 3 de 3</span><h1>Tudo pronto${firstName() ? `, ${firstName()}` : ""}. Vamos às vagas.</h1>
     <div class="card" style="margin-top:22px"><div class="strength"><div class="big">${st.score}%</div><div><b>Seu perfil está ${st.score >= 70 ? "ótimo" : st.score >= 40 ? "bom para começar" : "no começo"}.</b>
       <p class="muted small" style="margin:4px 0 0">Quanto mais completo, melhores os CVs. Dá para completar a qualquer momento em <i>Meu perfil</i>.</p>
       ${st.tips.length ? `<ul class="tips">${st.tips.slice(0, 3).map((t) => `<li>${icon("plus")}<a href="#/profile/${t.tab}">${t.text}</a></li>`).join("")}</ul>` : ""}</div></div></div>
@@ -587,10 +591,10 @@ async function viewProfile(tab = "base", reload = false) {
     ${p.ireland.visaStatus === "stamp3" ? `<div class="callout warn">${icon("bulb")}<div><b>Stamp 3 não permite trabalhar na Irlanda.</b> Se o seu parceiro ou parceira tem Critical Skills Employment Permit, você pode pedir o Stamp 1G, que libera o trabalho sem permit. Confira no site do ISD (irishimmigration.ie) antes de se candidatar. Sem uma permissão, o CV não leva linha de visto e as vagas que exigem permissão ficam com encaixe baixo.</div></div>` : ""}
     ${p.ireland.visaStatus === "needs_sponsorship" ? `<div class="callout warn">${icon("bulb")}<div>Vagas que pedem “right to work” ficam com encaixe baixo. Foque em profissões da Critical Skills Occupations List (TI, engenharia, saúde, finanças).</div></div>` : ""}
     <div class="grid g2">${chips("Vagas que você procura", "targetRoles", "Ex.: Customer Service e Enter")}${chips("Onde", "ireland.counties", "Dublin, Cork, Remote… e Enter")}</div>
-    ${field("Resumo profissional", "summary", "textarea", "3–4 linhas: quem você é, sua experiência principal e o que busca. Em inglês.", "(o JobPilot adapta para cada vaga)")}
+    ${field("Resumo profissional", "summary", "textarea", "3–4 linhas: quem você é, sua experiência principal e o que busca. Em inglês.", "(o StampWise adapta para cada vaga)")}
     ${chips("Competências", "skills", "Ex.: Zendesk, Excel, HACCP, atendimento… e Enter", "name", "(ferramentas e habilidades)")}
     <div class="grid g2">${lines("Idiomas", "languages_txt", "English – C1\nPortuguese – Native", "(um por linha)")}${lines("Certificados e cursos", "certifications", "Manual Handling (2024)\nSafe Pass", "(um por linha)")}</div>`;
-  if (tab === "exp") body = `<div class="callout">${icon("bulb")}<div>Cada experiência tem dois campos: <b>o que está no seu CV</b> e <b>o que você também fez e nunca colocou</b>. Para cada vaga, o JobPilot escolhe o que é relevante. Nada é inventado.</div></div>
+  if (tab === "exp") body = `<div class="callout">${icon("bulb")}<div>Cada experiência tem dois campos: <b>o que está no seu CV</b> e <b>o que você também fez e nunca colocou</b>. Para cada vaga, o StampWise escolhe o que é relevante. Nada é inventado.</div></div>
     ${p.experience.map((e, i) => `<div class="repeat"><div class="rh"><span class="eyebrow">Experiência ${i + 1}</span><span class="spacer"></span><button class="btn ghost sm danger" data-del="experience.${i}">${icon("trash")} Remover</button></div>
       <div class="grid g3">${field("Cargo", `experience.${i}.role`, "text", "Ex.: Barista")}${field("Empresa", `experience.${i}.company`)}${field("Cidade", `experience.${i}.location`)}
       ${field("Início", `experience.${i}.start`, "text", "Mar 2022")}${field("Fim", `experience.${i}.end`, "text", "Present (se ainda trabalha)")}${chips("Ferramentas usadas", `experience.${i}.tech`, "Ex.: Excel e Enter")}</div>
@@ -604,7 +608,7 @@ async function viewProfile(tab = "base", reload = false) {
       ${field("Descrição", `projects.${i}.description`, "textarea")}${chips("Ferramentas", `projects.${i}.tech`, "Ex.: Canva e Enter")}
       <div class="row end"><button class="btn ghost sm danger" data-del="projects.${i}">${icon("trash")} Remover</button></div></div>`).join("")}
     <button class="btn" data-add="projects">${icon("plus")} Adicionar projeto</button>`;
-  if (tab === "bank") body = `<div class="callout">${icon("brain")}<div>Anote <b>tudo</b> que você sabe ou já fez e que normalmente não entra no CV: cursos online, voluntariado, freelas, ferramentas, conquistas, hobbies úteis. O JobPilot usa o que combina com cada vaga.</div></div>
+  if (tab === "bank") body = `<div class="callout">${icon("brain")}<div>Anote <b>tudo</b> que você sabe ou já fez e que normalmente não entra no CV: cursos online, voluntariado, freelas, ferramentas, conquistas, hobbies úteis. O StampWise usa o que combina com cada vaga.</div></div>
     ${p.knowledgeBank.map((k, i) => `<div class="repeat">${field("O que você sabe ou fez", `knowledgeBank.${i}.text`, "textarea", "Ex.: Organizei a logística de um evento com 300 pessoas na comunidade")}
       ${chips("Palavras-chave", `knowledgeBank.${i}.tags`, "Ex.: logistics, events e Enter", null, "(ajudam a combinar com as vagas)")}<div class="row end"><button class="btn ghost sm danger" data-del="knowledgeBank.${i}">${icon("trash")} Remover</button></div></div>`).join("")}
     ${p.knowledgeBank.length ? "" : empty("brain", "Seu diferencial mora aqui", "Aquele curso, o trabalho voluntário, a planilha que você criou… Recrutador adora isso quando combina com a vaga.")}
@@ -614,7 +618,7 @@ async function viewProfile(tab = "base", reload = false) {
       <span class="muted small">ou arraste o arquivo para esta página, ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
     <textarea id="cvtext" rows="12" placeholder="Cole aqui o texto do CV…"></textarea><div class="row" style="margin-top:12px"><button class="btn primary" id="doimport">Ler texto e preencher perfil</button></div>`;
 
-  layout("profile", `<div class="pagehead"><div><span class="eyebrow">Meu perfil</span><h1 style="margin-top:6px">Tudo o que você sabe, <em class="s">num lugar só</em>.</h1>
+  layout("profile", `<div class="pagehead"><div><span class="eyebrow">Meu perfil</span><h1 style="margin-top:6px">Tudo o que você sabe, num lugar só.</h1>
       <p class="sub">A base de todos os seus currículos. Salva sozinho enquanto você escreve.</p></div>
     <div class="row"><span id="saved" class="saved on">${icon("check")} Salvo</span><button class="btn sm" id="saveprof">Salvar agora</button></div></div>
   <div class="card"><div class="strength"><div class="big">${st.score}%</div><div><div class="row"><b>Força do perfil</b><span class="spacer"></span><span class="tiny muted">${st.score >= 80 ? "Excelente" : st.score >= 60 ? "Bom" : "Pode melhorar"}</span></div>
@@ -745,7 +749,7 @@ async function viewSearch(kind = "job") {
   const roles = (state.profile?.targetRoles || []).slice(0, 6);
   const q = state.autoSearch || state.lastQuery?.[kind] || roles[0] || "";
   layout(isF ? "freelance" : "search", `<div class="pagehead"><div><span class="eyebrow">${isF ? "Freelance" : "Buscar vagas"}</span>
-      <h1 style="margin-top:6px">${isF ? "Projetos freelance <em class='s'>remotos</em>." : "Ache vagas que <em class='s'>combinam</em> com você."}</h1>
+      <h1 style="margin-top:6px">${isF ? "Projetos freelance remotos." : "Ache vagas que combinam com você."}</h1>
       <p class="sub">${isF ? "Encontre projetos e gere uma proposta a partir do seu perfil." : "Procuramos em vários sites de uma vez e mostramos primeiro as de melhor encaixe."}</p></div>
     ${isF ? "" : `<div class="row">${LOCAL ? "" : `<button type="button" class="btn" id="addlink">${icon("link")} Colar link</button>`}<button type="button" class="btn" id="addman">${icon("paste")} Colar vaga</button></div>`}</div>
   <form id="sf"><div class="searchbox"><div class="f">${icon("search")}<input name="keywords" required value="${esc(q)}" placeholder="${isF ? "Ex.: wordpress, logo, tradução" : "Cargo ou palavra-chave, ex.: barista"}" aria-label="O que você procura"></div>
@@ -814,7 +818,7 @@ async function viewJobs(kind = "job") {
   const f = state.jobFilter ||= { min: 0, onlyNew: true, visa: false, q: "" };
   const shown = jobs.filter((j) => (j.match_score || 0) >= f.min && (!f.onlyNew || !j.application) && (!f.visa || j.visa_sponsorship !== 0)
     && (!f.q || `${j.title} ${j.company}`.toLowerCase().includes(f.q.toLowerCase())));
-  layout("jobs", `<div class="pagehead"><div><span class="eyebrow">Vagas salvas</span><h1 style="margin-top:6px">${jobs.length} vaga${jobs.length === 1 ? "" : "s"} <em class="s">guardadas</em></h1>
+  layout("jobs", `<div class="pagehead"><div><span class="eyebrow">Vagas salvas</span><h1 style="margin-top:6px">${jobs.length} vaga${jobs.length === 1 ? "" : "s"} guardadas</h1>
       <p class="sub">Todas as vagas das suas buscas ficam aqui. Escolha as melhores e prepare o CV.</p></div>
     <div class="row">${LOCAL ? "" : `<button class="btn" id="addlink">${icon("link")} Colar link</button>`}<button class="btn" id="addman">${icon("paste")} Colar vaga</button></div></div>
   ${jobs.length ? `<div class="card row" id="filters" style="padding:12px 14px"><div style="flex:2;min-width:180px"><input id="fq" placeholder="Filtrar por cargo ou empresa" value="${esc(f.q)}"></div>
@@ -838,7 +842,7 @@ async function viewPipeline(openId) {
   const apps = await api("/api/applications");
   const of = (s) => apps.filter((a) => a.status === s || (s === "ready" && a.status === "draft"));
   const sent = apps.filter((a) => a.applied_at).length;
-  layout("pipeline", `<div class="pagehead"><div><span class="eyebrow">Candidaturas</span><h1 style="margin-top:6px">${sent} enviada${sent === 1 ? "" : "s"}, <em class="s">${apps.filter((a) => ["screening", "interview", "offer"].includes(a.status)).length} em andamento</em>.</h1>
+  layout("pipeline", `<div class="pagehead"><div><span class="eyebrow">Candidaturas</span><h1 style="margin-top:6px">${sent} enviada${sent === 1 ? "" : "s"}, ${apps.filter((a) => ["screening", "interview", "offer"].includes(a.status)).length} em andamento.</h1>
       <p class="sub">Toque numa candidatura para ver o CV, a carta e o histórico. No computador, arraste os cartões entre as colunas.</p></div>
     <div class="row"><button class="btn" id="addtrack">${icon("plus")} Registrar candidatura feita por fora</button></div></div>
   ${of("ready").length ? `<div class="callout gold">${icon("send")}<div>Você tem <b>${of("ready").length}</b> pronta${of("ready").length > 1 ? "s" : ""} para enviar. Abra, baixe o CV, envie no site da vaga e marque como enviada.</div></div>` : ""}
@@ -970,13 +974,13 @@ function prepHtml(p) {
 // ---------- conta / meus dados ----------
 async function viewAccount() {
   if (LOCAL) {
-    layout("account", `<div class="pagehead"><div><span class="eyebrow">Meus dados</span><h1 style="margin-top:6px">Seus dados ficam <em class="s">neste navegador</em>.</h1>
+    layout("account", `<div class="pagehead"><div><span class="eyebrow">Meus dados</span><h1 style="margin-top:6px">Seus dados ficam neste navegador.</h1>
         <p class="sub">Nada vai para servidor nenhum. Faça um backup de vez em quando — e use-o para levar tudo para outro computador.</p></div></div>
       ${billing() ? `<div class="card gold"><h3>${icon("star")} Plano grátis</h3><p style="margin-top:0">${plan().creditsLeft} de ${plan().freeCredits} candidaturas completas restantes.</p><button class="btn primary" data-upgrade>Conhecer o Pro</button></div>` : ""}
       <div class="card"><h3>${icon("download")} Backup</h3><p class="muted" style="margin-top:0">Um arquivo com o perfil, as vagas e as candidaturas.</p>
         <div class="row"><button class="btn primary" id="bexp">${icon("download")} Baixar backup</button><label class="btn" style="margin:0">${icon("upload")} Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div></div>
       <div class="card"><h3>${icon("trash")} Apagar conta</h3><p class="muted" style="margin-top:0">Remove a conta ${esc(state.me.email || "")}, o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar conta e dados</button></div>`);
-    $("#bexp").onclick = () => download(`jobpilot-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
+    $("#bexp").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
     $("#bimp").onchange = async (e) => {
       try { local.importData(await e.target.files[0].text()); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Backup restaurado ✓"); location.hash = "#/dashboard"; }
       catch (x) { fail(x); }
@@ -996,7 +1000,7 @@ async function viewAccount() {
     <form class="card" id="pwf"><h3>${icon("lock")} Trocar senha</h3><div class="grid g2"><div><label>Senha atual</label><input type="password" name="current" required autocomplete="current-password"></div>
       <div><label>Nova senha <span class="opt">(8 ou mais caracteres)</span></label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div></div>
       <div class="row" style="margin-top:14px"><button class="btn primary">Salvar nova senha</button></div></form>
-    <div class="card"><h3>${icon("upload")} Trazer dados da versão gratuita</h3><p class="muted" style="margin-top:0">Usou o JobPilot no navegador (versão sem conta)? Lá em <i>Meus dados → Baixar backup</i>, baixe o arquivo e envie aqui. Perfil, vagas e candidaturas vêm junto.</p>
+    <div class="card"><h3>${icon("upload")} Trazer dados da versão gratuita</h3><p class="muted" style="margin-top:0">Usou o StampWise no navegador (versão sem conta)? Lá em <i>Meus dados → Baixar backup</i>, baixe o arquivo e envie aqui. Perfil, vagas e candidaturas vêm junto.</p>
       <label class="btn" style="margin:0">${icon("upload")} Enviar arquivo de backup<input type="file" id="impl" accept=".json,application/json" hidden></label></div>
     <div class="card"><h3>${icon("download")} Seus dados (GDPR)</h3><p class="muted" style="margin-top:0">Baixe uma cópia de tudo o que guardamos sobre você.</p><a class="btn" href="/api/account/export">${icon("download")} Baixar meus dados</a>
       <p class="small muted" style="margin-bottom:0"><a href="privacy.html" target="_blank">Política de privacidade e termos</a></p></div>
@@ -1051,12 +1055,12 @@ async function viewHelp() {
     ["Por onde eu começo?", "Monte o perfil (envie o CV ou responda as perguntas), busque vagas e clique em “Preparar CV” nas que tiverem melhor encaixe. Depois abra a candidatura e siga os 4 passos."],
     ["O que é o “encaixe”?", "Uma nota de 0 a 100 que compara as palavras da vaga com o seu perfil. Acima de 70 é ótimo. Quanto mais completo o perfil, mais precisa a nota."],
     ["O CV inventa coisas?", "Não. Ele só usa o que você contou no perfil. O que a vaga pede e você não tem aparece como “faltando”, para você decidir."],
-    ["Por que o JobPilot não envia sozinho?", "LinkedIn, Indeed e a maioria dos sites proíbem robôs que se candidatam: contas são suspensas e recrutadores ignoram candidaturas em massa. Fazemos todo o trabalho e o último clique é seu."],
+    ["Por que o StampWise não envia sozinho?", "LinkedIn, Indeed e a maioria dos sites proíbem robôs que se candidatam: contas são suspensas e recrutadores ignoram candidaturas em massa. Fazemos todo o trabalho e o último clique é seu."],
     ["Como baixo o CV em PDF?", "Abra a candidatura → Passo 1 “Abrir CV” → no CV, clique em “Salvar PDF” (ou use Imprimir → Salvar como PDF)."],
     ["Já me candidatei por fora. Posso acompanhar aqui?", "Sim: em Candidaturas → “Registrar candidatura feita por fora”, ou abra uma vaga salva e clique em “Já me candidatei”. É grátis e sem limite."],
-    ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Aumenta a chance de resposta. O JobPilot avisa a hora e escreve o texto."],
+    ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Aumenta a chance de resposta. O StampWise avisa a hora e escreve o texto."],
   ];
-  layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 style="margin-top:6px">Como tirar o <em class="s">máximo</em> do JobPilot.</h1></div></div>
+  layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 style="margin-top:6px">Como tirar o máximo do StampWise.</h1></div></div>
   ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). Busca real de vagas, importação por link, PDF e e-mails automáticos estão na versão Pro com servidor.</div></div>` : ""}
   <div class="card faq">${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
   <div class="grid g2"><div class="card"><h3>${icon("flag")} Dicas para o mercado irlandês</h3><ul style="padding-left:18px;margin:0" class="stack">
@@ -1139,7 +1143,7 @@ function turboSteps(n) {
 }
 async function viewTurbo(arg) {
   if (!state.profile) state.profile = await api("/api/profile");
-  layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 style="margin-top:6px">Dezenas de candidaturas. <em class="s">Cada uma sob medida.</em></h1>
+  layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 style="margin-top:6px">Dezenas de candidaturas. Cada uma sob medida.</h1>
       <p class="sub">Escolha os cargos, a gente acha as vagas compatíveis, monta um CV e uma carta para cada uma ao mesmo tempo e envia. O que não dá para enviar sozinho vira uma fila rápida de 1 clique.</p></div></div>
     <div class="turbo card" id="turbo"></div>`);
   if (arg === "fila") return turboQueue(null);
@@ -1316,7 +1320,7 @@ function guaranteeCard(all) {
   const pct = Math.min(100, Math.round((s.applied / GUARANTEE.apps) * 100));
   const got = s.responded > 0;
   return `<div class="card guar"><div class="row"><span class="seal">${icon("shield", "lg")}</span><div style="flex:1;min-width:220px"><h3 style="margin:0">Garantia de resposta</h3>
-      <p class="small muted" style="margin:4px 0 0">Envie ${GUARANTEE.apps} candidaturas pelo JobPilot em ${GUARANTEE.days} dias. Se nenhuma empresa responder, nem com um “não”, devolvemos 100% do valor.</p></div></div>
+      <p class="small muted" style="margin:4px 0 0">Envie ${GUARANTEE.apps} candidaturas pelo StampWise em ${GUARANTEE.days} dias. Se nenhuma empresa responder, nem com um “não”, devolvemos 100% do valor.</p></div></div>
     ${got ? `<p class="small" style="margin:14px 0 0">${icon("check")} <b>Você já recebeu ${s.responded} resposta${s.responded > 1 ? "s" : ""}.</b> O método está funcionando: siga no ritmo.</p>`
       : `<div class="meter" style="margin-top:14px"><i style="width:${pct}%"></i></div><p class="tiny muted" style="margin:6px 0 0"><b>${s.applied}</b> de ${GUARANTEE.apps} candidaturas enviadas nos últimos ${GUARANTEE.days} dias. Registre no quadro cada resposta que chegar.${s.applied >= GUARANTEE.apps ? ` Chegou a ${GUARANTEE.days} dias sem nenhuma resposta? ${cfg().contactEmail ? `<a href="mailto:${esc(cfg().contactEmail)}?subject=Garantia%20de%20resposta">Peça o reembolso</a>` : "Fale com o suporte para o reembolso"}.` : ""}</p>`}</div>`;
 }

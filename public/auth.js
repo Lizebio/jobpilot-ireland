@@ -1,7 +1,7 @@
 // Tela de entrada "líquida": o painel da ilustração atravessa o cartão e a borda ondula como água.
 // Cada linha da borda anda com um pequeno atraso próprio (ondas suaves, não aleatórias linha a linha),
 // então a borda dobra em vez de quebrar. Sem bibliotecas: SVG + clip-path + requestAnimationFrame.
-import { icon, esc } from "./ui.js";
+import { icon, esc, brandLockup } from "./ui.js";
 
 const ROWS = 16;
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -40,48 +40,42 @@ function smoothPath(pts) {
 }
 
 export function art() {
-  // Ilustração original: céu, colinas irlandesas, cidade ao fundo, avião de papel em voo e cartões de CV flutuando.
+  // Ilustração própria: o anúncio da vaga, o CV feito para ele (com as palavras da vaga marcadas)
+  // e o carimbo de candidatura enviada. É o produto, sem paisagem genérica.
   return `<svg class="ill" viewBox="0 0 420 380" aria-hidden="true">
-  <defs>
-    <radialGradient id="ausky" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#fbf7ec"/><stop offset="1" stop-color="#dcebe0"/></radialGradient>
-    <clipPath id="auclip"><circle cx="210" cy="190" r="158"/></clipPath>
-    <linearGradient id="auhill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d7a52"/><stop offset="1" stop-color="#1f5c3e"/></linearGradient>
-  </defs>
-  <circle cx="210" cy="190" r="174" fill="#e3ede4" opacity=".55" class="halo"/>
-  <circle cx="210" cy="190" r="158" fill="url(#ausky)"/>
-  <g clip-path="url(#auclip)">
-    <circle class="sun" cx="282" cy="118" r="24" fill="#e9b949"/>
-    <g class="cloud c1" fill="#fff"><ellipse cx="120" cy="96" rx="30" ry="11"/><ellipse cx="140" cy="88" rx="18" ry="12"/></g>
-    <g class="cloud c2" fill="#fff" opacity=".85"><ellipse cx="300" cy="168" rx="26" ry="9"/><ellipse cx="314" cy="161" rx="15" ry="10"/></g>
-    <g fill="#b9d2c1">
-      <rect x="96" y="220" width="22" height="46" rx="2"/><rect x="122" y="206" width="16" height="60" rx="2"/><rect x="142" y="228" width="26" height="38" rx="2"/>
-      <path d="M190 266 L194 150 L198 266 Z"/><rect x="206" y="214" width="20" height="52" rx="2"/><rect x="230" y="232" width="30" height="34" rx="2"/>
-      <rect x="264" y="210" width="14" height="56" rx="2"/><rect x="282" y="226" width="24" height="40" rx="2"/>
-      <path d="M150 266 q60 -38 120 0" fill="none" stroke="#b9d2c1" stroke-width="5"/>
-    </g>
-    <path d="M40 262 C110 232 170 250 230 246 C290 242 330 226 390 238 L390 360 L40 360 Z" fill="#9cc5a9"/>
-    <path d="M40 290 C120 258 200 296 270 276 C320 262 360 268 390 278 L390 360 L40 360 Z" fill="#5f9b77"/>
-    <path d="M40 318 C130 292 220 330 300 306 C340 296 370 300 390 306 L390 360 L40 360 Z" fill="url(#auhill)"/>
-    <g class="clover" transform="translate(300 312)"><path d="M0 0 q2 12 -3 20" stroke="#f4f1ea" stroke-width="2" fill="none"/>
-      <circle cx="-5" cy="-4" r="5" fill="#f4f1ea"/><circle cx="5" cy="-4" r="5" fill="#f4f1ea"/><circle cx="0" cy="-11" r="5" fill="#f4f1ea"/></g>
+  <defs><path id="swring" d="M330 226 a44 44 0 1 1 -0.1 0"/></defs>
+  <g class="pg s-ad" transform="rotate(5 300 150)">
+    <rect x="214" y="40" width="176" height="210" rx="6" fill="#fffdf7" stroke="#e0dacb"/>
+    <text x="232" y="70" font-family="Geist Mono, monospace" font-size="9.5" letter-spacing="1.2" fill="#6b675b">VAGA · DUBLIN 2</text>
+    <text x="232" y="92" font-family="Bricolage, sans-serif" font-weight="700" font-size="15" fill="#17160f">Customer Support</text>
+    <rect x="232" y="108" width="132" height="5" rx="2.5" fill="#ece7dc"/><rect x="232" y="120" width="118" height="5" rx="2.5" fill="#ece7dc"/>
+    <rect x="232" y="136" width="52" height="14" rx="3" fill="#fbecc4"/><text x="238" y="146" font-family="Geist, sans-serif" font-size="9" font-weight="600" fill="#6b4e00">Zendesk</text>
+    <rect x="290" y="136" width="36" height="14" rx="3" fill="#fbecc4"/><text x="296" y="146" font-family="Geist, sans-serif" font-size="9" font-weight="600" fill="#6b4e00">CRM</text>
+    <rect x="232" y="160" width="126" height="5" rx="2.5" fill="#ece7dc"/><rect x="232" y="172" width="96" height="5" rx="2.5" fill="#ece7dc"/>
   </g>
-  <path id="auroute" class="trail" d="M70 210 C70 120 170 70 250 92 C330 114 352 196 300 226 C250 256 196 214 224 168 C246 132 316 118 360 70"
-    fill="none" stroke="#e8582b" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round" opacity=".55"/>
-  <g class="plane">
-    <path d="M-14 -9 L16 0 L-14 9 L-7 0 Z" fill="#e8582b"/><path d="M-7 0 L16 0 L-10 5 Z" fill="#b8411d"/>
-    <animateMotion dur="9s" repeatCount="indefinite" rotate="auto" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href="#auroute"/></animateMotion>
+  <g class="pg s-cv" transform="rotate(-4 140 210)">
+    <rect x="40" y="70" width="200" height="262" rx="6" fill="#fff" stroke="#d8d0bd"/>
+    <text x="60" y="104" font-family="Bricolage, sans-serif" font-weight="700" font-size="17" fill="#17160f">Ana Souza</text>
+    <text x="60" y="120" font-family="Geist, sans-serif" font-size="9.5" fill="#6b675b">Dublin · Stamp 1G · ana@email.ie</text>
+    <rect x="60" y="132" width="160" height="1" fill="#e0dacb"/>
+    <text x="60" y="150" font-family="Geist Mono, monospace" font-size="8.5" letter-spacing="1.2" fill="#1d5439">EXPERIENCE</text>
+    <rect x="60" y="160" width="140" height="5" rx="2.5" fill="#ece7dc"/>
+    <rect x="60" y="172" width="44" height="12" rx="3" class="hl" fill="#fbecc4"/><rect x="108" y="175" width="96" height="5" rx="2.5" fill="#ece7dc"/>
+    <rect x="60" y="192" width="124" height="5" rx="2.5" fill="#ece7dc"/>
+    <rect x="60" y="204" width="30" height="12" rx="3" class="hl" fill="#fbecc4"/><rect x="94" y="207" width="100" height="5" rx="2.5" fill="#ece7dc"/>
+    <text x="60" y="238" font-family="Geist Mono, monospace" font-size="8.5" letter-spacing="1.2" fill="#1d5439">SKILLS</text>
+    <rect x="60" y="248" width="150" height="5" rx="2.5" fill="#ece7dc"/><rect x="60" y="260" width="112" height="5" rx="2.5" fill="#ece7dc"/>
+    <rect x="60" y="284" width="64" height="5" rx="2.5" fill="#cfc7b4"/><rect x="60" y="296" width="132" height="5" rx="2.5" fill="#ece7dc"/>
   </g>
-  <g class="card k1"><rect x="16" y="226" width="92" height="112" rx="12" fill="#fff" stroke="#e0dacb"/>
-    <rect x="28" y="240" width="40" height="7" rx="3.5" fill="#17160f"/><rect x="28" y="255" width="66" height="5" rx="2.5" fill="#ece7dc"/>
-    <rect x="28" y="266" width="58" height="5" rx="2.5" fill="#ece7dc"/><rect x="28" y="277" width="62" height="5" rx="2.5" fill="#ece7dc"/>
-    <rect x="28" y="294" width="30" height="5" rx="2.5" fill="#cfc7b4"/><rect x="28" y="305" width="54" height="5" rx="2.5" fill="#ece7dc"/>
-    <circle cx="96" cy="234" r="13" fill="#1f5c3e"/><path d="m90 234 4 4 8-8" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
-  <g class="card k2"><rect x="300" y="30" width="104" height="40" rx="20" fill="#17160f"/>
-    <circle cx="322" cy="50" r="11" fill="none" stroke="#3b3a31" stroke-width="4"/><circle cx="322" cy="50" r="11" fill="none" stroke="#e9b949" stroke-width="4" stroke-dasharray="64 69" transform="rotate(-90 322 50)" stroke-linecap="round"/>
-    <text x="340" y="55" font-family="Bricolage, sans-serif" font-weight="700" font-size="15" fill="#f4f1ea">92% fit</text></g>
-  <g class="card k3"><rect x="296" y="300" width="112" height="38" rx="19" fill="#fff" stroke="#e0dacb"/>
-    <circle cx="316" cy="319" r="6" fill="#e9b949"/><text x="328" y="324" font-family="Geist, sans-serif" font-weight="600" font-size="12.5" fill="#17160f">Entrevista 10h</text></g>
-  <g class="bub" fill="#fff"><circle cx="64" cy="120" r="6"/><circle cx="380" cy="230" r="4"/><circle cx="352" cy="120" r="7"/><circle cx="96" cy="58" r="3.5"/><circle cx="170" cy="360" r="5"/></g>
+  <g class="stamp">
+    <circle cx="330" cy="270" r="54" fill="none" stroke="#1d5439" stroke-width="3"/>
+    <circle cx="330" cy="270" r="47" fill="none" stroke="#1d5439" stroke-width="1"/>
+    <text font-family="Geist Mono, monospace" font-size="9.6" font-weight="600" letter-spacing="2.6" fill="#1d5439"><textPath href="#swring">ENVIADA · STAMPWISE · IRELAND ·</textPath></text>
+    <path d="M310 270l13 13 25-27" fill="none" stroke="#1d5439" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g class="pill"><rect x="22" y="22" width="122" height="36" rx="18" fill="#123826"/>
+    <circle cx="42" cy="40" r="9" fill="none" stroke="#2c5a43" stroke-width="3.5"/><circle cx="42" cy="40" r="9" fill="none" stroke="#e9b949" stroke-width="3.5" stroke-dasharray="49 57" transform="rotate(-90 42 40)" stroke-linecap="round"/>
+    <text x="58" y="45" font-family="Bricolage, sans-serif" font-weight="700" font-size="13.5" fill="#f4f1ea">87% encaixe</text></g>
 </svg>`;
 }
 
@@ -98,7 +92,7 @@ export function mountAuth(root, opts) {
   const { local = false, inviteRequired = false, freeCredits = 3, billing = false, contactEmail = "", appUrl = "", mail = false, resetToken = "" } = opts;
   let mode = opts.mode === "login" ? "login" : "register";
   const year = new Date().getFullYear();
-  const brand = `<span class="au-brand"><span class="mark">${icon("plane")}</span><span><b>JobPilot</b><small>Ireland</small></span></span>`;
+  const brand = `<span class="au-brand">${brandLockup()}</span>`;
   const resetForm = `<form class="au-form" data-form="reset" novalidate>
       <span class="au-kicker">Recuperar acesso</span><h2>Senha nova</h2>
       <p class="au-lead">Escolha uma senha nova. Depois disso você entra direto, e os outros aparelhos saem da conta.</p>
@@ -127,8 +121,8 @@ export function mountAuth(root, opts) {
             ${field({ name: "femail", label: "E-mail", type: "email", auto: "email", ph: "voce@email.com" })}<p class="au-err" role="alert"></p>
             <button class="au-btn" type="submit"><span class="t">Enviar link</span>${icon("mail")}</button></form>
             <div class="au-sent" hidden><p class="au-lead">${icon("check")} Pronto. Se houver uma conta com esse e-mail, o link chega em instantes. Olhe também a caixa de spam.</p></div>`
-        : `<p class="au-lead">Escreva para ${contactEmail ? `<a href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20JobPilot">${esc(contactEmail)}</a>` : "o suporte"} com o e-mail da sua conta. Respondemos com uma senha temporária, e você troca por uma nova em Conta.</p>
-           ${contactEmail ? `<a class="au-btn" href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20JobPilot"><span class="t">Escrever para o suporte</span>${icon("mail")}</a>` : ""}`}
+        : `<p class="au-lead">Escreva para ${contactEmail ? `<a href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20StampWise">${esc(contactEmail)}</a>` : "o suporte"} com o e-mail da sua conta. Respondemos com uma senha temporária, e você troca por uma nova em Conta.</p>
+           ${contactEmail ? `<a class="au-btn" href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20StampWise"><span class="t">Escrever para o suporte</span>${icon("mail")}</a>` : ""}`}
       <p class="au-swap"><button type="button" class="au-link strong" data-back>← Voltar para entrar</button></p></div>`;
   const regForm = `<form class="au-form" data-form="register" novalidate>
       <span class="au-kicker">Comece grátis</span><h2>Criar conta</h2>
@@ -153,8 +147,8 @@ export function mountAuth(root, opts) {
       <section class="au-pane" data-pane="login" aria-label="Entrar">${resetToken ? resetForm : ""}${loginForm}</section>
       <div class="au-cover" aria-hidden="true">
         <div class="au-art">${brand}${art()}
-          <p class="au-say"><span data-say="login">Suas candidaturas <em class="s">esperam por você.</em></span><span data-say="register">Um CV <em class="s">sob medida</em> para cada vaga.</span></p>
-          <small class="au-copy">© ${year} JobPilot Ireland${local ? " · conta neste navegador" : ""}</small></div>
+          <p class="au-say"><span data-say="login">Suas candidaturas esperam por você.</span><span data-say="register">Um CV sob medida para cada vaga.</span></p>
+          <small class="au-copy">© ${year} StampWise${local ? " · conta neste navegador" : ""}</small></div>
         <div class="au-mid">${brand}</div>
       </div>
       <p class="au-help">${contactEmail ? `Problemas para entrar? <a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : `<a href="privacy.html">Privacidade e termos</a>`}${local && appUrl ? ` · <a href="${esc(appUrl)}">Já é Pro? Entre aqui</a>` : ""}</p>

@@ -1,4 +1,4 @@
-# Pesquisa de mercado: JobPilot Ireland (dezembro de 2026)
+# Pesquisa de mercado: StampWise (dezembro de 2026)
 
 Resumo do que a pesquisa em notícias, pesquisas de recrutamento e avaliações públicas mostrou, e como isso virou produto.
 

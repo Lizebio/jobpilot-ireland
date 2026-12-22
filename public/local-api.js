@@ -30,6 +30,7 @@ async function feedSearch(keywords, location) {
 }
 export async function feedInfo() { try { const ix = await feedIndex(); return { count: ix.count, companies: ix.companies, updated_at: ix.updated_at }; } catch { return null; } }
 
+// As chaves antigas ficam como estão para não apagar os dados de quem já usa.
 const KEY = "jobpilot-data-v1";
 const GHOST_DAYS = 21;
 const FOLLOWUP_DAYS = 7;

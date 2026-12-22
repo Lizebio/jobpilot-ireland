@@ -32,11 +32,13 @@ if (index.count < 50) {
   // Proteção: uma falha geral das APIs não pode publicar um feed vazio.
   const prev = await readFile(`${out}/index.json`, "utf8").catch(() => null);
   if (prev) { console.log("Poucas vagas: mantendo o feed anterior."); process.exit(0); }
-  if (index.count === 0) { console.error("Nenhuma vaga encontrada."); process.exit(1); }
+  console.error("Poucas vagas: algo falhou nas fontes."); process.exit(1); // o workflow reaproveita o feed publicado
 }
 await mkdir(out, { recursive: true });
 await writeFile(`${out}/index.json`, JSON.stringify(index));
 await Promise.all(shards.map((s, i) => writeFile(`${out}/d-${i}.json`, JSON.stringify(s))));
 const bySector = index.jobs.reduce((a, j) => ((a[j.sector] = (a[j.sector] || 0) + 1), a), {});
+// Resumo pequeno para a página inicial (contador de vagas sem baixar o índice inteiro).
+await writeFile(`${out}/meta.json`, JSON.stringify({ updated_at: index.updated_at, count: index.count, companies: index.companies, sectors: bySector }));
 console.log("Por área:", JSON.stringify(bySector));
 console.log(`Com e-mail de candidatura: ${index.jobs.filter((j) => j.apply_email).length}`);

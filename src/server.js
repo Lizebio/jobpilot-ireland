@@ -2,7 +2,7 @@ import express from "express";
 import crypto from "node:crypto";
 import path from "node:path";
 import { db, one, all, run } from "./db.js";
-import { providers, importFromUrl } from "./providers/index.js";
+import { providers, importFromUrl, feedInfo } from "./providers/index.js";
 import { pickApplyEmail } from "./feed.js";
 import * as ai from "./ai.js";
 import { renderCV, renderLetter } from "./render.js";
@@ -156,7 +156,7 @@ app.post("/api/auth/register", rateLimit, wrap((req, res) => {
   if (validInvite) grant(mail, "invite");
   startSession(res, lastInsertRowid);
   const site = appUrl() || origin(req);
-  sendMail({ to: mail, subject: "Bem-vindo ao JobPilot Ireland", html: mailLayout(`Bem-vindo, ${name.trim().split(" ")[0]}!`,
+  sendMail({ to: mail, subject: "Bem-vindo ao StampWise", html: mailLayout(`Bem-vindo, ${name.trim().split(" ")[0]}!`,
     `<p>Sua conta está pronta. Em 3 passos você chega ao primeiro CV sob medida:</p><ol><li>Envie seu CV (ou comece do zero).</li><li>Diga seu visto e as vagas que procura.</li><li>Ligue o <b>piloto automático</b>: ele busca vagas todo dia e deixa CV e carta prontos.</li></ol>`,
     { url: site + "/#/start", label: "Montar meu perfil" }) });
   res.json({ ok: true });
@@ -173,7 +173,7 @@ app.post("/api/auth/forgot", rateLimit, wrap(async (req, res) => {
     const token = crypto.randomBytes(24).toString("base64url");
     run("DELETE FROM password_resets WHERE user_id=? OR expires_at < datetime('now')", u.id);
     run("INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES(?,?,datetime('now','+1 hour'))", sha(token), u.id);
-    await sendMail({ to: u.email, subject: "Redefinir sua senha do JobPilot", html: mailLayout("Vamos criar uma senha nova",
+    await sendMail({ to: u.email, subject: "Redefinir sua senha do StampWise", html: mailLayout("Vamos criar uma senha nova",
       `<p>Oi, ${mailEsc(u.name.split(" ")[0])}. Alguém (provavelmente você) pediu para redefinir a senha. O link vale por 1 hora e só funciona uma vez.</p><p>Se não foi você, ignore este e-mail: nada muda.</p>`,
       { url: `${appUrl() || origin(req)}/#/nova-senha/${token}`, label: "Criar senha nova" }) });
   }
@@ -237,7 +237,7 @@ app.get("/api/account/export", session, (req, res) => {
     applications: apps,
     events: apps.length ? all(`SELECT * FROM events WHERE application_id IN (${apps.map(() => "?").join(",")})`, ...apps.map((a) => a.id)) : [],
   };
-  res.setHeader("Content-Disposition", `attachment; filename="jobpilot-dados-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.setHeader("Content-Disposition", `attachment; filename="stampwise-dados-${new Date().toISOString().slice(0, 10)}.json"`);
   res.json(data);
 });
 // Traz os dados da versão gratuita do navegador (backup JSON do GitHub Pages) para a conta.
@@ -367,6 +367,7 @@ function saveJob(uid, kind, j, profile) {
   return one("SELECT * FROM jobs WHERE user_id=? AND source=? AND external_id=?", uid, j.source, j.external_id);
 }
 
+app.get("/api/feed-info", wrap(async (req, res) => res.json((await feedInfo()) || {})));
 app.get("/api/sources", auth, (req, res) =>
   res.json(providers.map((p) => ({ id: p.id, label: p.label, kind: p.kind, enabled: p.enabled() }))));
 
@@ -476,7 +477,7 @@ function followupDue(a) {
 
 // ---------- Envio automático por e-mail ----------
 // Para vagas que pedem "mande seu CV para fulano@empresa": envia do nosso SMTP como
-// "Nome via JobPilot", com Responder-para no e-mail da pessoa, a carta no corpo e o CV em PDF anexado.
+// "Nome via StampWise", com Responder-para no e-mail da pessoa, a carta no corpo e o CV em PDF anexado.
 // Travas: só para e-mails de recrutamento, nunca repete, 1 por empresa a cada 30 dias e limite diário.
 const AUTOSEND_MAX = Number(process.env.AUTOSEND_MAX || 30);
 const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
@@ -523,7 +524,7 @@ async function sendApplication(uid, appId, { auto = false } = {}) {
     const pdf = await cvPdf(d.cv_data, profile);
     ok = await sendMail({
       to: chk.to, subject, html, text: body, replyTo,
-      from: `"${String(p.name).replace(/["\\\r\n]/g, "")} via JobPilot" <${fromAddress()}>`,
+      from: `"${String(p.name).replace(/["\\\r\n]/g, "")} via StampWise" <${fromAddress()}>`,
       attachments: [{ filename: pdfName(p.name), content: pdf, contentType: "application/pdf" }],
     });
   } catch (e) { console.error("envio:", e.message); }
@@ -784,7 +785,7 @@ async function digest(user, s) {
   if (!mailEnabled || (!s.prepared.length && !sent.length && !s.goodMatches && !s.followups)) return;
   const site = appUrl();
   if (!site) return console.error("[mail] defina APP_URL para os links do resumo diário");
-  const li = (x) => `<li><b>${mailEsc(x.title)}</b>${x.company ? ` · ${mailEsc(x.company)}` : ""} <span style="color:#1f5c3e">(${x.score}% de encaixe)</span></li>`;
+  const li = (x) => `<li><b>${mailEsc(x.title)}</b>${x.company ? ` · ${mailEsc(x.company)}` : ""} <span style="color:#1d5439">(${x.score}% de encaixe)</span></li>`;
   const parts = [];
   if (sent.length) parts.push(`<p><b>${sent.length} candidatura(s) enviadas automaticamente</b> por e-mail, com CV em PDF e carta sob medida. As respostas chegam direto no seu e-mail:</p><ul>${sent.map(li).join("")}</ul>`);
   const waiting = s.prepared.filter((p) => !sent.some((x) => x.id === p.id));
@@ -797,7 +798,7 @@ async function digest(user, s) {
     : waiting.length ? `${waiting.length} candidatura(s) prontas para enviar hoje` : `${s.goodMatches} vaga(s) nova(s) com bom encaixe`;
   const toPipe = sent.length || waiting.length;
   await sendMail({ to: user.email, subject,
-    html: mailLayout(`Bom dia, ${user.name.split(" ")[0]}!`, parts.join("") + `<p style="font-size:13px;color:#8a8679">Para mudar ou desligar, abra o Piloto automático no app.</p>`,
+    html: mailLayout(`Bom dia, ${user.name.split(" ")[0]}!`, parts.join("") + `<p style="font-size:13px;color:#6b675b">Para mudar ou desligar, abra o Piloto automático no app.</p>`,
       { url: `${site}/#/${toPipe ? "pipeline" : "search"}`, label: toPipe ? "Abrir candidaturas" : "Ver as vagas" }) });
 }
 
@@ -815,4 +816,4 @@ if (TICK > 0) setInterval(() => autopilotTick().catch((e) => console.error("pilo
 
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
-app.listen(PORT, () => console.log(`JobPilot IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));
+app.listen(PORT, () => console.log(`StampWise IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));

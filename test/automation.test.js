@@ -154,7 +154,7 @@ describe("envio automático por e-mail", () => {
       const msg = (await req("GET", "/api/test/outbox")).json.at(-1);
       assert.equal(msg.to, "jobs@grafton-coffee.example");
       assert.equal(msg.replyTo, email);
-      assert.match(msg.from, /^"Ana Lima via JobPilot" </);
+      assert.match(msg.from, /^"Ana Lima via StampWise" </);
       assert.equal(msg.attachments[0].filename, "Ana_Lima_CV.pdf");
       assert.ok(msg.attachments[0].size > 1500);
       assert.match(msg.text, /Dear/);

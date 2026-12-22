@@ -50,3 +50,15 @@ const P = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
 };
 export const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ""}</svg>`;
+
+// Símbolo StampWise: selo postal perfurado com um visto. Desenho próprio, legível em 16 px.
+let markN = 0;
+export function logoMark(cls = "") {
+  const id = `swm${++markN}`;
+  const holes = [6, 11, 16, 21, 26].flatMap((p) => [[p, 2], [p, 30], [2, p], [30, p]]);
+  return `<svg class="logo-mark ${cls}" viewBox="0 0 32 32" aria-hidden="true"><defs><mask id="${id}"><rect width="32" height="32" fill="#fff"/>${holes.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.75" fill="#000"/>`).join("")}</mask></defs>
+  <rect x="2" y="2" width="28" height="28" rx="2.5" fill="currentColor" mask="url(#${id})"/>
+  <rect x="6.2" y="6.2" width="19.6" height="19.6" rx="1.2" fill="none" stroke="var(--mark-line, #e9b949)" stroke-opacity=".38" stroke-width=".9"/>
+  <path d="M10.4 16.4l3.8 3.8 7.6-8.4" fill="none" stroke="var(--mark-tick, #e9b949)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+export const brandLockup = (sub = "Ireland") => `<span class="mark">${logoMark()}</span><span class="word"><b>Stamp<i>Wise</i></b>${sub ? `<small>${sub}</small>` : ""}</span>`;

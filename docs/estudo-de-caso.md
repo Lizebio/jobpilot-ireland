@@ -1,4 +1,4 @@
-# Estudo de caso — JobPilot Ireland
+# Estudo de caso — StampWise
 
 Documento de produto: para quem é, contra o que compete, o que cobrar e por que a interface é do jeito que é.
 

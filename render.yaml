@@ -2,7 +2,7 @@
 # O plano "starter" é o mínimo que aceita disco (o gratuito apaga os dados a cada deploy).
 services:
   - type: web
-    name: jobpilot-ireland
+    name: stampwise
     runtime: node
     plan: starter
     region: frankfurt

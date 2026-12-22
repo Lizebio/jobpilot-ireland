@@ -14,7 +14,7 @@ const VISA_LABEL = {
 
 const STYLES = {
   classic: { font: "Georgia, 'Times New Roman', serif", accent: "#1f2937" },
-  modern: { font: "'Helvetica Neue', Arial, sans-serif", accent: "#0f766e" },
+  modern: { font: "'Helvetica Neue', Arial, sans-serif", accent: "#1d5439" },
 };
 
 const page = (title, body, st) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
@@ -33,7 +33,7 @@ ul { margin: 3px 0 8px 18px; padding: 0; } li { margin: 1.5px 0; }
 .item { break-inside: avoid; margin-bottom: 4px; }
 a { color: inherit; text-decoration: none; }
 .toolbar { position: fixed; top: 10px; right: 10px; font-family: system-ui; }
-.toolbar button, .toolbar a { background: #0f766e; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-left: 6px; }
+.toolbar button, .toolbar a { background: #1d5439; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-left: 6px; }
 @media print { .toolbar { display: none; } body { padding: 0; } }
 </style></head><body>
 <div class="toolbar"><button onclick="tpl('classic')">Clássico</button><button onclick="tpl('modern')">Moderno</button><button onclick="print()">Salvar PDF</button></div>
