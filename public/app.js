@@ -1255,9 +1255,10 @@ async function viewHelp() {
   <div class="card" id="extensao"><div class="row"><h3 style="margin:0">${icon("sparkle")} Extensão para Chrome e Edge</h3><span class="spacer"></span>${EXT.on ? `<span class="tag ok">${icon("check")} instalada</span>` : ""}</div>
     <p class="muted">Preenche os formulários das empresas com o seu perfil e anexa o CV e a carta da vaga. E captura vagas do LinkedIn, Indeed e IrishJobs com 1 clique.</p>
     ${EXT.on ? `<p class="small" style="margin:0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
+      : SITE.extensionStoreUrl ? `<a class="btn primary" href="${esc(SITE.extensionStoreUrl)}" target="_blank" rel="noopener">${icon("download")} Instalar da Chrome Web Store</a>`
       : `<ol class="small" style="margin:0 0 12px;padding-left:20px"><li>Baixe o arquivo e descompacte (clique com o botão direito → Extrair tudo).</li><li>No Chrome, abra <b>chrome://extensions</b> e ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li><li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li><li>Volte aqui e recarregue a página.</li></ol>
       <a class="btn primary" href="stampwise-extension.zip" download>${icon("download")} Baixar a extensão</a>`}</div>
-  ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). Busca real de vagas, importação por link, PDF e e-mails automáticos estão na versão Pro com servidor.</div></div>` : ""}
+  ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). As vagas reais e o CV em PDF funcionam aqui. Importar vaga por link, alertas e envio automático por e-mail precisam da versão com servidor.</div></div>` : ""}
   <div class="card faq">${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
   <div class="grid g2"><div class="card"><h3>${icon("flag")} Dicas para o mercado irlandês</h3><ul style="padding-left:18px;margin:0" class="stack">
     <li>CV de no máximo 2 páginas, sem foto, data de nascimento ou estado civil.</li>

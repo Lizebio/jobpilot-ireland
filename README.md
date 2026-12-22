@@ -197,7 +197,7 @@ test/                   Testes (node:test)
 4. **E-mail**: `SMTP_URL` e `MAIL_FROM` num domínio seu com SPF e DKIM; para ler as respostas das empresas, `INBOUND_DOMAIN` e `INBOUND_SECRET` no provedor (Postmark, Mailgun…).
 5. **Dados legais**: `CONTACT_EMAIL`, `LEGAL_NAME`, `LEGAL_ADDRESS` (servidor) e os mesmos campos em `public/site-config.js` (versão do navegador), mais `alertsApi`/`appUrl` apontando para o servidor.
 6. **Mais vagas**: chaves do Jooble e do Careerjet (`JOOBLE_API_KEY`, `CAREERJET_AFFID`).
-7. **Chrome Web Store**: conta de desenvolvedor (taxa única de US$ 5) para publicar a extensão e instalar com 1 clique.
+7. **Chrome Web Store**: conta de desenvolvedor (taxa única de US$ 5) para publicar a extensão e instalar com 1 clique. Textos, imagens e justificativas já estão prontos em [docs/chrome-web-store](docs/chrome-web-store/README.md).
 
 ## Próximos passos sugeridos
 

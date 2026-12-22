@@ -54,8 +54,8 @@ async function run(BASE, label) {
   });
   const errs = [];
   // Sites de vaga simulados (nada sai para a internet).
-  await ctx.route("https://boards.greenhouse.io/**", (r) => r.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(FIX, "greenhouse.html"), "utf8") }));
-  await ctx.route("https://www.irishjobs.ie/**", (r) => r.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(FIX, "irishjobs.html"), "utf8") }));
+  await ctx.route("https://boards.greenhouse.io/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(FIX, "greenhouse.html"), "utf8") }));
+  await ctx.route("https://www.irishjobs.ie/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(FIX, "irishjobs.html"), "utf8") }));
   let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent("serviceworker");
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => errs.push(e.message));
