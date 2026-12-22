@@ -3,3 +3,4 @@ data/
 .env
 _site/
 feed-out/
+*.log
