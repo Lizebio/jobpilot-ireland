@@ -87,7 +87,7 @@ describe("e-mail: conta, alertas e respostas", () => {
     const conf = (await outbox(req)).findLast((x) => x.to === email);
     assert.match(conf.subject, /Confirme seu alerta/);
     const ct = linkIn(conf, /confirm\?t=([\w.-]+)/);
-    assert.equal((await req("GET", `/api/alerts/confirm?t=${ct.replace(/.$/, "x")}`)).status, 410, "token adulterado não confirma");
+    assert.equal((await req("GET", `/api/alerts/confirm?t=${ct.slice(0, -1) + (ct.endsWith("x") ? "y" : "x")}`)).status, 410, "token adulterado não confirma");
     assert.equal((await req("GET", `/api/alerts/confirm?t=${ct}`)).status, 200);
     assert.equal((await req("POST", "/api/test/alerts-tick")).json.sent, 1);
     const digest = (await outbox(req)).findLast((x) => x.to === email);
