@@ -64,11 +64,11 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `SMTP_URL`, `MAIL_FROM` | Envio de e-mails (ex.: `smtp://usuario:senha@smtp-relay.brevo.com:587`). Sem isso, recuperar senha é pelo suporte |
 | `AUTOPILOT_HOURS`, `AUTOPILOT_MAX_PREPARE` | Intervalo do piloto automático (padrão 24 h) e quantas candidaturas ele prepara por vez (padrão 5) |
 | `AUTOSEND_MAX` | Máximo de candidaturas enviadas por e-mail por pessoa a cada 24 h (padrão 30). Para entregar bem, use `MAIL_FROM` num domínio seu com SPF e DKIM |
-| `EMPLOYER_BOARDS` | Lista de páginas de carreira, ex. `greenhouse:stripe,lever:empresa,ashby:empresa`. Vazio = lista padrão de empresas com escritório na Irlanda; `0` desliga |
+| `FEED_URL` | Pasta do feed de vagas reais (padrão: o feed publicado no GitHub Pages, atualizado todo dia por `scripts/fetch-jobs.mjs`). `FEED=0` desliga |
 | `JOOBLE_API_KEY` | Chave grátis em jooble.org/api/about. É a melhor cobertura da Irlanda |
 | `CAREERJET_AFFID` | ID de afiliado grátis do Careerjet |
-| `DEMO_JOBS=0` | Esconde as vagas de exemplo |
-| `JOB_SOURCES` | Liga só as fontes listadas, ex. `boards,jooble,careerjet` (vazio = todas) |
+| `DEMO_JOBS=1` | Mostra vagas de exemplo fictícias (só para testes; desligado por padrão) |
+| `JOB_SOURCES` | Liga só as fontes listadas, ex. `feed,jooble,careerjet` (vazio = todas) |
 | `GHOST_DAYS` | Dias até marcar "Sem resposta" (padrão 21) |
 | `INVITE_CODES` | Códigos de acesso exigidos no cadastro (vazio = cadastro aberto) |
 | `PAYMENT_LINK_URL` | Link de pagamento do Stripe. Ligado, só quem paga (ou foi liberado) usa o app |
@@ -151,7 +151,8 @@ src/server.js           API REST, auth, acesso pago, admin, candidaturas, estat�
 src/ai.js               Claude (structured outputs) com fallback heurístico
 src/heuristic.js        Lógica sem IA (match, CV, carta, entrevista, follow-up); usada também no navegador
 src/providers/index.js  Fontes de vagas + importação por link (JSON-LD)
-src/providers/boards.js Páginas de carreira (Greenhouse, Lever, Ashby), sem chave
+src/feed.js             Vagas reais: APIs públicas (Greenhouse, Lever, Ashby, SmartRecruiters), busca e área
+scripts/fetch-jobs.mjs  Robô diário que monta o feed publicado com o site
 src/mail.js             E-mails (SMTP) com modelo visual
 src/pdf.js              CV em PDF (download e anexo das candidaturas por e-mail)
 src/render.js           CV/carta em HTML A4 (salvar PDF)

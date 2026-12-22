@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { db, one, all, run } from "./db.js";
 import { providers, importFromUrl } from "./providers/index.js";
+import { pickApplyEmail } from "./feed.js";
 import * as ai from "./ai.js";
 import { renderCV, renderLetter } from "./render.js";
 import { verifyStripeSignature } from "./stripe.js";
@@ -361,7 +362,7 @@ function saveJob(uid, kind, j, profile) {
        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(user_id,source,external_id) DO UPDATE SET title=excluded.title, description=excluded.description, salary=excluded.salary`,
     uid, kind, j.source, j.external_id || crypto.randomUUID(), j.title || "Sem título", j.company || null, j.location || null, j.url || null,
-    j.apply_email || (j.description || "").match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0] || null,
+    j.apply_email || pickApplyEmail(j.description || "", j.url) || null,
     j.description || "", j.salary || null, j.remote ? 1 : 0, visa, j.posted_at || null, m.match_score, JSON.stringify({ ...m, mode: "heuristic" }));
   return one("SELECT * FROM jobs WHERE user_id=? AND source=? AND external_id=?", uid, j.source, j.external_id);
 }

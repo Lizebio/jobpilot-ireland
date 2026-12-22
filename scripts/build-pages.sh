@@ -6,7 +6,9 @@ cd "$(dirname "$0")/.."
 OUT="${1:-_site}"
 mkdir -p "$OUT"
 cp -r public/. "$OUT"/
-cp src/heuristic.js src/render.js "$OUT"/
+cp src/heuristic.js src/render.js src/feed.js "$OUT"/
+# Vagas reais: FEED_SRC aponta para a pasta gerada por scripts/fetch-jobs.mjs (o workflow faz isso todo dia).
+if [ -n "${FEED_SRC:-}" ] && [ -f "$FEED_SRC/index.json" ]; then mkdir -p "$OUT/feed" && cp "$FEED_SRC"/*.json "$OUT/feed/"; fi
 # Leitor de PDF no navegador (o mesmo do servidor), para enviar o CV em PDF também nesta versão.
 UNPDF=node_modules/unpdf/dist
 [ -f "$UNPDF/pdfjs.mjs" ] || { echo "Rode npm ci antes (falta $UNPDF)"; exit 1; }

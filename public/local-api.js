@@ -1,6 +1,34 @@
 // Versão estática (GitHub Pages): imita a API do servidor dentro do navegador.
 // Os dados ficam no localStorage deste navegador. Sem IA (a chave ficaria exposta).
-import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicFollowup, heuristicInterviewPrep, detectVisa, demoJobs } from "./heuristic.js";
+import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicFollowup, heuristicInterviewPrep, detectVisa } from "./heuristic.js";
+import { searchFeed, shardOf, pickApplyEmail } from "./feed.js";
+
+// ---------- Vagas reais: feed diário publicado junto com o site (scripts/fetch-jobs.mjs) ----------
+const FEED_BASE = new URL("./feed/", import.meta.url);
+let feedIx = null; const shardCache = new Map();
+async function feedIndex() {
+  if (feedIx) return feedIx;
+  const r = await fetch(new URL("index.json", FEED_BASE), { cache: "no-cache" });
+  if (!r.ok) throw new Error("feed indisponível");
+  return (feedIx = await r.json());
+}
+async function withDescriptions(list) {
+  const need = [...new Set(list.map((j) => shardOf(j.id)))].filter((n) => !shardCache.has(n));
+  await Promise.all(need.map(async (n) => {
+    const r = await fetch(new URL(`d-${n}.json`, FEED_BASE)).catch(() => null);
+    shardCache.set(n, r?.ok ? await r.json() : {});
+  }));
+  return list.map((j) => ({ ...j, description: shardCache.get(shardOf(j.id))?.[j.id] || j.snippet || "" }));
+}
+async function feedSearch(keywords, location) {
+  const ix = await feedIndex();
+  let list = searchFeed(ix.jobs, { keywords, location, limit: 40 }), wide = false;
+  if (list.length < 5 && location) { list = searchFeed(ix.jobs, { keywords, limit: 40 }); wide = true; }
+  const full = await withDescriptions(list);
+  return { wide, jobs: full.map((j) => ({ source: "feed", external_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url,
+    apply_email: j.apply_email || null, description: j.description, remote: !!j.remote, posted_at: j.posted_at || null })) };
+}
+export async function feedInfo() { try { const ix = await feedIndex(); return { count: ix.count, companies: ix.companies, updated_at: ix.updated_at }; } catch { return null; } }
 
 const KEY = "jobpilot-data-v1";
 const GHOST_DAYS = 21;
@@ -103,12 +131,12 @@ const logEvent = (appId, type, detail) => db.events.push({ id: nextId(), applica
 function saveJob(kind, j) {
   let row = db.jobs.find((x) => x.source === j.source && x.external_id === j.external_id);
   const m = heuristicMatch(db.profile, j);
-  if (row) Object.assign(row, { title: j.title, description: j.description, salary: j.salary || null });
+  if (row) Object.assign(row, { title: j.title, description: j.description || row.description, salary: j.salary || null, url: j.url || row.url, location: j.location || row.location });
   else {
     row = {
       id: nextId(), kind, source: j.source, external_id: j.external_id || crypto.randomUUID(), title: j.title || "Sem título",
       company: j.company || null, location: j.location || null, url: j.url || null,
-      apply_email: j.apply_email || (j.description || "").match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0] || null,
+      apply_email: j.apply_email || pickApplyEmail(j.description || "", j.url) || null,
       description: j.description || "", salary: j.salary || null, remote: !!j.remote, visa_sponsorship: detectVisa(j.description || ""),
       posted_at: j.posted_at || null, match_score: m.match_score, match_data: { ...m, mode: "heuristic" }, created_at: now(),
     };
@@ -163,12 +191,15 @@ function autopilotOf() {
     everyHours: 24, maxPerRun: 5, mail: false, local: true,
   };
 }
-function runAutopilot(manual) {
+async function runAutopilot(manual) {
   const cfg = autopilotOf();
   if (!cfg.roles.length) throw err("Diga pelo menos um cargo para o piloto buscar");
   const before = new Set(db.jobs.map((j) => j.id));
-  let found = 0;
-  for (const role of cfg.roles) for (const j of demoJobs(role)) { saveJob("job", j); found++; }
+  let found = 0; const errors = [];
+  for (const role of cfg.roles) {
+    try { for (const j of (await feedSearch(role, cfg.location)).jobs) { saveJob("job", j); found++; } }
+    catch { errors.push("Não consegui carregar as vagas agora. Tente de novo em alguns minutos."); break; }
+  }
   const fresh = db.jobs.filter((j) => j.kind === "job" && !before.has(j.id) && !appOf(j.id)).sort((x, y) => (y.match_score || 0) - (x.match_score || 0));
   const good = fresh.filter((j) => (j.match_score || 0) >= cfg.minScore);
   const prepared = []; let needsPro = false;
@@ -178,7 +209,7 @@ function runAutopilot(manual) {
   }
   autoGhost();
   const summary = { at: now(), manual, searched: cfg.roles, found, newJobs: fresh.length, goodMatches: good.length, prepared, needsPro,
-    followups: db.applications.filter(followupDue).length, errors: [], top: good.slice(0, 5).map((j) => ({ id: j.id, title: j.title, company: j.company, score: j.match_score })) };
+    followups: db.applications.filter(followupDue).length, errors, top: good.slice(0, 5).map((j) => ({ id: j.id, title: j.title, company: j.company, score: j.match_score })) };
   db.autopilot = { ...(db.autopilot || {}), lastRun: now(), lastSummary: summary };
   save();
   return { ...autopilotOf(), lastSummary: summary };
@@ -244,13 +275,22 @@ const routes = [
     merged.ireland = { ...cur.ireland, ...(p.ireland || {}) };
     return { mode: "heuristic", profile: merged };
   }],
-  ["GET", /^\/api\/sources$/, () => [{ id: "demo", label: "Vagas de exemplo (demo)", kind: "job", enabled: true }]],
-  ["POST", /^\/api\/search$/, (b) => {
+  ["GET", /^\/api\/sources$/, async () => {
+    const i = await feedInfo();
+    return [{ id: "feed", label: i ? `Vagas reais de ${i.companies} empresas na Irlanda (${i.count} abertas, atualizadas todo dia)` : "Vagas reais de empresas na Irlanda", kind: "job", enabled: true }];
+  }],
+  ["POST", /^\/api\/search$/, async (b) => {
     if (!b?.keywords?.trim()) throw err("Informe palavras-chave");
     const kind = b.kind || "job";
-    const found = kind === "job" ? demoJobs(b.keywords).map((j) => saveJob(kind, j)) : [];
+    if (kind === "freelance") return { jobs: [], errors: ["A busca de freelas precisa da versão com servidor. Use “Colar vaga” e marque como freelance."] };
+    let r;
+    try { r = await feedSearch(b.keywords, b.location || ""); }
+    catch { throw err("Não consegui carregar as vagas agora. Confira a internet e tente de novo."); }
+    const found = r.jobs.map((j) => saveJob(kind, j));
     save();
-    return { jobs: found.map(jobOut).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)), errors: kind === "freelance" ? ["A busca de freelas precisa da versão com servidor. Use “Colar vaga” e marque como freelance."] : [] };
+    const errors = r.wide ? [`Poucas vagas em ${b.location} para “${b.keywords}”: mostrando toda a Irlanda.`] : [];
+    if (!found.length) errors.push("Nenhuma vaga aberta com esse cargo agora. Tente em inglês (ex.: customer service, kitchen, warehouse) ou outra área. Vagas de outros sites: use “Colar vaga” ou a extensão StampWise.");
+    return { jobs: found.map(jobOut).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)), errors };
   }],
   ["GET", /^\/api\/jobs\?kind=(\w+)$/, (b, [, kind]) => db.jobs.filter((j) => j.kind === kind).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)).map(jobOut)],
   ["GET", /^\/api\/jobs\/(\d+)$/, (b, [, id]) => { const j = db.jobs.find((x) => x.id === +id); if (!j) throw err("Vaga não encontrada", 404); return { ...j, application: appOf(j.id) || null }; }],

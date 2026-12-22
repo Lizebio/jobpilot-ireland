@@ -13,7 +13,7 @@ export async function startServer(env = {}) {
   const port = await freePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "jobpilot-test-"));
   const proc = spawn(process.execPath, ["src/server.js"], {
-    env: { PATH: process.env.PATH, PORT: String(port), DATA_DIR: dataDir, DEMO_JOBS: "1", EMPLOYER_BOARDS: "0", NODE_ENV: "test", ...env },
+    env: { PATH: process.env.PATH, PORT: String(port), DATA_DIR: dataDir, DEMO_JOBS: "1", FEED: "0", NODE_ENV: "test", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let log = "";

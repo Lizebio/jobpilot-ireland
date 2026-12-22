@@ -413,7 +413,7 @@ async function viewDashboard() {
   <details class="card more"><summary><h3 style="margin:0">${icon("chart")} Análises detalhadas</h3></summary>
     <div class="grid g2" style="margin-top:14px">
       <div><h3>Por site de vagas</h3>${s.bySource.length ? `<table><tr><th>Fonte</th><th>Enviadas</th><th>Respostas</th></tr>
-        ${s.bySource.map((r) => `<tr><td>${esc(r.source)}</td><td>${r.applied}</td><td>${Math.round((r.responded / r.applied) * 100)}%</td></tr>`).join("")}</table>` : `<p class="muted">Aparece depois das primeiras candidaturas enviadas.</p>`}</div>
+        ${s.bySource.map((r) => `<tr><td>${esc(sourceLabel(r.source))}</td><td>${r.applied}</td><td>${Math.round((r.responded / r.applied) * 100)}%</td></tr>`).join("")}</table>` : `<p class="muted">Aparece depois das primeiras candidaturas enviadas.</p>`}</div>
       <div><h3>Encaixe × resposta</h3>${s.scoreBands.length ? `<table><tr><th>Encaixe</th><th>Enviadas</th><th>Respostas</th></tr>
         ${s.scoreBands.map((r) => `<tr><td>${esc(r.band)}</td><td>${r.applied}</td><td>${Math.round((r.responded / r.applied) * 100)}%</td></tr>`).join("")}</table>
         <p class="tiny muted">Vale mais enviar para menos vagas com encaixe alto?</p>` : `<p class="muted">Aparece depois das primeiras candidaturas enviadas.</p>`}</div></div>
@@ -661,7 +661,7 @@ function jobList(jobs, { selectable = true, kind = "job" } = {}) {
       ${ring(j.match_score)}
       <div style="min-width:0"><div class="t" data-open="${j.id}">${esc(j.title)}</div>
         <div class="c">${esc(j.company || "Empresa não informada")}${j.location ? ` · ${esc(j.location)}` : ""}${j.salary ? ` · ${esc(j.salary)}` : ""}</div>
-        <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> <span class="muted tiny">· ${esc(j.source)}${j.posted_at ? " · " + ago(j.posted_at) : ""}</span></div>
+        <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> ${j.source === "demo" ? `<span class="tag demo">exemplo</span>` : ""}<span class="muted tiny">· ${esc(sourceLabel(j.source))}${j.posted_at ? " · " + ago(j.posted_at) : ""}</span></div>
         <div>${visaTag(j.visa_sponsorship)}${j.remote ? `<span class="tag moss">remoto/híbrido</span>` : ""}${(j.match_data?.keywords_matched || []).slice(0, 4).map((k) => `<span class="tag ok">${esc(k)}</span>`).join("")}</div></div>
       <div class="actions">
         <button class="btn sm" data-open="${j.id}">Detalhes</button>
@@ -726,6 +726,8 @@ async function openJob(id) {
   if ($("#prep")) $("#prep").onclick = (e) => busy(e.target, async () => { const a = await api(`/api/jobs/${id}/prepare`, { method: "POST" }); await refreshMe(); openApplication(a.id); });
 }
 
+const SOURCE_LABEL = { feed: "vaga real", jooble: "Jooble", careerjet: "Careerjet", freelancer: "Freelancer.com", link: "link colado", manual: "colada por você", extension: "extensão", demo: "exemplo fictício", boards: "página de carreira", remotive: "Remotive" };
+const sourceLabel = (s) => SOURCE_LABEL[s] || s || "";
 async function viewSearch(kind = "job") {
   if (kind === "job") markSeen();
   state.sources = await api("/api/sources");

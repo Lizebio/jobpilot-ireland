@@ -1,7 +1,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { startServer, sampleProfile } from "./helpers.js";
-import { makeBoardsProvider, inIreland } from "../src/providers/boards.js";
+import { makeFeedProvider } from "../src/providers/index.js";
+import { searchFeed, sectorOf, inIreland, pickApplyEmail } from "../src/feed.js";
 
 const uniq = () => `a${Date.now()}${Math.random().toString(36).slice(2, 7)}@test.ie`;
 async function newUser(req) {
@@ -83,29 +84,47 @@ describe("e-mails", () => {
   });
 });
 
-describe("páginas de carreira (Greenhouse/Lever/Ashby)", () => {
-  test("filtra Irlanda e a busca, de várias plataformas", async () => {
-    process.env.EMPLOYER_BOARDS = "greenhouse:acme,lever:beta,ashby:gamma,greenhouse:down";
-    const calls = [];
-    const getJSON = async (url) => {
-      calls.push(url);
-      if (url.includes("/down/")) throw new Error("404");
-      if (url.includes("greenhouse")) return { jobs: [
-        { id: 1, title: "Customer Support Specialist", location: { name: "Dublin, Ireland" }, absolute_url: "https://x/1", content: "&lt;p&gt;Zendesk&lt;/p&gt;" },
-        { id: 2, title: "Customer Support Specialist", location: { name: "San Francisco, CA" }, absolute_url: "https://x/2", content: "" },
-      ] };
-      if (url.includes("lever")) return [{ id: "b1", text: "Support Engineer", categories: { location: "Cork", team: "Customer" }, hostedUrl: "https://l/1", descriptionPlain: "Help customers" }];
-      return { jobs: [{ id: "g1", title: "Barista", location: "Remote - EMEA", jobUrl: "https://a/1", descriptionPlain: "Coffee", isRemote: true }] };
-    };
-    const p = makeBoardsProvider({ getJSON, strip: (h) => h.replace(/<[^>]+>/g, "") });
-    const r = await p.search({ keywords: "support", location: "" });
-    assert.deepEqual(r.map((j) => j.title).sort(), ["Customer Support Specialist", "Support Engineer"]);
-    assert.equal(r.find((j) => j.company === "Acme").description, "Zendesk");
-    assert.equal((await p.search({ keywords: "barista" })).length, 1);
-    assert.equal((await p.search({ keywords: "support", location: "Cork" })).length, 1);
-    assert.equal(calls.length, 6); // cache: as que responderam não são chamadas de novo; a que falhou tenta de novo
+describe("feed de vagas reais", () => {
+  const JOBS = [
+    { id: "sr-Aramark-1", title: "Catering Assistant", company: "Aramark", location: "Dublin, Ireland", url: "https://x/1", sector: "hospitality", snippet: "Kitchen and cafe", posted_at: new Date().toISOString() },
+    { id: "sr-Aramark-2", title: "Kitchen Porter", company: "Aramark", location: "Galway, Ireland", url: "https://x/2", sector: "hospitality", snippet: "", posted_at: null },
+    { id: "gh-intercom-3", title: "Customer Support Specialist", company: "Intercom", location: "Dublin, Ireland", url: "https://x/3", sector: "support", snippet: "Zendesk", posted_at: null },
+    { id: "sr-JYSK-4", title: "Warehouse Operative", company: "JYSK", location: "Tullamore, Ireland", url: "https://x/4", sector: "logistics", snippet: "", posted_at: null },
+  ];
+  test("busca em português e inglês, com cidade", () => {
+    assert.deepEqual(searchFeed(JOBS, { keywords: "cozinha" }).map((j) => j.id).sort(), ["sr-Aramark-1", "sr-Aramark-2"]);
+    assert.deepEqual(searchFeed(JOBS, { keywords: "atendimento" }).map((j) => j.id), ["gh-intercom-3"]);
+    assert.deepEqual(searchFeed(JOBS, { keywords: "armazém" }).map((j) => j.id), ["sr-JYSK-4"]);
+    assert.deepEqual(searchFeed(JOBS, { keywords: "kitchen", location: "Galway" }).map((j) => j.id), ["sr-Aramark-2"]);
+    assert.equal(searchFeed(JOBS, { keywords: "astronauta" }).length, 0);
+    assert.equal(sectorOf("Logistics Responsible - Tullamore"), "logistics");
     assert.ok(inIreland("Remote, Ireland") && !inIreland("New York"));
-    delete process.env.EMPLOYER_BOARDS;
+  });
+  test("provedor do servidor: índice + descrições sob demanda, e-mail só quando pedido", async () => {
+    const calls = [];
+    const get = async (url) => {
+      calls.push(url);
+      if (url.endsWith("/index.json")) return { updated_at: "2026-12-22", jobs: JOBS };
+      return Object.fromEntries(JOBS.map((j) => [j.id, j.id === "sr-Aramark-1" ? "Great cafe role. To apply, send your CV to jobs@aramark-cafe.ie" : "For privacy questions contact privacy@x.ie"]));
+    };
+    const p = makeFeedProvider(get);
+    const r = await p.search({ keywords: "catering", location: "" });
+    assert.equal(r[0].title, "Catering Assistant");
+    assert.match(r[0].description, /Great cafe role/);
+    assert.equal(r[0].apply_email, "jobs@aramark-cafe.ie");
+    assert.equal(r[0].source, "feed");
+    const s = await p.search({ keywords: "support" });
+    assert.equal(s[0].apply_email, null); // e-mail de privacidade nunca vira destino de candidatura
+    assert.ok(calls.filter((u) => u.endsWith("/index.json")).length === 1, "índice em cache");
+  });
+  test("escolhe o e-mail de candidatura com segurança", () => {
+    assert.equal(pickApplyEmail("Please email your CV and cover letter to careers@acme.ie"), "careers@acme.ie");
+    assert.equal(pickApplyEmail("Apply by email: Recruitment@Acme.ie."), "recruitment@acme.ie");
+    assert.equal(pickApplyEmail("If you need accommodations during the process, email accommodations@acme.ie"), null);
+    assert.equal(pickApplyEmail("Agencies: please contact talent-partners@acme.ie"), null);
+    assert.equal(pickApplyEmail("Read how we use your data: candidateprivacy@acme.ie"), null);
+    assert.equal(pickApplyEmail("Questions? Contact John at john.smith@acme.ie"), null);
+    assert.equal(pickApplyEmail("Send your CV to noreply@acme.ie"), null);
   });
 });
 

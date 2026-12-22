@@ -1,5 +1,5 @@
 import { demoJobs } from "../heuristic.js";
-import { makeBoardsProvider } from "./boards.js";
+import { searchFeed, buildFeed, shardOf, pickApplyEmail } from "../feed.js";
 // Fontes de vagas. Cada provider: { id, label, kind, enabled(), search({keywords, location}) -> Job[] }
 // Job = { source, external_id, title, company, location, url, apply_email, description, salary, remote, posted_at }
 //
@@ -8,7 +8,7 @@ import { makeBoardsProvider } from "./boards.js";
 // para qualquer site (LinkedIn, IrishJobs, Jobs.ie, Indeed, Workday, Greenhouse...), a importação
 // por link: o próprio usuário cola a URL e lemos o JobPosting (schema.org) da página.
 
-const UA = "JobPilotIE/1.0 (+job search assistant)";
+const UA = "StampWiseIE/1.0 (+job search assistant)";
 const strip = (html = "") =>
   html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>|<\/(p|li|div|h\d)>/gi, "\n")
@@ -32,11 +32,13 @@ const jooble = {
   id: "jooble", label: "Jooble Irlanda (agrega IrishJobs, Jobs.ie, etc.)", kind: "job",
   enabled: () => Boolean(process.env.JOOBLE_API_KEY),
   async search({ keywords, location }) {
-    const data = await getJSON(`https://ie.jooble.org/api/${process.env.JOOBLE_API_KEY}`, {
+    const pages = await Promise.allSettled([1, 2, 3].map((page) => getJSON(`https://ie.jooble.org/api/${process.env.JOOBLE_API_KEY}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keywords, location: location || "Ireland", page: 1 }),
-    });
-    return (data.jobs || []).map((j) => ({
+      body: JSON.stringify({ keywords, location: location || "Ireland", page }),
+    })));
+    if (pages.every((p) => p.status === "rejected")) throw pages[0].reason;
+    const seen = new Set();
+    return pages.flatMap((p) => (p.status === "fulfilled" ? p.value.jobs || [] : [])).filter((j) => !seen.has(j.id) && seen.add(j.id)).map((j) => ({
       source: "jooble", external_id: String(j.id), title: j.title, company: j.company, location: j.location,
       url: j.link, description: strip(j.snippet), salary: j.salary || null, remote: isRemote(`${j.location} ${j.type}`), posted_at: j.updated,
     }));
@@ -60,22 +62,6 @@ const careerjet = {
   },
 };
 
-// Remotive: vagas remotas (API pública). Filtra as que aceitam Irlanda/Europa/worldwide.
-const remotive = {
-  id: "remotive", label: "Remotive (remoto Europa/Worldwide)", kind: "job",
-  enabled: () => true,
-  async search({ keywords }) {
-    const data = await getJSON(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(keywords)}&limit=50`);
-    return (data.jobs || [])
-      .filter((j) => /ireland|europe|emea|worldwide|anywhere|uk|eu\b/i.test(j.candidate_required_location || "worldwide"))
-      .map((j) => ({
-        source: "remotive", external_id: String(j.id), title: j.title, company: j.company_name,
-        location: `Remote (${j.candidate_required_location})`, url: j.url, description: strip(j.description),
-        salary: j.salary || null, remote: true, posted_at: j.publication_date,
-      }));
-  },
-};
-
 // Freelancer.com: endpoint público de projetos ativos.
 const freelancer = {
   id: "freelancer", label: "Freelancer.com", kind: "freelance",
@@ -94,17 +80,59 @@ const freelancer = {
 };
 
 // Demo: permite testar o fluxo inteiro sem chaves/rede.
+// Desligada por padrão: só liga com DEMO_JOBS=1 (testes e demonstrações), e as vagas aparecem marcadas como exemplo.
 const demo = {
-  id: "demo", label: "Vagas de exemplo (demo)", kind: "job",
-  enabled: () => process.env.DEMO_JOBS !== "0",
+  id: "demo", label: "Vagas de exemplo (fictícias)", kind: "job",
+  enabled: () => process.env.DEMO_JOBS === "1",
   search: async ({ keywords }) => demoJobs(keywords),
 };
 
-const boards = makeBoardsProvider({ getJSON, strip });
+// Vagas reais de empresas na Irlanda: o mesmo feed diário publicado com o site (scripts/fetch-jobs.mjs).
+// FEED_URL aponta para a pasta do feed; se ela não responder, o servidor monta o feed direto das APIs.
+const FEED_URL = () => (process.env.FEED_URL || "https://lizebio.github.io/jobpilot-ireland/feed").replace(/\/$/, "");
+let feedCache = null, feedLoading = null;
+async function loadFeed(get = getJSON) {
+  if (feedCache && Date.now() - feedCache.at < 60 * 60e3) return feedCache;
+  feedLoading ||= (async () => {
+    try {
+      const ix = await get(`${FEED_URL()}/index.json`);
+      feedCache = { at: Date.now(), jobs: ix.jobs || [], updated_at: ix.updated_at, shards: new Map(), remote: true };
+    } catch {
+      const f = await buildFeed(get, { details: false });
+      feedCache = { at: Date.now(), jobs: f.jobs, updated_at: f.updated_at, shards: new Map(), remote: false };
+    }
+    return feedCache;
+  })().finally(() => (feedLoading = null));
+  return feedLoading;
+}
+async function withDescriptions(c, list, get = getJSON) {
+  if (!c.remote) return list;
+  const need = [...new Set(list.map((j) => shardOf(j.id)))].filter((n) => !c.shards.has(n));
+  await Promise.all(need.map(async (n) => c.shards.set(n, await get(`${FEED_URL()}/d-${n}.json`).catch(() => ({})))));
+  return list.map((j) => ({ ...j, description: c.shards.get(shardOf(j.id))?.[j.id] || j.snippet || "" }));
+}
+export function makeFeedProvider(get = getJSON) {
+  return {
+    id: "feed", label: "Vagas reais de empresas na Irlanda (atualizadas todo dia)", kind: "job",
+    enabled: () => process.env.FEED !== "0",
+    async search({ keywords, location }) {
+      const c = await loadFeed(get);
+      let list = searchFeed(c.jobs, { keywords, location, limit: 40 });
+      if (list.length < 5 && location) list = searchFeed(c.jobs, { keywords, limit: 40 }); // pouca coisa na cidade: toda a Irlanda
+      return (await withDescriptions(c, list, get)).map((j) => ({
+        source: "feed", external_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url,
+        apply_email: j.apply_email || pickApplyEmail(j.description || "", j.url), description: j.description || "",
+        remote: !!j.remote, posted_at: j.posted_at || null,
+      }));
+    },
+  };
+}
+export const feedInfo = async () => { try { const c = await loadFeed(); return { count: c.jobs.length, updated_at: c.updated_at }; } catch { return null; } };
+const feed = makeFeedProvider();
 
-// JOB_SOURCES: liga só as fontes listadas (ex.: "boards,jooble"). Vazio = todas.
+// JOB_SOURCES: liga só as fontes listadas (ex.: "feed,jooble"). Vazio = todas.
 const only = (process.env.JOB_SOURCES || "").split(",").map((x) => x.trim()).filter(Boolean);
-export const providers = [boards, jooble, careerjet, remotive, freelancer, demo].map((p) =>
+export const providers = [feed, jooble, careerjet, freelancer, demo].map((p) =>
   only.length ? { ...p, enabled: () => only.includes(p.id) && p.enabled() } : p);
 
 // ---------- Importar vaga por URL (qualquer site) ----------

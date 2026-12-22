@@ -3,6 +3,8 @@ name: Publicar no GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * *" # todo dia ~6h em Dublin: atualiza as vagas reais
   workflow_dispatch:
 
 permissions:
@@ -27,7 +29,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --omit=dev --ignore-scripts
-      - run: bash scripts/build-pages.sh _site
+      - name: Buscar vagas reais na Irlanda
+        run: |
+          if ! node scripts/fetch-jobs.mjs feed-out; then
+            echo "Busca falhou: reaproveitando o feed publicado ontem."
+            mkdir -p feed-out
+            base="https://lizebio.github.io/jobpilot-ireland/feed"
+            curl -sf "$base/index.json" -o feed-out/index.json && for i in $(seq 0 15); do curl -sf "$base/d-$i.json" -o "feed-out/d-$i.json"; done || true
+          fi
+      - run: FEED_SRC=feed-out bash scripts/build-pages.sh _site
       - uses: actions/configure-pages@v5
         with:
           enablement: true
