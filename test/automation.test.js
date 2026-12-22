@@ -5,9 +5,18 @@ import { makeFeedProvider } from "../src/providers/index.js";
 import { searchFeed, sectorOf, inIreland, pickApplyEmail } from "../src/feed.js";
 
 const uniq = () => `a${Date.now()}${Math.random().toString(36).slice(2, 7)}@test.ie`;
+// Abre o link de confirmação que chegou no e-mail (quando o envio de e-mails está ligado).
+async function confirmEmail(req, email) {
+  const box = (await req("GET", "/api/test/outbox")).json;
+  const m = box?.findLast?.((x) => x.to === email && /Confirme seu e-mail/.test(x.subject));
+  if (!m) return;
+  const t = m.html.match(/verify\?t=([\w-]+)/)[1];
+  assert.equal((await req("GET", `/api/auth/verify?t=${t}`, undefined, {}, { redirect: "manual" })).status, 303);
+}
 async function newUser(req) {
   const email = uniq();
   assert.equal((await req("POST", "/api/auth/register", { name: "Ana Lima", email, password: "password123" })).status, 200);
+  await confirmEmail(req, email);
   const p = (await req("GET", "/api/profile")).json;
   await req("PUT", "/api/profile", { ...sampleProfile(p), targetRoles: ["Node"] });
   return email;

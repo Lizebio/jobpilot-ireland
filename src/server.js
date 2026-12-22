@@ -2,12 +2,14 @@ import express from "express";
 import crypto from "node:crypto";
 import path from "node:path";
 import { db, one, all, run } from "./db.js";
-import { providers, importFromUrl, feedInfo } from "./providers/index.js";
+import { providers, importFromUrl, feedInfo, feedJobs } from "./providers/index.js";
 import { pickApplyEmail } from "./feed.js";
 import * as ai from "./ai.js";
 import { renderCV, renderLetter } from "./render.js";
 import { verifyStripeSignature } from "./stripe.js";
 import { parsePasses, cents, parseRef, extendFrom, sqlTime } from "./passes.js";
+import { replyAlias, parseAlias, parseInbound, classifyReply, nextStatus, normAlert, pickNew, token as newToken } from "./notify.js";
+import { searchFeed } from "./feed.js";
 import { cvFileToText } from "./cvfile.js";
 import { heuristicFollowup } from "./heuristic.js";
 import { mailEnabled, sendMail, layout as mailLayout, esc as mailEsc, appUrl, outbox, fromAddress, realMail } from "./mail.js";
@@ -188,6 +190,9 @@ app.post("/api/auth/register", rateLimit, wrap((req, res) => {
   if (validInvite) grant(mail, "invite");
   startSession(res, lastInsertRowid);
   const site = appUrl() || origin(req);
+  // Sem e-mail configurado não há como confirmar: a conta já nasce confirmada (e os envios ficam desligados).
+  if (!mailEnabled) run("UPDATE users SET email_verified_at=datetime('now') WHERE id=?", lastInsertRowid);
+  else sendVerify({ id: lastInsertRowid, email: mail, name: name.trim() }, site);
   sendMail({ to: mail, subject: "Bem-vindo ao StampWise", html: mailLayout(`Bem-vindo, ${name.trim().split(" ")[0]}!`,
     `<p>Sua conta está pronta. Em 3 passos você chega ao primeiro CV sob medida:</p><ol><li>Envie seu CV (ou comece do zero).</li><li>Diga seu visto e as vagas que procura.</li><li>Ligue o <b>piloto automático</b>: ele busca vagas todo dia e deixa CV e carta prontos.</li></ol>`,
     { url: site + "/#/start", label: "Montar meu perfil" }) });
@@ -223,6 +228,180 @@ app.post("/api/auth/reset", rateLimit, wrap((req, res) => {
   res.json({ ok: true });
 }));
 if (process.env.NODE_ENV === "test") app.get("/api/test/outbox", (req, res) => res.json(outbox));
+
+// ---------- Confirmação do e-mail da conta ----------
+// Link de uso único, válido por 3 dias. Envio automático de candidaturas e alertas pedem e-mail confirmado.
+function sendVerify(u, site) {
+  const t = newToken();
+  run("DELETE FROM email_tokens WHERE user_id=? AND kind='verify'", u.id);
+  run("INSERT INTO email_tokens(token_hash,user_id,kind,expires_at) VALUES(?,?,'verify',datetime('now','+3 days'))", sha(t), u.id);
+  return sendMail({ to: u.email, subject: "Confirme seu e-mail no StampWise", html: mailLayout("Confirme seu e-mail",
+    `<p>Oi, ${mailEsc(String(u.name || "").split(" ")[0])}. Falta só confirmar que este e-mail é seu. Assim podemos enviar candidaturas em seu nome e avisar sobre vagas novas, só quando você pedir.</p><p>O link vale por 3 dias. Se você não criou uma conta no StampWise, ignore este e-mail.</p>`,
+    { url: `${site}/api/auth/verify?t=${t}`, label: "Confirmar meu e-mail" }) });
+}
+app.get("/api/auth/verify", (req, res) => {
+  const r = one("SELECT * FROM email_tokens WHERE token_hash=? AND kind='verify' AND expires_at > datetime('now')", sha(String(req.query.t || "")));
+  if (!r) return res.status(410).send(notice("Link expirado", "Este link de confirmação expirou ou já foi usado. Entre no app e peça um novo em Conta."));
+  run("UPDATE users SET email_verified_at=COALESCE(email_verified_at, datetime('now')) WHERE id=?", r.user_id);
+  run("DELETE FROM email_tokens WHERE token_hash=?", r.token_hash);
+  // Alertas criados antes de confirmar a conta (mesmo e-mail) ficam ativos.
+  run("UPDATE job_alerts SET verified_at=COALESCE(verified_at, datetime('now')) WHERE user_id=?", r.user_id);
+  res.redirect(303, "/#/account/confirmado");
+});
+app.post("/api/auth/resend-verify", rateLimit, session, wrap(async (req, res) => {
+  if (!mailEnabled) throw bad("O envio de e-mails não está ligado neste site.", 503);
+  const u = one("SELECT id,email,name,email_verified_at FROM users WHERE id=?", req.uid);
+  if (u.email_verified_at) return res.json({ ok: true, already: true });
+  await sendVerify(u, appUrl() || origin(req));
+  res.json({ ok: true });
+}));
+// Página simples para quem chega por um link de e-mail (confirmar, descadastrar).
+function notice(title, text, action = "") {
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${mailEsc(title)} — StampWise</title>
+<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css"></head><body><main class="doc" style="max-width:560px;margin:40px auto;padding:36px 28px">
+<p class="eyebrow">StampWise</p><h1 style="font-size:32px;margin:6px 0 12px">${mailEsc(title)}</h1><p>${text}</p>${action}<p style="margin-top:22px"><a class="btn" href="/">Abrir o StampWise</a></p></main></body></html>`;
+}
+
+// ---------- Alertas de vagas por e-mail ----------
+// Opcional e seguro: confirmação por e-mail (dupla), no máximo 5 alertas por e-mail, um resumo por dia só quando há
+// vaga nova, e descadastro em 1 clique em todo e-mail (com o cabeçalho List-Unsubscribe que Gmail e Outlook entendem).
+const hmacSecret = (() => {
+  let v = one("SELECT v FROM settings WHERE k='hmac'")?.v;
+  if (!v) { v = crypto.randomBytes(32).toString("hex"); run("INSERT OR IGNORE INTO settings(k,v) VALUES('hmac',?)", v); v = one("SELECT v FROM settings WHERE k='hmac'").v; }
+  return v;
+})();
+const alertTok = (kind, id) => `${id}.${crypto.createHmac("sha256", hmacSecret).update(`${kind}:${id}`).digest("base64url").slice(0, 22)}`;
+const alertFromTok = (kind, t) => {
+  const id = Number(String(t || "").split(".")[0]);
+  const want = id ? alertTok(kind, id) : "";
+  return id && want.length === String(t).length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(String(t))) ? one("SELECT * FROM job_alerts WHERE id=?", id) : null;
+};
+// A versão do navegador (GitHub Pages) também pode criar alertas: liberado só para as origens listadas.
+const ALERT_ORIGINS = list(process.env.ALERT_ORIGINS || "https://lizebio.github.io");
+const cors = (req, res, next) => {
+  const o = req.get("origin");
+  if (o && ALERT_ORIGINS.includes(o)) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "Content-Type"); res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS"); }
+  if (req.method === "OPTIONS") return res.status(204).end();
+  next();
+};
+const userFromCookie = (req) => one("SELECT u.id, u.email, u.email_verified_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at > datetime('now')", cookie(req, "sid") || "");
+async function sendAlertConfirm(a, site) {
+  return sendMail({ to: a.email, subject: "Confirme seu alerta de vagas", html: mailLayout("Confirme seu alerta de vagas",
+    `<p>Você pediu para receber por e-mail as vagas novas de <b>${mailEsc(a.keywords)}</b>${a.location ? ` em <b>${mailEsc(a.location)}</b>` : " na Irlanda"}.</p><p>Confirme para começar. Mandamos no máximo um e-mail por dia, só quando houver vaga nova, e todo e-mail tem um link para parar. Se não foi você, ignore: sem confirmação, nada é enviado.</p>`,
+    { url: `${site}/api/alerts/confirm?t=${alertTok("confirm", a.id)}`, label: "Confirmar alerta" }) });
+}
+app.options("/api/alerts", cors);
+app.post("/api/alerts", cors, rateLimit, wrap(async (req, res) => {
+  if (!mailEnabled) throw bad("Os alertas por e-mail não estão ligados neste site.", 503);
+  const me = userFromCookie(req);
+  const email = cleanEmail(req.body?.email || me?.email);
+  if (!EMAIL_RE.test(email) || RESERVED_TLD.test(email) && realMail) throw bad("Informe um e-mail válido");
+  const { keywords, location } = normAlert(req.body || {});
+  if (!keywords) throw bad("Diga que vagas você quer receber (ex.: barista, customer service)");
+  if (one("SELECT COUNT(*) n FROM job_alerts WHERE email=? AND unsub_at IS NULL", email).n >= 5 && !one("SELECT 1 FROM job_alerts WHERE email=? AND keywords=? AND location=?", email, keywords, location)) throw bad("Limite de 5 alertas por e-mail. Apague um para criar outro.");
+  const mine = me && me.email === email;
+  run(`INSERT INTO job_alerts(user_id,email,keywords,location) VALUES(?,?,?,?)
+       ON CONFLICT(email,keywords,location) DO UPDATE SET unsub_at=NULL, user_id=COALESCE(excluded.user_id, user_id)`, mine ? me.id : null, email, keywords, location);
+  const a = one("SELECT * FROM job_alerts WHERE email=? AND keywords=? AND location=?", email, keywords, location);
+  // O dono da conta com e-mail confirmado não precisa confirmar de novo.
+  if (mine && me.email_verified_at) run("UPDATE job_alerts SET verified_at=COALESCE(verified_at, datetime('now')) WHERE id=?", a.id);
+  else if (!a.verified_at) await sendAlertConfirm(a, appUrl() || origin(req));
+  const fresh = one("SELECT * FROM job_alerts WHERE id=?", a.id);
+  res.json({ ok: true, id: a.id, confirmed: !!fresh.verified_at, pending: !fresh.verified_at });
+}));
+app.get("/api/alerts/confirm", (req, res) => {
+  const a = alertFromTok("confirm", req.query.t);
+  if (!a) return res.status(410).send(notice("Link inválido", "Este link de confirmação não é válido. Crie o alerta de novo no StampWise."));
+  run("UPDATE job_alerts SET verified_at=COALESCE(verified_at, datetime('now')), unsub_at=NULL WHERE id=?", a.id);
+  res.send(notice("Alerta confirmado", `Você vai receber as vagas novas de <b>${mailEsc(a.keywords)}</b>${a.location ? ` em <b>${mailEsc(a.location)}</b>` : ""}, no máximo uma vez por dia. Para parar, use o link no fim de qualquer e-mail.`));
+});
+// Descadastro: a página pede um clique (robôs que abrem links não descadastram ninguém); o POST é o "1 clique" do Gmail.
+app.get("/api/alerts/unsubscribe", (req, res) => {
+  const a = alertFromTok("unsub", req.query.t);
+  if (!a) return res.status(410).send(notice("Link inválido", "Este link não é válido."));
+  res.send(notice("Parar este alerta?", `Alerta de <b>${mailEsc(a.keywords)}</b>${a.location ? ` em ${mailEsc(a.location)}` : ""} para ${mailEsc(a.email)}.`,
+    `<form method="post"><button class="btn primary">Parar de receber</button></form>`));
+});
+app.post("/api/alerts/unsubscribe", express.urlencoded({ extended: false }), (req, res) => {
+  const a = alertFromTok("unsub", req.query.t);
+  if (!a) return res.status(410).send(notice("Link inválido", "Este link não é válido."));
+  run("UPDATE job_alerts SET unsub_at=datetime('now') WHERE id=?", a.id);
+  res.send(notice("Pronto, alerta desligado", "Você não vai mais receber este alerta. Os outros alertas (se houver) continuam."));
+});
+app.get("/api/alerts/mine", auth, (req, res) => {
+  const u = one("SELECT email FROM users WHERE id=?", req.uid);
+  res.json(all("SELECT id,email,keywords,location,verified_at,last_sent_at,created_at FROM job_alerts WHERE (user_id=? OR email=?) AND unsub_at IS NULL ORDER BY id DESC", req.uid, u.email));
+});
+app.delete("/api/alerts/:id", auth, wrap((req, res) => {
+  const u = one("SELECT email FROM users WHERE id=?", req.uid);
+  const r = run("UPDATE job_alerts SET unsub_at=datetime('now') WHERE id=? AND (user_id=? OR email=?)", req.params.id, req.uid, u.email);
+  if (!r.changes) throw bad("Alerta não encontrado", 404);
+  res.json({ ok: true });
+}));
+// Uma vez por dia (por alerta): só vagas novas, até 10 por e-mail.
+async function alertsTick({ force = false } = {}) {
+  if (!mailEnabled) return 0;
+  const due = all(`SELECT * FROM job_alerts WHERE verified_at IS NOT NULL AND unsub_at IS NULL
+                   AND (last_sent_at IS NULL OR last_sent_at < datetime('now', ?)) ORDER BY last_sent_at LIMIT 200`, force ? "+1 minute" : "-20 hours");
+  if (!due.length) return 0;
+  const jobs = await feedJobs().catch(() => []);
+  if (!jobs.length) return 0;
+  const site = appUrl();
+  let n = 0;
+  for (const a of due) {
+    const sentIds = JSON.parse(a.sent_ids || "[]");
+    const fresh = pickNew(searchFeed(jobs, { keywords: a.keywords, location: a.location, limit: 60 }), sentIds);
+    run("UPDATE job_alerts SET last_sent_at=datetime('now') WHERE id=?", a.id);
+    if (!fresh.length) continue;
+    const unsub = `${site || ""}/api/alerts/unsubscribe?t=${alertTok("unsub", a.id)}`;
+    const li = (j) => `<li style="margin-bottom:10px"><a href="${mailEsc(j.url)}" style="color:#1d5439;font-weight:700">${mailEsc(j.title)}</a><br><span style="font-size:13px">${mailEsc(j.company)} · ${mailEsc(j.location || "Ireland")}</span></li>`;
+    const ok = await sendMail({
+      to: a.email, subject: `${fresh.length} vaga${fresh.length > 1 ? "s" : ""} nova${fresh.length > 1 ? "s" : ""}: ${a.keywords}${a.location ? ` em ${a.location}` : ""}`.slice(0, 120),
+      headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+      html: mailLayout(`Vagas novas de ${a.keywords}`, `<ul style="padding-left:18px">${fresh.map(li).join("")}</ul>
+        <p>No StampWise, cada vaga vira um CV e uma carta sob medida em segundos.</p>
+        <p style="font-size:12px;color:#6b675b">Você recebe este alerta porque pediu e confirmou. <a href="${mailEsc(unsub)}" style="color:#6b675b">Parar este alerta</a>.</p>`,
+      site ? { url: `${site}/#/search`, label: "Abrir no StampWise" } : null),
+    });
+    if (ok) { run("UPDATE job_alerts SET sent_ids=? WHERE id=?", JSON.stringify([...fresh.map((j) => j.id), ...sentIds].slice(0, 500)), a.id); n++; }
+  }
+  return n;
+}
+if (process.env.NODE_ENV === "test") app.post("/api/test/alerts-tick", wrap(async (req, res) => res.json({ sent: await alertsTick({ force: true }) })));
+
+// ---------- Respostas das empresas ----------
+// Com INBOUND_DOMAIN e INBOUND_SECRET, cada candidatura enviada por e-mail leva um endereço de resposta próprio.
+// O provedor de e-mail (Postmark, Mailgun, SendGrid…) entrega a resposta em /api/inbound/email/<INBOUND_SECRET>:
+// o quadro é atualizado (entrevista, recusa…) e a mensagem é repassada na hora para o e-mail do candidato.
+const INBOUND_DOMAIN = (process.env.INBOUND_DOMAIN || "").toLowerCase();
+const INBOUND_SECRET = process.env.INBOUND_SECRET || "";
+const inboundOn = () => Boolean(INBOUND_DOMAIN && INBOUND_SECRET && mailEnabled);
+const STATUS_PT = { screening: "em análise", interview: "entrevista", offer: "proposta", rejected: "não seguiu" };
+app.post("/api/inbound/email/:secret", express.urlencoded({ extended: true, limit: "5mb" }), express.json({ limit: "5mb" }), wrap(async (req, res) => {
+  if (!inboundOn() || req.params.secret.length !== INBOUND_SECRET.length || !crypto.timingSafeEqual(Buffer.from(req.params.secret), Buffer.from(INBOUND_SECRET))) return res.status(404).end();
+  const m = parseInbound(req.body || {});
+  const appId = parseAlias(m.to, hmacSecret, INBOUND_DOMAIN);
+  const a = appId && one(`SELECT a.*, j.title, j.company, u.email AS user_email, u.name AS user_name FROM applications a
+                          JOIN jobs j ON j.id=a.job_id JOIN users u ON u.id=a.user_id WHERE a.id=?`, appId);
+  if (!a) return res.json({ ok: true, ignored: true }); // 200: o provedor não reenvia
+  const c = classifyReply(m.subject, m.text);
+  const to = nextStatus(a.status, c.status);
+  if (c.kind !== "auto") {
+    run("UPDATE applications SET reply_count=reply_count+1, responded_at=COALESCE(responded_at, datetime('now')), updated_at=datetime('now') WHERE id=?", a.id);
+    if (to) run("UPDATE applications SET status=? WHERE id=?", to, a.id);
+  }
+  logEvent(a.id, "reply", `Resposta de ${String(m.from).slice(0, 120)}: “${String(m.subject).slice(0, 120)}”${to ? ` → ${STATUS_PT[to] || to}` : ""}`);
+  const senderAddr = (String(m.from).match(/<([^>]+)>/)?.[1] || String(m.from)).trim();
+  await sendMail({
+    to: a.user_email, replyTo: EMAIL_RE.test(senderAddr.toLowerCase()) ? senderAddr : undefined,
+    subject: `${c.kind === "interview" ? "[Entrevista] " : c.kind === "rejected" ? "" : ""}${m.subject || `Resposta sobre ${a.title}`}`.slice(0, 200),
+    html: mailLayout(c.kind === "interview" ? "Pedido de entrevista!" : c.kind === "offer" ? "Uma proposta chegou!" : "A empresa respondeu",
+      `<p><b>${mailEsc(a.company || "A empresa")}</b> respondeu sobre <b>${mailEsc(a.title)}</b>${to ? ` (no quadro: ${STATUS_PT[to] || to})` : ""}. Responda direto a este e-mail: a resposta vai para quem escreveu.</p>
+       <div style="border-left:3px solid #d8d0bd;padding:4px 0 4px 14px;margin:16px 0;white-space:pre-wrap;font-size:14px">${mailEsc(m.text.slice(0, 6000))}</div>`,
+      appUrl() ? { url: `${appUrl()}/#/pipeline`, label: "Ver no quadro" } : null),
+  });
+  res.json({ ok: true, application: a.id, status: to || a.status, kind: c.kind });
+}));
 const hasAccessByEmail = (mail) => isAdmin(mail) || activeEnt(entitlement(mail));
 app.post("/api/auth/login", rateLimit, wrap((req, res) => {
   const { email, password } = req.body || {};
@@ -246,6 +425,7 @@ app.get("/api/me", (req, res, next) => {
     ...req.user, aiEnabled: ai.aiEnabled, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS,
     hasAccess: true, pro: isPro(req.user.email), isAdmin: isAdmin(req.user.email), plan: planOf(req.user), entitlement: e ? { status: e.status, source: e.source } : null,
     paymentLink: BUY_LINK, passes: publicPasses(), priceLabel: PRICE_LABEL, billing: ACCESS_CONTROL, mail: mailEnabled,
+    emailVerified: Boolean(one("SELECT email_verified_at FROM users WHERE id=?", req.uid)?.email_verified_at), replyTracking: inboundOn(),
     newJobs: newJobsCount(req.uid),
   });
 });
@@ -267,11 +447,12 @@ app.get("/api/account/export", session, (req, res) => {
   const apps = all("SELECT * FROM applications WHERE user_id=?", req.uid);
   const data = {
     exported_at: new Date().toISOString(),
-    account: one("SELECT email,name,created_at FROM users WHERE id=?", req.uid),
+    account: one("SELECT email,name,created_at,email_verified_at FROM users WHERE id=?", req.uid),
     profile: getProfile(req.uid),
     jobs: all("SELECT * FROM jobs WHERE user_id=?", req.uid),
     applications: apps,
     events: apps.length ? all(`SELECT * FROM events WHERE application_id IN (${apps.map(() => "?").join(",")})`, ...apps.map((a) => a.id)) : [],
+    job_alerts: all("SELECT email,keywords,location,verified_at,unsub_at,last_sent_at,created_at FROM job_alerts WHERE user_id=? OR email=(SELECT email FROM users WHERE id=?)", req.uid, req.uid),
   };
   res.setHeader("Content-Disposition", `attachment; filename="stampwise-dados-${new Date().toISOString().slice(0, 10)}.json"`);
   res.json(data);
@@ -302,8 +483,9 @@ app.post("/api/account/import-local", session, wrap((req, res) => {
   res.json({ ok: true, profile: empty, jobs, applications: apps });
 }));
 app.delete("/api/account", session, wrap((req, res) => {
-  const u = one("SELECT password_hash FROM users WHERE id=?", req.uid);
+  const u = one("SELECT password_hash, email FROM users WHERE id=?", req.uid);
   if (!verify(req.body?.password || "", u.password_hash)) throw bad("Senha incorreta", 403);
+  run("DELETE FROM job_alerts WHERE user_id=? OR email=?", req.uid, u.email);
   run("DELETE FROM users WHERE id=?", req.uid); // cascata: sessões, perfil, vagas, candidaturas, eventos
   res.setHeader("Set-Cookie", "sid=; Path=/; Max-Age=0");
   res.json({ ok: true });
@@ -535,6 +717,7 @@ function sendCheck(uid, d) {
   const user = one("SELECT email FROM users WHERE id=?", uid), p = getProfile(uid).personal || {};
   if ([user?.email, p.email].some((e) => e && cleanEmail(e) === to)) return no("self", "O e-mail da vaga é o seu próprio e-mail.");
   if (!p.name || !(p.email || user?.email) || !p.phone) return no("profile", "Complete nome, e-mail e telefone no perfil antes de enviar.");
+  if (!one("SELECT email_verified_at FROM users WHERE id=?", uid)?.email_verified_at) return no("verify", "Confirme seu e-mail (link enviado na criação da conta) antes de enviar candidaturas por e-mail.");
   if (p.email && (/@example\.(com|org|net)$/i.test(p.email) || RESERVED_TLD.test(p.email.toLowerCase()))) return no("profile", "O perfil ainda está com o e-mail de exemplo. Coloque o seu e-mail de verdade antes de enviar.");
   const company = (d.job?.company || "").trim().toLowerCase();
   const dup = one(`SELECT 1 FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? AND a.id<>? AND a.sent_to IS NOT NULL
@@ -551,7 +734,9 @@ async function sendApplication(uid, appId, { auto = false } = {}) {
   // Reserva antes de enviar: dois cliques (ou piloto + clique) nunca mandam duas vezes.
   if (!run("UPDATE applications SET sent_to=? WHERE id=? AND sent_to IS NULL", chk.to, d.id).changes) throw bad("Já enviada.");
   const profile = getProfile(uid), p = profile.personal || {};
-  const replyTo = p.email || one("SELECT email FROM users WHERE id=?", uid).email;
+  const own = p.email || one("SELECT email FROM users WHERE id=?", uid).email;
+  // Respostas: pelo endereço próprio da candidatura (atualiza o quadro e repassa ao candidato) ou direto para o candidato.
+  const replyTo = inboundOn() ? replyAlias(d.id, hmacSecret, INBOUND_DOMAIN) : own;
   const letter = d.cover_letter;
   const subject = (letter.subject || `Application: ${d.job.title} – ${p.name}`).slice(0, 200);
   const body = String(letter.body || "");
@@ -560,7 +745,7 @@ async function sendApplication(uid, appId, { auto = false } = {}) {
   try {
     const pdf = await cvPdf(d.cv_data, profile);
     ok = await sendMail({
-      to: chk.to, subject, html, text: body, replyTo,
+      to: chk.to, subject, html, text: body, replyTo, bcc: own, // cópia para o candidato guardar
       from: `"${String(p.name).replace(/["\\\r\n]/g, "")} via StampWise" <${fromAddress()}>`,
       attachments: [{ filename: pdfName(p.name), content: pdf, contentType: "application/pdf" }],
     });
@@ -850,6 +1035,7 @@ async function autopilotTick() {
   }
 }
 if (TICK > 0) setInterval(() => autopilotTick().catch((e) => console.error("piloto:", e)), TICK).unref();
+if (TICK > 0) setInterval(() => alertsTick().catch((e) => console.error("alertas:", e)), TICK).unref();
 
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);

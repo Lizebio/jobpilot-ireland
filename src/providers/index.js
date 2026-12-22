@@ -127,6 +127,7 @@ export function makeFeedProvider(get = getJSON) {
     },
   };
 }
+export const feedJobs = async () => (await loadFeed()).jobs;
 export const feedInfo = async () => { try { const c = await loadFeed(); return { count: c.jobs.length, updated_at: c.updated_at }; } catch { return null; } };
 const feed = makeFeedProvider();
 

@@ -111,9 +111,18 @@ for (const sql of [
   "ALTER TABLE entitlements ADD COLUMN payment_intent TEXT", // último pagamento, para revogar se houver reembolso
   "ALTER TABLE entitlements ADD COLUMN pass_days INTEGER", // dias do último passe comprado
   "CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')))", // cada aviso do Stripe vale uma vez
+  "CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS email_tokens (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, expires_at TEXT NOT NULL)",
+  // Alertas de vagas por e-mail (opcionais): com ou sem conta, sempre com confirmação do e-mail.
+  `CREATE TABLE IF NOT EXISTS job_alerts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL,
+     keywords TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', verified_at TEXT, unsub_at TEXT, last_sent_at TEXT, sent_ids TEXT NOT NULL DEFAULT '[]',
+     created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(email, keywords, location))`,
+  "ALTER TABLE applications ADD COLUMN reply_count INTEGER NOT NULL DEFAULT 0", // respostas recebidas pelo endereço de resposta
 ]) {
   try { db.exec(sql); } catch { /* coluna já existe */ }
 }
+// Confirmação de e-mail: quem já tinha conta antes desta versão conta como confirmado.
+try { db.exec("ALTER TABLE users ADD COLUMN email_verified_at TEXT"); db.exec("UPDATE users SET email_verified_at=datetime('now')"); } catch { /* já existe */ }
 
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
 export const all = (sql, ...p) => db.prepare(sql).all(...p);

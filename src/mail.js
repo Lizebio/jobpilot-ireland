@@ -32,10 +32,12 @@ export const esc = escH;
 export const fromAddress = () => (FROM.match(/<([^>]+)>/)?.[1] || FROM).trim();
 export const realMail = Boolean(transport);
 
-export async function sendMail({ to, subject, html, text, from, replyTo, attachments }) {
+export async function sendMail({ to, subject, html, text, from, replyTo, attachments, bcc, headers }) {
   if (!mailEnabled) return false;
   const msg = { from: from || FROM, to, subject, html, text: text || html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
   if (replyTo) msg.replyTo = replyTo;
+  if (bcc && bcc !== to) msg.bcc = bcc;
+  if (headers) msg.headers = headers;
   if (attachments?.length) msg.attachments = attachments;
   if (!transport) {
     // Na memória guarda só nome e tamanho do anexo (não o arquivo).

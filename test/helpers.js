@@ -35,11 +35,11 @@ export async function startServer(env = {}) {
 
 export function newClient(base) {
   let cookie = "";
-  return async function req(method, p, body, headers = {}) {
+  return async function req(method, p, body, headers = {}, opts = {}) {
     const raw = typeof body === "string";
     const res = await fetch(base + p, {
       method, headers: { ...(raw ? {} : { "Content-Type": "application/json" }), cookie, ...headers },
-      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body), ...opts,
     });
     const sc = res.headers.get("set-cookie");
     if (sc) cookie = sc.split(";")[0];

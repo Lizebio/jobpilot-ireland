@@ -6,6 +6,7 @@
 //  contactEmail: e-mail de suporte.
 //  freeCredits: candidaturas completas (CV + carta + entrevista + follow-up) no plano grátis.
 //  legalName / legalAddress: quem opera o serviço (aparece na privacidade e nos termos). Preencha antes de cobrar.
+//  alertsApi: servidor que envia os alertas de vagas por e-mail (padrão: o appUrl). Vazio, o cartão de alertas não aparece.
 window.JOBPILOT_SITE = {
   appUrl: "",
   priceLabel: "a partir de €4,90",
@@ -13,4 +14,5 @@ window.JOBPILOT_SITE = {
   freeCredits: 3,
   legalName: "",
   legalAddress: "",
+  alertsApi: "",
 };

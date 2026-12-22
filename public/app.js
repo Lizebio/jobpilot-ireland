@@ -1046,12 +1046,64 @@ function prepHtml(p) {
     ${p.tips?.length ? `<div class="callout gold">${icon("bulb")}<div>${p.tips.map(esc).join("<br>")}</div></div>` : ""}`;
 }
 
+// ---------- alertas de vagas por e-mail (opcional) ----------
+// No servidor: lista, cria e apaga os alertas da conta. Na versão do navegador: só funciona com um servidor
+// configurado em site-config.js (alertsApi), que manda o e-mail de confirmação.
+const alertsApi = () => (SITE.alertsApi || SITE.appUrl || "").replace(/\/$/, "");
+const alertsOn = () => (LOCAL ? Boolean(alertsApi()) : Boolean(state.me?.mail));
+function alertForm(withEmail) {
+  const pr = state.profile || {};
+  const kw = (pr.targetRoles || []).slice(0, 3).join(", "), loc = pr.preferences?.locations?.[0] || "";
+  return `<form id="alertf" class="grid g3 alertf" style="align-items:end">
+      ${withEmail ? `<div><label for="al-email">Seu e-mail</label><input id="al-email" name="email" type="email" required autocomplete="email" value="${esc(pr.personal?.email && !/example\./.test(pr.personal.email) ? pr.personal.email : "")}"></div>` : ""}
+      <div><label for="al-kw">Que vagas?</label><input id="al-kw" name="keywords" required maxlength="160" placeholder="barista, customer service" value="${esc(kw)}"></div>
+      <div><label for="al-loc">Onde? <span class="opt">(opcional)</span></label><input id="al-loc" name="location" maxlength="60" placeholder="Dublin" value="${esc(loc)}"></div>
+      <div><button class="btn primary" style="width:100%">${icon("bell")} Criar alerta</button></div></form>
+    <p class="small muted" style="margin:10px 0 0">No máximo um e-mail por dia, só quando houver vaga nova. Todo e-mail tem um link para parar.</p>`;
+}
+async function alertsCard() {
+  if (!alertsOn()) return "";
+  if (LOCAL) return `<div class="card" id="alertsc"><h3>${icon("bell")} Vagas novas no seu e-mail</h3>
+      <p class="muted" style="margin-top:0">Receba as vagas novas que combinam com você. Pedimos confirmação por e-mail antes de mandar qualquer coisa.</p>${alertForm(true)}</div>`;
+  const list = await api("/api/alerts/mine").catch(() => []);
+  const verified = state.me.emailVerified !== false;
+  return `<div class="card" id="alertsc"><h3>${icon("bell")} Vagas novas no seu e-mail</h3>
+    ${verified ? "" : `<div class="callout gold" style="margin-bottom:14px">${icon("mail")}<div>Confirme seu e-mail para ativar os alertas e o envio de candidaturas. O link foi para <b>${esc(state.me.email)}</b>. <button class="btn sm" id="reverify" type="button">Enviar de novo</button></div></div>`}
+    ${list.length ? `<ul class="alerts">${list.map((a) => `<li><div><b>${esc(a.keywords)}</b>${a.location ? ` <span class="muted">· ${esc(a.location)}</span>` : ""}
+        <div class="tiny muted">${a.verified_at ? (a.last_sent_at ? `Último envio ${fmtDay(a.last_sent_at.replace(" ", "T") + "Z")}` : "Ativo: o primeiro e-mail sai quando houver vaga nova") : "Esperando confirmação por e-mail"}</div></div>
+        <button class="btn sm ghost" data-delalert="${a.id}" aria-label="Apagar alerta ${esc(a.keywords)}">${icon("trash")}</button></li>`).join("")}</ul>` : `<p class="muted" style="margin-top:0">Receba por e-mail as vagas novas que combinam com você. Opcional, e dá para parar quando quiser.</p>`}
+    ${list.length < 5 ? alertForm(false) : `<p class="small muted">Você chegou ao limite de 5 alertas. Apague um para criar outro.</p>`}</div>`;
+}
+function wireAlerts(reload) {
+  const f = $("#alertf");
+  if (f) f.onsubmit = (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(f));
+    busy(e.submitter, async () => {
+      if (LOCAL) {
+        const r = await fetch(alertsApi() + "/api/alerts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "Não deu para criar o alerta agora.");
+        f.outerHTML = `<div class="callout">${icon("mail")}<div>Quase lá: enviamos um link para <b>${esc(body.email)}</b>. Confirme por lá para começar a receber.</div></div>`;
+        return;
+      }
+      const r = await api("/api/alerts", { method: "POST", body });
+      toast(r.confirmed ? "Alerta criado ✓" : "Enviamos um link de confirmação para o seu e-mail");
+      reload();
+    });
+  };
+  $$("[data-delalert]").forEach((b) => (b.onclick = () => busy(b, async () => { await api(`/api/alerts/${b.dataset.delalert}`, { method: "DELETE" }); toast("Alerta apagado"); reload(); })));
+  const rv = $("#reverify");
+  if (rv) rv.onclick = () => busy(rv, async () => { await api("/api/auth/resend-verify", { method: "POST" }); toast("Link enviado. Veja sua caixa de entrada (e o spam)."); });
+}
+
 // ---------- conta / meus dados ----------
 async function viewAccount() {
   if (LOCAL) {
     layout("account", `<div class="pagehead"><div><span class="eyebrow">Meus dados</span><h1 style="margin-top:6px">Seus dados ficam neste navegador.</h1>
         <p class="sub">Nada vai para servidor nenhum. Faça um backup de vez em quando — e use-o para levar tudo para outro computador.</p></div></div>
       ${billing() ? `<div class="card gold"><h3>${icon("star")} Plano grátis</h3><p style="margin-top:0">${plan().creditsLeft} de ${plan().freeCredits} candidaturas completas restantes.</p><button class="btn primary" data-upgrade>Conhecer o Pro</button></div>` : ""}
+      ${await alertsCard()}
       <div class="card"><h3>${icon("download")} Backup</h3><p class="muted" style="margin-top:0">Um arquivo com o perfil, as vagas e as candidaturas.</p>
         <div class="row"><button class="btn primary" id="bexp">${icon("download")} Baixar backup</button><label class="btn" style="margin:0">${icon("upload")} Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div></div>
       <div class="card"><h3>${icon("trash")} Apagar conta</h3><p class="muted" style="margin-top:0">Remove a conta ${esc(state.me.email || "")}, o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar conta e dados</button></div>`);
@@ -1060,12 +1112,15 @@ async function viewAccount() {
       try { local.importData(await e.target.files[0].text()); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Backup restaurado ✓"); location.hash = "#/dashboard"; }
       catch (x) { fail(x); }
     };
+    wireAlerts(viewAccount);
     $("#wipe").onclick = async () => { if (confirm("Apagar sua conta e TODOS os dados dela deste navegador? Não dá para desfazer.")) { local.wipe(); localStorage.removeItem(onboardKey()); state.me = null; state.profile = null; toast("Conta e dados apagados"); goAuth("register"); } };
     return;
   }
   const [me, gs] = await Promise.all([api("/api/me"), api("/api/stats").catch(() => null)]);
   state.me = me;
   const p = me.plan;
+  if (location.hash.endsWith("/confirmado")) { history.replaceState(null, "", "#/account"); toast("E-mail confirmado ✓"); }
+  const alerts = await alertsCard();
   const src = { stripe: "pago pelo Stripe", invite: "código de acesso", manual: "liberado pelo suporte", legacy: "conta antiga", admin: "administrador", open: "acesso livre" }[p.source] || "";
   layout("account", `<div class="pagehead"><div><span class="eyebrow">Conta</span><h1 style="margin-top:6px">${esc(me.name)}</h1><p class="sub">${esc(me.email)}</p></div></div>
     ${me.billing ? `<div class="card ${p.tier === "pro" ? "" : "gold"}"><div class="row"><h3 style="margin:0">Seu plano</h3><span class="spacer"></span>${p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<span class="free-badge">Grátis</span>`}</div>
@@ -1075,6 +1130,8 @@ async function viewAccount() {
           : `<p style="margin-bottom:0">Pro ativo${src ? ` (${src})` : ""}. Candidaturas completas ilimitadas.</p>${p.source === "stripe" ? `<p class="small muted" style="margin-bottom:0">Assinatura antiga: para cancelar, use o link do recibo do Stripe${cfg().contactEmail ? ` ou escreva para ${esc(cfg().contactEmail)}` : ""}.</p>` : ""}`)
         : `${p.expiredAt ? `<p class="small muted" style="margin:0 0 6px">Seu passe terminou em ${fmtDay(p.expiredAt)}. Tudo o que você fez continua aqui.</p>` : ""}<p>${p.creditsLeft} de ${p.freeCredits} candidaturas completas grátis restantes. Perfil, busca e quadro continuam grátis para sempre.</p><button class="btn primary" data-upgrade>${icon("star")} Ver passes — ${esc(price())}</button>`}</div>` : ""}
     ${me.billing && p.tier === "pro" && gs ? guaranteeCard(gs) : ""}
+    ${alerts}
+    ${me.replyTracking ? `<div class="card"><h3>${icon("mail")} Respostas das empresas</h3><p class="muted" style="margin:0">Candidaturas enviadas pelo StampWise usam um endereço de resposta próprio: quando a empresa responde, a mensagem chega na hora no seu e-mail e o quadro se atualiza sozinho (entrevista, recusa, proposta). Você recebe também uma cópia de cada candidatura enviada.</p></div>` : ""}
     <form class="card" id="pwf"><h3>${icon("lock")} Trocar senha</h3><div class="grid g2"><div><label>Senha atual</label><input type="password" name="current" required autocomplete="current-password"></div>
       <div><label>Nova senha <span class="opt">(8 ou mais caracteres)</span></label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div></div>
       <div class="row" style="margin-top:14px"><button class="btn primary">Salvar nova senha</button></div></form>
@@ -1083,6 +1140,7 @@ async function viewAccount() {
     <div class="card"><h3>${icon("download")} Seus dados (GDPR)</h3><p class="muted" style="margin-top:0">Baixe uma cópia de tudo o que guardamos sobre você.</p><a class="btn" href="/api/account/export">${icon("download")} Baixar meus dados</a>
       <p class="small muted" style="margin-bottom:0"><a href="terms.html" target="_blank">Termos e reembolso</a> · <a href="privacy.html" target="_blank">Privacidade</a></p></div>
     <div class="card"><h3>${icon("trash")} Excluir conta</h3><p class="muted" style="margin-top:0">Apaga a conta e todos os dados, na hora e para sempre. ${p.source === "stripe" ? "Isso não cancela a cobrança: cancele a assinatura pelo link do recibo." : ""}</p><button class="btn danger" id="delacc">Excluir minha conta</button></div>`);
+  wireAlerts(viewAccount);
   $("#pwf").onsubmit = (e) => { e.preventDefault(); const body = Object.fromEntries(new FormData(e.target));
     busy(e.submitter, async () => { await api("/api/account/password", { method: "POST", body }); e.target.reset(); toast("Senha alterada ✓"); }); };
   $("#impl").onchange = (e) => busy(e.target.parentElement, async () => {

@@ -987,3 +987,8 @@ html, body { overflow-x: clip; }
 .pass .btn { margin-top: auto; }
 .pass-flag { position: absolute; top: -10px; left: 14px; background: var(--moss); color: #fff; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 99px; }
 @media (max-width: 640px) { .passes { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Alertas por e-mail ---------- */
+.alerts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.alerts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+@media (max-width: 720px) { .alertf { grid-template-columns: minmax(0, 1fr); } }
