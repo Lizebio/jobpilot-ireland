@@ -136,16 +136,47 @@ const empty = (ic, title, text, action = "") => `<div class="empty"><div class="
 const plan = () => state.me?.plan || { tier: "pro" };
 const billing = () => Boolean(state.me?.billing);
 const isFree = () => billing() && plan().tier === "free";
-function payLink() {
-  const l = state.me?.paymentLink || cfg().paymentLink;
-  if (!l) return "";
-  return `${l}${l.includes("?") ? "&" : "?"}prefilled_email=${encodeURIComponent(state.me?.email || "")}`;
+// Passes (7/30/90 dias, sem renovação). O link leva o e-mail e uma referência da conta e do passe,
+// para o Stripe avisar exatamente quem comprou o quê.
+const DEFAULT_PASSES = [
+  { days: 7, price: "€4,90", name: "Sprint de 7 dias", note: "Para uma semana de candidaturas intensas" },
+  { days: 30, price: "€12,90", name: "Passe de 30 dias", note: "O mais escolhido", best: true },
+  { days: 90, price: "€29,90", name: "Passe de 90 dias", note: "Até a vaga certa aparecer" },
+];
+const passes = () => state.me?.passes?.length ? state.me.passes : cfg().passes?.length ? cfg().passes : (SITE.passes || DEFAULT_PASSES);
+function passLink(p) {
+  if (!p?.url) return "";
+  const q = new URLSearchParams({ prefilled_email: state.me?.email || "", ...(state.me?.id ? { client_reference_id: `u${state.me.id}d${p.days}` } : {}) });
+  return `${p.url}${p.url.includes("?") ? "&" : "?"}${q}`;
 }
-const price = () => cfg().priceLabel || state.me?.priceLabel || SITE.priceLabel || "€9,90/mês";
+const payLink = () => passLink(passes().find((p) => p.best && p.url) || passes().find((p) => p.url));
+const cents = (label) => { const m = String(label || "").replace(/\s/g, "").match(/(\d+)(?:[.,](\d{1,2}))?/); return m ? Number(m[1]) * 100 + Number((m[2] || "0").padEnd(2, "0")) : 0; };
+const fmtDay = (d) => new Date(d).toLocaleDateString("pt-BR", { day: "2-digit", month: "long" });
+const daysLeft = (d) => Math.max(0, Math.ceil((new Date(d) - Date.now()) / 864e5));
+// Depois de abrir o pagamento, confere sozinho (a cada 4 s, por até 15 min) se o passe já foi liberado.
+let payWatch = null;
+function watchPayment() {
+  clearInterval(payWatch);
+  const until = Date.now() + 15 * 60e3, before = state.me?.plan?.passUntil || null;
+  const check = async () => {
+    if (Date.now() > until) return clearInterval(payWatch);
+    const me = await api("/api/me").catch(() => null);
+    if (!me) return;
+    if (me.pro && (me.plan?.passUntil || null) !== before) {
+      clearInterval(payWatch); state.me = me;
+      if (!$("#modal").hidden) { $("#modal").hidden = true; document.body.style.overflow = ""; }
+      toast(me.plan?.passUntil ? `Passe ativo até ${fmtDay(me.plan.passUntil)}. Bom proveito!` : "Pro ativado! Obrigado ✓");
+      route();
+    }
+  };
+  payWatch = setInterval(check, 4000);
+  addEventListener("focus", check, { once: true });
+}
+const price = () => cfg().priceLabel || state.me?.priceLabel || SITE.priceLabel || "a partir de €4,90";
 function planCard() {
   if (!billing()) return "";
   const p = plan();
-  if (p.tier === "pro") return `<div class="plan"><div class="row1"><span>Seu plano</span><span class="pro-badge">${icon("star")} Pro</span></div><p class="tiny muted" style="margin:6px 0 0">Candidaturas completas ilimitadas.</p></div>`;
+  if (p.tier === "pro") return `<div class="plan"><div class="row1"><span>Seu plano</span><span class="pro-badge">${icon("star")} Pro</span></div><p class="tiny muted" style="margin:6px 0 0">${p.passUntil ? `Passe até ${fmtDay(p.passUntil)} (${daysLeft(p.passUntil)} dia${daysLeft(p.passUntil) === 1 ? "" : "s"}).` : "Candidaturas completas ilimitadas."}</p>${p.passUntil && daysLeft(p.passUntil) <= 3 ? `<button class="btn gold sm block" style="margin-top:10px" data-upgrade>Somar mais dias</button>` : ""}</div>`;
   const used = Math.min(p.creditsUsed, p.freeCredits);
   return `<div class="plan"><div class="row1"><span>Plano grátis</span><span class="free-badge">${p.creditsLeft} restante${p.creditsLeft === 1 ? "" : "s"}</span></div>
     <div class="meter ${p.creditsLeft === 0 ? "hot" : ""}"><i style="width:${(used / Math.max(1, p.freeCredits)) * 100}%"></i></div>
@@ -161,10 +192,12 @@ function showUpgrade(reason = "") {
     action = SITE.appUrl ? `<div class="callout"><span>${icon("bulb")}</span><div>O Pro funciona no nosso site com conta. <b>Seus dados vão junto:</b> baixe o backup aqui, crie a conta no Pro e importe em <i>Conta → Trazer dados</i>.</div></div>
       <div class="row" style="justify-content:center"><button class="btn" id="upbk">${icon("download")} Baixar meu backup</button><a class="btn primary lg" href="${esc(SITE.appUrl)}" target="_blank" rel="noopener">Assinar o Pro — ${esc(price())} ${icon("arrow")}</a></div>`
       : `<p class="center muted">Nesta versão de demonstração tudo está liberado.</p>`;
-  } else if (payLink()) {
-    action = `<div class="row" style="justify-content:center"><a class="btn primary lg" href="${esc(payLink())}" target="_blank" rel="noopener">Assinar o Pro — ${esc(price())} ${icon("arrow")}</a></div>
-      <p class="center tiny muted" style="margin-top:10px">Pagamento seguro pelo Stripe com o e-mail <b>${esc(state.me?.email || "")}</b>. Cancele quando quiser.</p>
-      <div class="row" style="justify-content:center"><button class="btn sm ghost" id="upcheck">${icon("refresh")} Já paguei — atualizar</button></div>`;
+  } else if (passes().some((x) => x.url)) {
+    action = `<div class="passes">${passes().filter((x) => x.url).map((x) => `<a class="pass ${x.best ? "best" : ""}" href="${esc(passLink(x))}" target="_blank" rel="noopener" data-pay>
+        ${x.best ? `<span class="pass-flag">mais escolhido</span>` : ""}<b>${esc(x.name || `${x.days} dias`)}</b><span class="pass-price">${esc(x.price)}</span>
+        <small>${x.days} dias de Pro · €${(cents(x.price) / 100 / x.days).toFixed(2).replace(".", ",")}/dia</small><span class="btn ${x.best ? "primary" : ""} block">Escolher ${icon("arrow")}</span></a>`).join("")}</div>
+      <p class="center tiny muted" style="margin-top:12px">Pagamento único pelo Stripe com o e-mail <b>${esc(state.me?.email || "")}</b>. <b>Sem renovação automática</b>: quando acaba, volta ao grátis sem perder nada.${p.passUntil ? ` Comprar agora soma aos ${daysLeft(p.passUntil)} dias que restam.` : ""}</p>
+      <p class="center tiny muted" id="paywait" hidden>${icon("refresh")} Esperando a confirmação do Stripe. Esta janela atualiza sozinha. <button class="linkbtn" id="upcheck">Conferir agora</button></p>`;
   } else {
     action = `<p class="center">Fale com o suporte${cfg().contactEmail ? ` em <a href="mailto:${esc(cfg().contactEmail)}">${esc(cfg().contactEmail)}</a>` : ""} para liberar o Pro.</p>`;
   }
@@ -176,10 +209,11 @@ function showUpgrade(reason = "") {
     ${action}
     ${LOCAL ? "" : `<p class="center tiny muted" style="margin-top:12px">${icon("shield")} <b>Garantia de resposta:</b> envie ${GUARANTEE.apps} candidaturas em ${GUARANTEE.days} dias; se nenhuma empresa responder, devolvemos 100%.</p>`}`, { narrow: true, refresh: false });
   if ($("#upbk")) $("#upbk").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
+  $$("[data-pay]").forEach((a) => a.addEventListener("click", () => { $("#paywait").hidden = false; watchPayment(); }));
   if ($("#upcheck")) $("#upcheck").onclick = (e) => busy(e.target, async () => {
     state.me = await api("/api/me");
-    if (state.me.pro) { $("#modal").hidden = true; document.body.style.overflow = ""; toast("Pro ativado! Obrigado ✓"); route(); }
-    else toast("Pagamento ainda não confirmado. Aguarde 1 minuto e tente de novo.", true);
+    if (state.me.pro) { $("#modal").hidden = true; document.body.style.overflow = ""; toast(state.me.plan?.passUntil ? `Passe ativo até ${fmtDay(state.me.plan.passUntil)} ✓` : "Pro ativado! Obrigado ✓"); route(); }
+    else toast("O Stripe ainda não confirmou. Costuma levar menos de 1 minuto.", true);
   });
 }
 document.addEventListener("click", (e) => { if (e.target.closest("[data-upgrade]")) { e.preventDefault(); showUpgrade(); } });
@@ -192,7 +226,7 @@ function renderLanding() {
   authCtl?.destroy(); authCtl = null;
   document.body.classList.remove("is-auth");
   document.body.classList.add("is-landing");
-  app.innerHTML = landingHtml({ price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail });
+  app.innerHTML = landingHtml({ price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail, passes: passes() });
   app.onclick = (e) => {
     const b = e.target.closest("[data-go]"); if (!b) return;
     e.preventDefault();
@@ -1032,11 +1066,14 @@ async function viewAccount() {
   const [me, gs] = await Promise.all([api("/api/me"), api("/api/stats").catch(() => null)]);
   state.me = me;
   const p = me.plan;
-  const src = { stripe: "assinatura pelo Stripe", invite: "código de acesso", manual: "liberado pelo suporte", legacy: "conta antiga", admin: "administrador", open: "acesso livre" }[p.source] || "";
+  const src = { stripe: "pago pelo Stripe", invite: "código de acesso", manual: "liberado pelo suporte", legacy: "conta antiga", admin: "administrador", open: "acesso livre" }[p.source] || "";
   layout("account", `<div class="pagehead"><div><span class="eyebrow">Conta</span><h1 style="margin-top:6px">${esc(me.name)}</h1><p class="sub">${esc(me.email)}</p></div></div>
     ${me.billing ? `<div class="card ${p.tier === "pro" ? "" : "gold"}"><div class="row"><h3 style="margin:0">Seu plano</h3><span class="spacer"></span>${p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<span class="free-badge">Grátis</span>`}</div>
-      ${p.tier === "pro" ? `<p style="margin-bottom:0">Pro ativo${src ? ` (${src})` : ""}. Candidaturas completas ilimitadas.</p>${p.source === "stripe" ? `<p class="small muted" style="margin-bottom:0">Para cancelar ou trocar o cartão, use o link do recibo do Stripe enviado por e-mail${cfg().contactEmail ? ` ou escreva para ${esc(cfg().contactEmail)}` : ""}.</p>` : ""}`
-        : `<p>${p.creditsLeft} de ${p.freeCredits} candidaturas completas grátis restantes. Perfil, busca e quadro continuam grátis para sempre.</p><button class="btn primary" data-upgrade>${icon("star")} Assinar o Pro — ${esc(price())}</button>`}</div>` : ""}
+      ${p.tier === "pro" ? (p.passUntil
+          ? `<p style="margin-bottom:6px">Passe ativo até <b>${fmtDay(p.passUntil)}</b>, ${daysLeft(p.passUntil)} dia${daysLeft(p.passUntil) === 1 ? "" : "s"} restante${daysLeft(p.passUntil) === 1 ? "" : "s"}. Sem renovação automática: depois volta ao grátis, sem perder nada.</p>
+             <div class="row"><button class="btn sm" data-upgrade>${icon("star")} Somar mais dias</button>${cfg().contactEmail ? `<a class="btn sm ghost" href="mailto:${esc(cfg().contactEmail)}?subject=${encodeURIComponent("Reembolso do passe StampWise")}&body=${encodeURIComponent(`E-mail da conta: ${me.email}\nMotivo (opcional): `)}">Pedir reembolso</a>` : ""}<a class="btn sm ghost" href="terms.html#5" target="_blank">Regras de reembolso</a></div>`
+          : `<p style="margin-bottom:0">Pro ativo${src ? ` (${src})` : ""}. Candidaturas completas ilimitadas.</p>${p.source === "stripe" ? `<p class="small muted" style="margin-bottom:0">Assinatura antiga: para cancelar, use o link do recibo do Stripe${cfg().contactEmail ? ` ou escreva para ${esc(cfg().contactEmail)}` : ""}.</p>` : ""}`)
+        : `${p.expiredAt ? `<p class="small muted" style="margin:0 0 6px">Seu passe terminou em ${fmtDay(p.expiredAt)}. Tudo o que você fez continua aqui.</p>` : ""}<p>${p.creditsLeft} de ${p.freeCredits} candidaturas completas grátis restantes. Perfil, busca e quadro continuam grátis para sempre.</p><button class="btn primary" data-upgrade>${icon("star")} Ver passes — ${esc(price())}</button>`}</div>` : ""}
     ${me.billing && p.tier === "pro" && gs ? guaranteeCard(gs) : ""}
     <form class="card" id="pwf"><h3>${icon("lock")} Trocar senha</h3><div class="grid g2"><div><label>Senha atual</label><input type="password" name="current" required autocomplete="current-password"></div>
       <div><label>Nova senha <span class="opt">(8 ou mais caracteres)</span></label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div></div>
@@ -1071,13 +1108,13 @@ async function viewAdmin() {
       <div class="kpi"><span class="eyebrow">Pro</span><div class="v" data-count="${t.active}">${t.active}</div><div class="h">${t.users ? Math.round((t.active / t.users) * 100) : 0}% das contas</div></div>
       <div class="kpi"><span class="eyebrow">Usaram o grátis todo</span><div class="v" data-count="${t.freeOut}">${t.freeOut}</div><div class="h">prontos para assinar</div></div>
       <div class="kpi"><span class="eyebrow">Candidaturas</span><div class="v" data-count="${t.prepared}">${t.prepared}</div><div class="h">${t.applied} enviadas</div></div></div>
-    <form class="card row" id="grantf"><div style="flex:1;min-width:220px"><input name="email" type="email" required placeholder="email@cliente.com"></div><button class="btn primary">Liberar o Pro</button><span class="small muted">Funciona antes ou depois de a pessoa criar a conta (ex.: pagou por Pix ou Revolut).</span></form>
+    <form class="card row" id="grantf"><div style="flex:1;min-width:220px"><input name="email" type="email" required placeholder="email@cliente.com" aria-label="E-mail"></div><select name="days" aria-label="Duração" style="width:auto"><option value="30">30 dias</option><option value="7">7 dias</option><option value="90">90 dias</option><option value="0">Sem prazo</option></select><button class="btn primary">Liberar o Pro</button><span class="small muted">Funciona antes ou depois de a pessoa criar a conta (ex.: pagou por Pix ou Revolut).</span></form>
     <div class="card" style="overflow-x:auto"><table><tr><th>Nome</th><th>E-mail</th><th>Desde</th><th>Plano</th><th>Grátis usado</th><th>Preparadas</th><th>Enviadas</th><th></th></tr>
       ${d.users.map((u) => `<tr><td>${esc(u.name)}${u.isAdmin ? ' <span class="tag moss">admin</span>' : ""}</td><td>${esc(u.email)}</td><td>${esc((u.created_at || "").slice(0, 10))}</td>
-        <td>${u.access ? `<span class="pro-badge">Pro</span> <span class="tiny muted">${esc(u.entitlement?.source || "")}</span>` : '<span class="free-badge">Grátis</span>'}</td><td>${u.access ? "—" : `${u.credits_used}/${d.freeCredits}`}</td><td>${u.prepared}</td><td>${u.applied}</td>
+        <td>${u.access ? `<span class="pro-badge">Pro</span> <span class="tiny muted">${esc(u.entitlement?.source || "")}${u.entitlement?.expires_at ? ` · até ${fmtDay(u.entitlement.expires_at.replace(" ", "T") + "Z")}` : ""}</span>` : '<span class="free-badge">Grátis</span>'}</td><td>${u.access ? "—" : `${u.credits_used}/${d.freeCredits}`}</td><td>${u.prepared}</td><td>${u.applied}</td>
         <td><div class="row" style="flex-wrap:nowrap;gap:6px">${u.isAdmin ? "" : u.access ? `<button class="btn sm" data-revoke="${esc(u.email)}">Tirar o Pro</button>` : `<button class="btn sm" data-grant="${esc(u.email)}">Dar o Pro</button>`}<button class="btn sm ghost" data-reset="${esc(u.email)}">Nova senha</button></div></td></tr>`).join("")}</table></div>
     ${d.pendingEntitlements.length ? `<div class="card"><h3>Pagaram ou foram liberados, mas ainda sem conta</h3>${d.pendingEntitlements.map((e) => `<div>${esc(e.email)} — ${esc(e.status)} (${esc(e.source)})</div>`).join("")}</div>` : ""}`);
-  $("#grantf").onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { await api("/api/admin/grant", { method: "POST", body: { email: new FormData(e.target).get("email") } }); toast("Pro liberado ✓"); viewAdmin(); }); };
+  $("#grantf").onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { const fd = new FormData(e.target); await api("/api/admin/grant", { method: "POST", body: { email: fd.get("email"), days: +fd.get("days") } }); toast("Pro liberado ✓"); viewAdmin(); }); };
   $("#main").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.grant) busy(b, async () => { await api("/api/admin/grant", { method: "POST", body: { email: b.dataset.grant } }); viewAdmin(); });

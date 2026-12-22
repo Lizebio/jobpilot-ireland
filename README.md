@@ -4,7 +4,7 @@
 
 Assistente de candidaturas para quem mora (ou vai morar) na Irlanda. Você cadastra **tudo o que sabe uma única vez** e o StampWise monta um **CV sob medida para cada vaga**, escreve a carta, organiza as candidaturas e mostra seu funil: quantas enviou, quantas responderam, entrevistas e ofertas.
 
-Feito para ser vendido: página inicial com preços, **plano grátis** que mostra o valor (3 candidaturas completas para testar) e **Pro** por assinatura no Stripe, liberado automaticamente. O raciocínio por trás do produto, do preço e do visual está em [`docs/estudo-de-caso.md`](docs/estudo-de-caso.md).
+Feito para ser vendido: página inicial com preços, **plano grátis** que mostra o valor (3 candidaturas completas para testar) e **Pro por passes** de 7, 30 ou 90 dias no Stripe (pagamento único, sem renovação automática), liberado automaticamente. O raciocínio por trás do produto, do preço e do visual está em [`docs/estudo-de-caso.md`](docs/estudo-de-caso.md).
 
 ## Para quem é leigo
 
@@ -24,7 +24,7 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 | **"O que você fez mas não está no CV"** | Cada experiência tem um campo extra, e existe um **Banco de conhecimento** (cursos, voluntariado, freelas, ferramentas). A IA usa o que for relevante para cada vaga |
 | **Importar CV** | Envia o **PDF** do CV atual (ou cola o texto) e ele vira perfil estruturado, sem apagar o que já estava preenchido. Há também um **perfil de exemplo** para testar em 1 clique |
 | **Modo Turbo** | Até 5 cargos de uma vez: analisa todas as vagas, marca as compatíveis, gera um CV + carta diferentes para cada uma **em paralelo** (com animação ao vivo), envia sozinho as que aceitam e-mail e põe o resto numa **fila de 1 clique** (modo maratona: abre a vaga, copia a carta, baixa o PDF, "Enviei, próxima"). Grátis: os créditos; Pro: ilimitado |
-| **Garantia de resposta** | Pro: 30 candidaturas em 30 dias sem nenhuma resposta (nem um "não") = reembolso de 100%. A página Conta mostra o progresso. O reembolso é manual pelo Stripe. Nada de respostas falsas: veja `docs/pesquisa.md` |
+| **Garantia de resposta** | Pro: 30 candidaturas em 30 dias sem nenhuma resposta (nem um "não") = reembolso de 100%. A página Conta mostra o progresso. O reembolso é feito pelo Stripe e encerra o passe sozinho. Nada de respostas falsas: veja `docs/pesquisa.md` |
 | **Piloto automático** | Ligado uma vez, busca todo dia (`AUTOPILOT_HOURS`) os cargos escolhidos em todas as fontes, guarda as vagas novas e prepara CV + carta para as de maior encaixe (até `AUTOPILOT_MAX_PREPARE` por vez; no grátis, usa os créditos e depois convida para o Pro). Manda um resumo por e-mail. Na versão do navegador roda quando o app é aberto |
 | **Busca agregada** | **Páginas de carreira de empresas na Irlanda** (Greenhouse, Lever e Ashby, sem chave), Jooble IE (agrega IrishJobs, Jobs.ie…), Careerjet IE, Remotive (remoto Europa) e vagas demo. Tudo ordenado por **% de compatibilidade**; vagas novas ganham um aviso no menu |
 | **E-mails automáticos** | Com `SMTP_URL`: boas-vindas, **recuperar senha sozinho** (link de uso único, 1 hora) e resumo diário do piloto |
@@ -71,9 +71,10 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `JOB_SOURCES` | Liga só as fontes listadas, ex. `feed,jooble,careerjet` (vazio = todas) |
 | `GHOST_DAYS` | Dias até marcar "Sem resposta" (padrão 21) |
 | `INVITE_CODES` | Códigos de acesso exigidos no cadastro (vazio = cadastro aberto) |
-| `PAYMENT_LINK_URL` | Link de pagamento do Stripe. Ligado, só quem paga (ou foi liberado) usa o app |
-| `STRIPE_WEBHOOK_SECRET` | Segredo do webhook do Stripe (`whsec_…`), libera o acesso sozinho após o pagamento |
-| `PRICE_LABEL` | Preço mostrado na tela, ex. `€9,90/mês` |
+| `PASSES` | Passes de acesso: `dias|preço|link do Stripe`, separados por `;`. Ligado, o plano grátis tem limite e o Pro é vendido por passe |
+| `STRIPE_WEBHOOK_SECRET` | Segredo do webhook do Stripe (`whsec_…`): libera o passe sozinho após o pagamento e encerra em caso de reembolso |
+| `PRICE_LABEL` | Opcional: texto do preço (padrão: “a partir de” o passe mais barato) |
+| `LEGAL_NAME`, `LEGAL_ADDRESS` | Quem opera o serviço, mostrado na privacidade e nos termos (obrigatório antes de cobrar) |
 | `ADMIN_EMAILS` | E-mails (separados por vírgula) que veem o painel **Admin** |
 | `CONTACT_EMAIL` | E-mail de suporte exibido no login e na página de privacidade |
 | `FOLLOWUP_DAYS` | Dias até sugerir o follow-up (padrão 7) |
@@ -114,11 +115,15 @@ Custo: plano Starter (US$ 7/mês) + disco (US$ 0,25/GB/mês). O plano gratuito n
 
 **Automático com Stripe (recomendado)**
 
-1. No Stripe, crie um produto (ex.: assinatura mensal) e um **Payment Link**. Em *After payment*, coloque o endereço do seu site.
-2. Em **Developers → Webhooks → Add endpoint**, use `https://SEU-SITE/api/stripe/webhook` com os eventos `checkout.session.completed`, `invoice.paid`, `customer.subscription.updated` e `customer.subscription.deleted`. Copie o *Signing secret*.
-3. No Render (Environment), preencha `PAYMENT_LINK_URL`, `STRIPE_WEBHOOK_SECRET`, `PRICE_LABEL`, `ADMIN_EMAILS` (seu e-mail) e `CONTACT_EMAIL`.
+1. No Stripe, crie três produtos de **pagamento único** (ex.: Sprint 7 dias €4,90, Passe 30 dias €12,90, Passe 90 dias €29,90) e um **Payment Link** para cada. Em *After payment*, coloque o endereço do seu site.
+2. Em **Developers → Webhooks → Add endpoint**, use `https://SEU-SITE/api/stripe/webhook` com os eventos `checkout.session.completed`, `charge.refunded` e `charge.dispute.created`. Copie o *Signing secret*.
+3. No Render (Environment), preencha `PASSES` (veja abaixo), `STRIPE_WEBHOOK_SECRET`, `ADMIN_EMAILS` (seu e-mail), `CONTACT_EMAIL`, `LEGAL_NAME` e `LEGAL_ADDRESS`.
 
-Fluxo do cliente: cria a conta grátis → monta o perfil → prepara 3 candidaturas completas → na 4ª aparece o convite para o Pro com o botão de pagamento (e-mail já preenchido) → paga → o webhook libera → clica em "Já paguei — atualizar". Se cancelar, a conta volta ao plano grátis: nada é apagado e o quadro de candidaturas continua funcionando. Quem já tinha conta antes de ligar a cobrança fica com o Pro.
+```
+PASSES=7|€4,90|https://buy.stripe.com/aaa;30|€12,90|https://buy.stripe.com/bbb;90|€29,90|https://buy.stripe.com/ccc
+```
+
+Fluxo do cliente: cria a conta grátis → monta o perfil → prepara 3 candidaturas completas → na 4ª aparece o convite com os três passes → paga no Stripe → o webhook libera e **o app atualiza sozinho** (confere a cada 4 segundos), mostrando “Passe ativo até…”. O link leva o e-mail e uma referência da conta (`client_reference_id`), então o passe cai na conta certa mesmo que a pessoa pague com outro e-mail. Comprar de novo antes de acabar **soma os dias**. Quando o passe vence, a conta volta ao plano grátis sozinha: nada é apagado. **Reembolso ou contestação** no Stripe encerram o passe na hora. Cada aviso do Stripe é processado uma vez só. Quem já tinha conta antes de ligar a cobrança fica com o Pro; `PAYMENT_LINK_URL` (antigo) ainda funciona como um passe único de 30 dias.
 
 **Painel Admin** (menu, para os e-mails em `ADMIN_EMAILS`): números do negócio (contas, Pro, **quem já usou todo o grátis** — os mais prontos para assinar), dar o Pro manualmente (Pix, Revolut, cortesia, mesmo antes da pessoa criar a conta), tirar o Pro e gerar senha temporária para quem esqueceu.
 

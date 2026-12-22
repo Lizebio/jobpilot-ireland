@@ -7,6 +7,7 @@ import { pickApplyEmail } from "./feed.js";
 import * as ai from "./ai.js";
 import { renderCV, renderLetter } from "./render.js";
 import { verifyStripeSignature } from "./stripe.js";
+import { parsePasses, cents, parseRef, extendFrom, sqlTime } from "./passes.js";
 import { cvFileToText } from "./cvfile.js";
 import { heuristicFollowup } from "./heuristic.js";
 import { mailEnabled, sendMail, layout as mailLayout, esc as mailEsc, appUrl, outbox, fromAddress, realMail } from "./mail.js";
@@ -29,7 +30,7 @@ const FOLLOWUP_DAYS = Number(process.env.FOLLOWUP_DAYS || 7);
 
 // ---------- Acesso pago ----------
 // INVITE_CODES: códigos que liberam o cadastro (sem pagamento automático).
-// PAYMENT_LINK_URL: link de pagamento (ex.: Stripe Payment Link). Cadastro aberto, uso liberado após pagar.
+// PAYMENT_LINK_URL (antigo): um link de pagamento único, tratado como passe de 30 dias. Prefira PASSES (src/passes.js).
 // STRIPE_WEBHOOK_SECRET: libera/revoga o acesso sozinho quando o Stripe avisa pagamento/cancelamento.
 // ADMIN_EMAILS: e-mails com acesso total e ao painel de administração.
 const list = (v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -37,8 +38,12 @@ const INVITE_CODES = list(process.env.INVITE_CODES);
 const ADMIN_EMAILS = list(process.env.ADMIN_EMAILS).map((e) => e.toLowerCase());
 const PAYMENT_LINK_URL = process.env.PAYMENT_LINK_URL || "";
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
-const ACCESS_CONTROL = Boolean(INVITE_CODES.length || PAYMENT_LINK_URL || STRIPE_WEBHOOK_SECRET);
 const PRICE_LABEL = process.env.PRICE_LABEL || "";
+// Passes de 7/30/90 dias (pagamento único, sem renovação). Veja src/passes.js.
+const PASSES = parsePasses(process.env.PASSES, PAYMENT_LINK_URL, PRICE_LABEL);
+const ACCESS_CONTROL = Boolean(INVITE_CODES.length || PASSES.length || STRIPE_WEBHOOK_SECRET);
+const BUY_LINK = PASSES.find((p) => p.best)?.url || PASSES[0]?.url || "";
+const publicPasses = () => PASSES.map(({ days, price, name, note, best, url }) => ({ days, price, name, note, best, url }));
 // Plano grátis: candidaturas completas (CV + carta + entrevista + follow-up) antes de pedir o Pro.
 const FREE_CREDITS = Math.max(0, Number(process.env.FREE_CREDITS ?? 3));
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || "";
@@ -48,17 +53,24 @@ if (ACCESS_CONTROL) run("INSERT OR IGNORE INTO entitlements(email,status,source)
 
 const isAdmin = (email) => ADMIN_EMAILS.includes((email || "").toLowerCase());
 const entitlement = (email) => one("SELECT * FROM entitlements WHERE email=?", (email || "").toLowerCase());
+// Acesso ativo: status ativo e, se for passe, ainda dentro do prazo.
+const activeEnt = (e) => e?.status === "active" && (!e.expires_at || e.expires_at > sqlTime(new Date()));
 // Pro = sem cobrança configurada (uso pessoal), admin ou acesso ativo. Os demais usam o plano grátis.
-const isPro = (email) => !ACCESS_CONTROL || isAdmin(email) || entitlement(email)?.status === "active";
-function grant(email, source, customer = null) {
-  run(`INSERT INTO entitlements(email,status,source,stripe_customer) VALUES(?,?,?,?)
+const isPro = (email) => !ACCESS_CONTROL || isAdmin(email) || activeEnt(entitlement(email));
+// days: passe (soma ao prazo que ainda resta); sem days: acesso sem prazo (admin, convite, assinatura antiga).
+function grant(email, source, customer = null, { days = null, paymentIntent = null } = {}) {
+  const cur = entitlement(email);
+  const expires = days ? sqlTime(extendFrom(activeEnt(cur) ? cur.expires_at : null, days)) : null;
+  run(`INSERT INTO entitlements(email,status,source,stripe_customer,expires_at,payment_intent,pass_days) VALUES(?,?,?,?,?,?,?)
        ON CONFLICT(email) DO UPDATE SET status='active', source=excluded.source,
-       stripe_customer=COALESCE(excluded.stripe_customer, stripe_customer), updated_at=datetime('now')`, email.toLowerCase(), "active", source, customer);
+       stripe_customer=COALESCE(excluded.stripe_customer, stripe_customer), expires_at=excluded.expires_at,
+       payment_intent=COALESCE(excluded.payment_intent, payment_intent), pass_days=COALESCE(excluded.pass_days, pass_days), updated_at=datetime('now')`,
+  email.toLowerCase(), "active", source, customer, expires, paymentIntent, days);
 }
-const revoke = (email) => run("UPDATE entitlements SET status='canceled', updated_at=datetime('now') WHERE email=?", email.toLowerCase());
+const revoke = (email, status = "canceled") => run("UPDATE entitlements SET status=?, updated_at=datetime('now') WHERE email=?", status, email.toLowerCase());
 
 app.get("/api/config", (req, res) => res.json({
-  inviteRequired: INVITE_CODES.length > 0 && !PAYMENT_LINK_URL, paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, contactEmail: CONTACT_EMAIL, legalName: process.env.LEGAL_NAME || "", legalAddress: process.env.LEGAL_ADDRESS || "",
+  inviteRequired: INVITE_CODES.length > 0 && !PASSES.length, paymentLink: BUY_LINK, passes: publicPasses(), priceLabel: PRICE_LABEL || (PASSES.length ? `a partir de ${PASSES.reduce((a, b) => (cents(a.price) <= cents(b.price) ? a : b)).price}` : ""), contactEmail: CONTACT_EMAIL, legalName: process.env.LEGAL_NAME || "", legalAddress: process.env.LEGAL_ADDRESS || "",
   freeCredits: FREE_CREDITS, billing: ACCESS_CONTROL, mail: mailEnabled,
 }));
 
@@ -68,11 +80,29 @@ app.post("/api/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), (req
   const payload = req.body.toString("utf8");
   if (!verifyStripeSignature(payload, req.headers["stripe-signature"], STRIPE_WEBHOOK_SECRET)) return res.status(400).json({ error: "Assinatura inválida" });
   const event = JSON.parse(payload);
+  // Cada aviso vale uma vez (o Stripe reenvia quando não recebe resposta a tempo).
+  if (event.id && run("INSERT OR IGNORE INTO stripe_events(id) VALUES(?)", event.id).changes === 0) return res.json({ received: true, duplicate: true });
   const o = event.data?.object || {};
   const byCustomer = (c) => c && one("SELECT email FROM entitlements WHERE stripe_customer=?", c)?.email;
   if (event.type === "checkout.session.completed") {
-    const email = o.customer_details?.email || o.customer_email;
-    if (email && (o.payment_status === "paid" || o.payment_status === "no_payment_required" || o.status === "complete")) grant(email, "stripe", o.customer || null);
+    const paid = o.payment_status === "paid" || o.payment_status === "no_payment_required";
+    // Quem comprou: a referência do link (u<id>d<dias>) aponta a conta, mesmo que o e-mail do pagamento seja outro.
+    const ref = parseRef(o.client_reference_id);
+    const user = ref && one("SELECT email FROM users WHERE id=?", ref.userId);
+    const email = user?.email || o.customer_details?.email || o.customer_email;
+    if (email && paid) {
+      if (o.mode === "subscription") grant(email, "stripe", o.customer || null); // assinatura antiga: sem prazo
+      else {
+        const byAmount = PASSES.find((p) => cents(p.price) === o.amount_total)?.days;
+        const days = ref?.days && PASSES.some((p) => p.days === ref.days) ? ref.days : byAmount || PASSES.find((p) => p.best)?.days || 30;
+        grant(email, "stripe", o.customer || null, { days, paymentIntent: o.payment_intent || null });
+      }
+    }
+  } else if (event.type === "charge.refunded" || event.type === "charge.dispute.created") {
+    // Reembolso (total ou parcial) ou contestação: o passe termina na hora.
+    const pi = o.payment_intent;
+    const e = pi && one("SELECT email FROM entitlements WHERE payment_intent=?", pi);
+    if (e) revoke(e.email, event.type === "charge.refunded" ? "refunded" : "disputed");
   } else if (event.type === "invoice.paid") {
     const email = o.customer_email || byCustomer(o.customer);
     if (email) grant(email, "stripe", o.customer || null);
@@ -129,7 +159,7 @@ const auth = session;
 const admin = (req, res, next) => session(req, res, () => (isAdmin(req.user.email) ? next() : res.status(403).json({ error: "Só administradores" })));
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
   if (!e.status) console.error(e);
-  res.status(e.status || 500).json({ error: e.status ? e.message : "Erro interno. Tente de novo.", ...(e.upgrade ? { upgrade: true, paymentLink: PAYMENT_LINK_URL } : {}) });
+  res.status(e.status || 500).json({ error: e.status ? e.message : "Erro interno. Tente de novo.", ...(e.upgrade ? { upgrade: true, paymentLink: BUY_LINK } : {}) });
 });
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const upgradeErr = () => Object.assign(bad(`Você usou as ${FREE_CREDITS} candidaturas completas do plano grátis. Assine o Pro para continuar preparando CVs e cartas sem limite.`, 402), { upgrade: true });
@@ -139,6 +169,8 @@ function planOf(user) {
   const pro = isPro(user.email);
   return {
     tier: pro ? "pro" : "free", status: e?.status || null, source: isAdmin(user.email) ? "admin" : e?.source || (ACCESS_CONTROL ? null : "open"),
+    passUntil: pro && !isAdmin(user.email) && e?.expires_at ? e.expires_at.replace(" ", "T") + "Z" : null,
+    expiredAt: !pro && e?.status === "active" && e.expires_at ? e.expires_at.replace(" ", "T") + "Z" : null,
     freeCredits: FREE_CREDITS, creditsUsed: used, creditsLeft: pro ? null : Math.max(0, FREE_CREDITS - used),
   };
 }
@@ -148,7 +180,7 @@ app.post("/api/auth/register", rateLimit, wrap((req, res) => {
   const mail = (email || "").toLowerCase().trim();
   const validInvite = INVITE_CODES.includes((invite || "").trim());
   // Sem link de pagamento, o cadastro exige código (ou e-mail já liberado/admin).
-  if (INVITE_CODES.length && !PAYMENT_LINK_URL && !validInvite && !hasAccessByEmail(mail)) throw bad("Código de acesso inválido", 403);
+  if (INVITE_CODES.length && !PASSES.length && !validInvite && !hasAccessByEmail(mail)) throw bad("Código de acesso inválido", 403);
   if (!/^\S+@\S+\.\S+$/.test(mail) || (password || "").length < 8 || !name?.trim()) throw bad("Nome, e-mail válido e senha com 8+ caracteres");
   if (one("SELECT 1 FROM users WHERE email=?", mail)) throw bad("E-mail já cadastrado");
   const { lastInsertRowid } = run("INSERT INTO users(email,name,password_hash) VALUES(?,?,?)", mail, name.trim(), hash(password));
@@ -191,7 +223,7 @@ app.post("/api/auth/reset", rateLimit, wrap((req, res) => {
   res.json({ ok: true });
 }));
 if (process.env.NODE_ENV === "test") app.get("/api/test/outbox", (req, res) => res.json(outbox));
-const hasAccessByEmail = (mail) => isAdmin(mail) || entitlement(mail)?.status === "active";
+const hasAccessByEmail = (mail) => isAdmin(mail) || activeEnt(entitlement(mail));
 app.post("/api/auth/login", rateLimit, wrap((req, res) => {
   const { email, password } = req.body || {};
   const u = one("SELECT * FROM users WHERE email=?", (email || "").toLowerCase().trim());
@@ -213,7 +245,7 @@ app.get("/api/me", (req, res, next) => {
   res.json({
     ...req.user, aiEnabled: ai.aiEnabled, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS,
     hasAccess: true, pro: isPro(req.user.email), isAdmin: isAdmin(req.user.email), plan: planOf(req.user), entitlement: e ? { status: e.status, source: e.source } : null,
-    paymentLink: PAYMENT_LINK_URL, priceLabel: PRICE_LABEL, billing: ACCESS_CONTROL, mail: mailEnabled,
+    paymentLink: BUY_LINK, passes: publicPasses(), priceLabel: PRICE_LABEL, billing: ACCESS_CONTROL, mail: mailEnabled,
     newJobs: newJobsCount(req.uid),
   });
 });
@@ -297,7 +329,8 @@ app.get("/api/admin/users", admin, (req, res) => {
 app.post("/api/admin/grant", admin, wrap((req, res) => {
   const email = (req.body?.email || "").toLowerCase().trim();
   if (!/^\S+@\S+\.\S+$/.test(email)) throw bad("E-mail inválido");
-  grant(email, "manual"); res.json({ ok: true });
+  const days = Math.round(Number(req.body?.days) || 0);
+  grant(email, "manual", null, days > 0 ? { days } : {}); res.json({ ok: true });
 }));
 app.post("/api/admin/revoke", admin, wrap((req, res) => {
   const email = (req.body?.email || "").toLowerCase().trim();

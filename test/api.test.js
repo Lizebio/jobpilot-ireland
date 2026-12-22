@@ -145,6 +145,38 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
     assert.equal((await req("GET", "/api/me")).json.pro, true);
   });
 
+  test("passes: referência da conta, soma de dias, reembolso revoga, aviso repetido não conta duas vezes", async () => {
+    const req = srv.client(), email = uniq();
+    await req("POST", "/api/auth/register", { name: "P", email, password: "password123" });
+    const me = (await req("GET", "/api/me")).json;
+    assert.equal(me.passes.length, 1, "PAYMENT_LINK_URL antigo vira um passe de 30 dias");
+    assert.equal(me.passes[0].days, 30);
+    // Pagou com outro e-mail, mas a referência aponta a conta certa.
+    const ev = (id, extra) => ({ id, type: "checkout.session.completed", data: { object: { mode: "payment", payment_status: "paid", client_reference_id: `u${me.id}d30`, customer_details: { email: "outro@pagador.ie" }, amount_total: 1290, payment_intent: "pi_A", ...extra } } });
+    assert.equal((await hook(ev("evt_1"))).status, 200);
+    let m = (await req("GET", "/api/me")).json;
+    assert.equal(m.pro, true);
+    const d1 = new Date(m.plan.passUntil);
+    assert.ok(Math.abs(d1 - Date.now() - 30 * 864e5) < 120e3, "30 dias a partir de agora");
+    assert.equal((await hook(ev("evt_1"))).json.duplicate, true, "mesmo aviso de novo é ignorado");
+    assert.equal(+new Date((await req("GET", "/api/me")).json.plan.passUntil), +d1);
+    // Comprar de novo antes de acabar soma ao que resta.
+    await hook(ev("evt_2", { payment_intent: "pi_B" }));
+    m = (await req("GET", "/api/me")).json;
+    assert.ok(Math.abs(new Date(m.plan.passUntil) - d1 - 30 * 864e5) < 120e3, "soma 30 dias ao prazo");
+    // Reembolso do último pagamento: o passe termina na hora.
+    await hook({ id: "evt_3", type: "charge.refunded", data: { object: { payment_intent: "pi_B", refunded: true } } });
+    m = (await req("GET", "/api/me")).json;
+    assert.deepEqual([m.pro, m.plan.tier, m.plan.status], [false, "free", "refunded"]);
+    // Admin libera 7 dias.
+    const boss = srv.client();
+    await boss("POST", "/api/auth/register", { name: "Boss", email: "boss@test.ie", password: "password123" });
+    await boss("POST", "/api/auth/login", { email: "boss@test.ie", password: "password123" });
+    assert.equal((await boss("POST", "/api/admin/grant", { email, days: 7 })).status, 200);
+    m = (await req("GET", "/api/me")).json;
+    assert.ok(m.pro && Math.abs(new Date(m.plan.passUntil) - Date.now() - 7 * 864e5) < 120e3, "7 dias pelo admin");
+  });
+
   test("importa o backup da versão gratuita (navegador) para a conta", async () => {
     const req = srv.client();
     await req("POST", "/api/auth/register", { name: "F", email: uniq(), password: "password123" });
@@ -173,6 +205,7 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
   test("admin libera, revoga e reseta senha; não-admin é barrado", async () => {
     const adm = srv.client();
     await adm("POST", "/api/auth/register", { name: "Boss", email: "boss@test.ie", password: "password123" });
+    await adm("POST", "/api/auth/login", { email: "boss@test.ie", password: "password123" });
     assert.equal((await adm("GET", "/api/me")).json.isAdmin, true);
     const user = srv.client(), email = uniq();
     await user("POST", "/api/auth/register", { name: "E", email, password: "password123" });

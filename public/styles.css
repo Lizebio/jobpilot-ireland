@@ -971,3 +971,19 @@ html, body { overflow-x: clip; }
   .tfoot { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); background: var(--surface); margin: 18px -16px 0; padding: 12px 16px; z-index: 5; box-shadow: 0 -10px 24px -18px rgba(0, 0, 0, .35); }
 }
 .returning #app.prerendered > .lp { visibility: hidden; }
+
+/* ---------- Passes ---------- */
+.pass-rows { display: grid; gap: 8px; margin: 14px 0 6px; }
+.pass-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); }
+.pass-rows > div.best { border-color: var(--moss); background: var(--moss-soft); }
+.pass-rows b { font-family: var(--display); font-size: 20px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.pass-rows em { font-style: normal; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--moss); margin-left: 6px; }
+.passes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.pass { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 18px 16px 16px; border: 1.5px solid var(--line); border-radius: 16px; text-decoration: none; color: var(--ink); background: var(--surface); transition: border-color .2s, transform .2s; }
+.pass:hover { border-color: var(--moss); transform: translateY(-2px); }
+.pass.best { border-color: var(--moss); box-shadow: 0 12px 30px -18px rgba(18, 56, 38, .55); }
+.pass b { font-size: 15px; } .pass small { color: var(--ink-3); font-size: 12px; }
+.pass-price { font-family: var(--display); font-weight: 700; font-size: 30px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.pass .btn { margin-top: auto; }
+.pass-flag { position: absolute; top: -10px; left: 14px; background: var(--moss); color: #fff; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 99px; }
+@media (max-width: 640px) { .passes { grid-template-columns: minmax(0, 1fr); } }

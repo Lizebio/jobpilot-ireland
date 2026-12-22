@@ -41,7 +41,7 @@ const now = () => new Date().toISOString();
 const SITE = globalThis.JOBPILOT_SITE || {};
 const LIMITED = Boolean(SITE.appUrl);
 const FREE = Number(SITE.freeCredits ?? 3);
-const upgradeErr = () => Object.assign(err(`Você usou as ${FREE} candidaturas completas do plano grátis. Assine o Pro para continuar sem limite.`, 402), { upgrade: true });
+const upgradeErr = () => Object.assign(err(`Você usou as ${FREE} candidaturas completas do plano grátis. Com um passe Pro você continua sem limite.`, 402), { upgrade: true });
 
 function emptyProfile() {
   return {

@@ -16,7 +16,7 @@ const site = ctx.window.JOBPILOT_SITE || {};
 let meta = null;
 try { meta = JSON.parse(await readFile(`${dir}/feed/meta.json`, "utf8")); } catch { /* sem feed no build local */ }
 
-let html = landingHtml({ price: site.priceLabel, freeCredits: site.freeCredits ?? 3, local: true, appUrl: site.appUrl, contactEmail: site.contactEmail });
+let html = landingHtml({ price: site.priceLabel, freeCredits: site.freeCredits ?? 3, local: true, appUrl: site.appUrl, contactEmail: site.contactEmail, passes: site.passes });
 if (meta?.count) html = html.replaceAll(/<b data-feed-count>[^<]*<\/b>/g, `<b data-feed-count>${meta.count.toLocaleString("pt-BR")}</b>`);
 
 const text = (s) => s.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();

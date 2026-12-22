@@ -107,6 +107,10 @@ for (const sql of [
   "ALTER TABLE users ADD COLUMN jobs_seen_at TEXT", // vagas criadas depois disso aparecem como "novas"
   "ALTER TABLE autopilot ADD COLUMN auto_send INTEGER NOT NULL DEFAULT 0", // enviar sozinho por e-mail (só com consentimento)
   "ALTER TABLE applications ADD COLUMN sent_to TEXT", // e-mail da empresa para onde a candidatura foi enviada
+  "ALTER TABLE entitlements ADD COLUMN expires_at TEXT", // passes: fim do acesso (NULL = sem prazo: admin, convite, assinatura antiga)
+  "ALTER TABLE entitlements ADD COLUMN payment_intent TEXT", // último pagamento, para revogar se houver reembolso
+  "ALTER TABLE entitlements ADD COLUMN pass_days INTEGER", // dias do último passe comprado
+  "CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')))", // cada aviso do Stripe vale uma vez
 ]) {
   try { db.exec(sql); } catch { /* coluna já existe */ }
 }

@@ -2,7 +2,11 @@
 import { icon, esc, brandLockup } from "./ui.js";
 import { art } from "./auth.js";
 
-export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = false, appUrl = "", contactEmail = "" } = {}) {
+const DEFAULT_PASSES = [
+  { days: 7, price: "€4,90", name: "Sprint de 7 dias" }, { days: 30, price: "€12,90", name: "Passe de 30 dias", best: true }, { days: 90, price: "€29,90", name: "Passe de 90 dias" },
+];
+export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, local = false, appUrl = "", contactEmail = "", passes = DEFAULT_PASSES } = {}) {
+  if (!passes?.length) passes = DEFAULT_PASSES;
   const cta = `<button class="btn primary lg" data-go="start">Começar grátis ${icon("arrow")}</button>`;
   return `<div class="lp">
   <header class="lp-nav"><a class="brand" href="#">${brandLockup()}</a>
@@ -84,18 +88,20 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
 
   ${local ? "" : `<section class="lp-sec guarantee-sec" data-reveal><div class="seal-big">${icon("shield", "lg")}<span>100%</span></div>
     <div><span class="eyebrow">Garantia de resposta</span><h2 class="lp-h2">Resposta das empresas ou seu dinheiro de volta.</h2>
-      <p class="lead">Assine o Pro e envie pelo menos 30 candidaturas pelo StampWise em 30 dias. Se nenhuma empresa responder, nem com um “não”, devolvemos 100% do que você pagou. Sem letras miúdas: o próprio app mostra seu progresso.</p></div></section>`}
+      <p class="lead">Com um passe de 30 dias ou mais, envie pelo menos 30 candidaturas pelo StampWise em 30 dias. Se nenhuma empresa responder, nem com um “não”, devolvemos 100% do que você pagou. Sem letras miúdas: o próprio app mostra seu progresso.</p></div></section>`}
 
-  <section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2" data-reveal>Comece grátis. Assine quando quiser mais.</h2>
+  <section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2" data-reveal>Comece grátis. Pague só pelos dias que usar.</h2>
     <div class="prices">
       <div class="price" data-reveal><span class="free-badge">Grátis</span><div class="amount">€0</div><p class="muted">Para sempre</p>
         <ul>${["Perfil mestre completo", "Busca de vagas", "Quadro de candidaturas ilimitado", "Painel com seus números", "Piloto automático: busca vagas todo dia", `<b>${freeCredits} candidaturas completas</b> no Modo Turbo, para testar`].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn block lg" data-go="start">Começar grátis</button></div>
-      <div class="price pro" data-reveal style="--d:.12s"><span class="pro-badge">${icon("star")} Pro</span><div class="amount">${esc(price.split("/")[0] || price)}<small>${price.includes("/") ? "/" + esc(price.split("/").slice(1).join("/")) : ""}</small></div><p class="muted">Cancele quando quiser</p>
+      <div class="price pro" data-reveal style="--d:.12s"><span class="pro-badge">${icon("star")} Pro, por passe</span>
+        <div class="pass-rows">${passes.map((p) => `<div class="${p.best ? "best" : ""}"><span>${esc(p.name || `${p.days} dias`)}${p.best ? ` <em>mais escolhido</em>` : ""}</span><b>${esc(p.price)}</b></div>`).join("")}</div>
+        <p class="muted">Pagamento único. Sem renovação automática.</p>
         <ul>${["Tudo do plano grátis", "<b>Modo Turbo ilimitado</b>: dezenas de vagas de uma vez", "<b>CV + carta ilimitados</b>, sob medida para cada vaga", "<b>Envio automático</b> por e-mail, com o CV em PDF", "Piloto automático completo, todo dia", "Treino de entrevista e follow-up em todas", ...(local ? [] : ["<b>Garantia de resposta</b> ou seu dinheiro de volta"])].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Testar grátis primeiro</button></div>
     </div>
-    <p class="muted small center">Pagamento seguro pelo Stripe. Cancele quando quiser.</p></section>
+    <p class="muted small center">Pagamento seguro pelo Stripe. Quando o passe acaba, a conta volta ao grátis e nada é apagado. <a href="terms.html">Regras de reembolso</a>.</p></section>
 
   <section class="lp-sec faq island" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
     ${[["Preciso saber usar computador bem?", "Não. Você envia o seu CV atual (ou responde algumas perguntas) e o app guia cada passo, com um botão de \"próximo passo\" sempre à vista. Funciona no celular."],
@@ -106,7 +112,7 @@ export function landingHtml({ price = "€9,90/mês", freeCredits = 3, local = f
       ["Funciona com Stamp 2?", "Sim. Você informa seu visto e as vagas part-time sobem no encaixe, enquanto as de tempo integral descem com um aviso para confirmar as horas. O CV e a carta levam a frase certa sobre as 20h semanais, e vagas que não oferecem sponsorship aparecem marcadas."],
       ["O CV sai em inglês?", "Sim, em inglês irlandês/britânico e no formato que os recrutadores daqui esperam. O app em si é todo em português."],
       ["O que acontece quando acabam as candidaturas grátis?", "Você continua usando o perfil, a busca e o quadro de candidaturas de graça. Só a criação de novos CVs e cartas sob medida pede o Pro."],
-      ["Posso cancelar?", "Sim, a qualquer momento, sem multa. Seus dados continuam disponíveis e você pode baixá-los ou apagá-los quando quiser."],
+      ["Preciso cancelar alguma assinatura?", "Não. O StampWise não tem assinatura: você compra um passe de 7, 30 ou 90 dias, com pagamento único. Quando acaba, a conta volta ao plano grátis e tudo o que você fez continua lá. Desistiu nos primeiros 14 dias? Devolvemos o valor (inteiro, se você ainda não usou o passe)."],
     ].map(([q, a], n) => `<details data-reveal style="--d:${n * 0.04}s"><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
 
   <section class="final island" data-reveal><h2>Enquanto você lê isto, alguém já enviou <em class="s">dezenas de candidaturas</em>.</h2><p>Leva 2 minutos para enviar seu CV e ver as vagas que combinam com você.</p>${cta}</section>
