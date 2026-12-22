@@ -5,6 +5,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY src ./src
 COPY public ./public
+COPY extension ./extension
+COPY scripts/zip-extension.mjs ./scripts/zip-extension.mjs
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME ["/data"]

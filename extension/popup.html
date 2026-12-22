@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>StampWise</title>
+<style>
+  * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  body { margin: 0; width: 320px; background: #f4f1ea; color: #17160f; font-size: 13.5px; line-height: 1.45; }
+  header { background: #123826; color: #f4f1ea; padding: 14px 16px; display: flex; align-items: center; gap: 10px; }
+  header img { width: 28px; height: 28px; }
+  header b { font-size: 16px; } header b span { color: #e9b949; }
+  main { padding: 14px 16px 16px; }
+  .who { margin: 0 0 12px; color: #4f4c43; }
+  .who b { color: #17160f; }
+  button { width: 100%; border: 0; border-radius: 12px; padding: 11px 12px; font-weight: 700; font-size: 13.5px; cursor: pointer; background: #1d5439; color: #f4f1ea; margin-top: 8px; }
+  button.ghost { background: #e9e3d6; color: #17160f; }
+  button:focus-visible { outline: 2px solid #e9b949; outline-offset: 2px; }
+  #msg { min-height: 18px; margin: 10px 0 0; font-size: 12.5px; color: #1d5439; }
+  #msg.err { color: #9b2c1f; }
+  .foot { font-size: 11.5px; color: #6b675b; margin-top: 12px; }
+  a { color: #1d5439; }
+</style>
+</head>
+<body>
+<header><img src="icons/48.png" alt=""><b>Stamp<span>Wise</span></b></header>
+<main>
+  <p class="who" id="who">Carregando…</p>
+  <button id="fill">Preencher o formulário desta página</button>
+  <button id="cap" class="ghost">Capturar a vaga desta página</button>
+  <button id="app" class="ghost">Abrir o StampWise</button>
+  <p id="msg" role="status"></p>
+  <p class="foot">A extensão preenche e anexa; quem confere e clica em Enviar é você. Seus dados ficam só neste navegador. <a href="#" id="forget">Esquecer meu perfil</a></p>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

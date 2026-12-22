@@ -1,0 +1,40 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { extractText, getDocumentProxy } from "unpdf";
+import { zipDir } from "../scripts/zip-extension.mjs";
+import { cvPdfBytes, letterPdfBytes, pdfName } from "../public/cv-pdf.js";
+import { SAMPLE_PROFILE as P } from "../public/sample-profile.js";
+
+const text = async (bytes) => (await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true })).text;
+
+test("extensão: manifesto válido e todos os arquivos citados existem", () => {
+  const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
+  assert.equal(m.manifest_version, 3);
+  const files = [m.background.service_worker, m.action.default_popup, ...Object.values(m.icons), ...m.content_scripts.flatMap((c) => c.js)];
+  for (const f of files) assert.ok(fs.existsSync(`extension/${f}`), f);
+  assert.deepEqual(m.permissions.sort(), ["activeTab", "scripting", "storage"], "sem permissões além do necessário");
+});
+
+test("extensão: .zip para baixar tem todos os arquivos", () => {
+  const z = zipDir("extension");
+  assert.equal(z.readUInt32LE(0), 0x04034b50);
+  const end = z.length - 22;
+  assert.equal(z.readUInt32LE(end), 0x06054b50);
+  assert.equal(z.readUInt16LE(end + 10), fs.readdirSync("extension", { recursive: true }).filter((f) => fs.statSync(`extension/${f}`).isFile()).length);
+  assert.ok(z.includes("stampwise-extension/manifest.json"));
+  assert.ok(zipDir("extension").equals(z), "o mesmo conteúdo gera o mesmo arquivo");
+});
+
+test("PDF do navegador: CV e carta com texto de verdade, acentos e várias páginas", async () => {
+  const cv = { headline: "Customer Success", summary: "Atendimento em português — “ótimo” €50", skills: P.skills, experience: [...P.experience, ...P.experience, ...P.experience], education: P.education, languages: P.languages };
+  const pdf = cvPdfBytes(cv, P);
+  assert.equal(String.fromCharCode(...pdf.slice(0, 5)), "%PDF-");
+  const t = await text(pdf);
+  for (const s of ["Mariana Costa", "PROFESSIONAL EXPERIENCE", "Stamp 1G", "português", "“ótimo” €50", "Zendesk", "References available"]) assert.ok(t.includes(s), s);
+  assert.ok(!t.includes("[object Object]"));
+  const lt = await text(letterPdfBytes({ body: "Dear Hiring Manager,\n\nI would love to join.\n\nKind regards,\nMariana" }, P));
+  assert.match(lt, /Dear Hiring Manager/); assert.match(lt, /Kind regards,\s*\nMariana/);
+  assert.equal(pdfName("Ana Lúcia Souza"), "Ana_Lucia_Souza_CV.pdf");
+  assert.equal(pdfName("Ana", "Cover_Letter"), "Ana_Cover_Letter.pdf");
+});

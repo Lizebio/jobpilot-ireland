@@ -10,6 +10,7 @@ import { verifyStripeSignature } from "./stripe.js";
 import { parsePasses, cents, parseRef, extendFrom, sqlTime } from "./passes.js";
 import { replyAlias, parseAlias, parseInbound, classifyReply, nextStatus, normAlert, pickNew, token as newToken } from "./notify.js";
 import { searchFeed } from "./feed.js";
+import { zipDir } from "../scripts/zip-extension.mjs";
 import { cvFileToText } from "./cvfile.js";
 import { heuristicFollowup } from "./heuristic.js";
 import { mailEnabled, sendMail, layout as mailLayout, esc as mailEsc, appUrl, outbox, fromAddress, realMail } from "./mail.js";
@@ -1037,6 +1038,14 @@ async function autopilotTick() {
 if (TICK > 0) setInterval(() => autopilotTick().catch((e) => console.error("piloto:", e)), TICK).unref();
 if (TICK > 0) setInterval(() => alertsTick().catch((e) => console.error("alertas:", e)), TICK).unref();
 
+// Extensão do navegador empacotada na hora (sempre igual à pasta extension/).
+let extZip = null;
+app.get("/stampwise-extension.zip", (req, res) => {
+  extZip ||= zipDir(path.resolve("extension"));
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", 'attachment; filename="stampwise-extension.zip"');
+  res.send(extZip);
+});
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, () => console.log(`StampWise IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));

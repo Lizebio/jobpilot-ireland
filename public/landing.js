@@ -74,7 +74,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
         ["Padrão irlandês", "2 páginas, sem foto nem data de nascimento, com work authorisation e legível pelos sistemas de triagem (ATS)."],
         ["Follow-up na hora certa", "Depois de 7 dias sem resposta, o e-mail de follow-up já vem escrito."],
         ["Treino de entrevista", "Perguntas prováveis da vaga, com respostas montadas a partir das suas experiências reais (método STAR)."],
-        ["Seus números", "Enviadas, respostas, entrevistas e o que funciona melhor para você."],
+        ["Extensão que preenche", "No site da empresa (Greenhouse, Lever, Workday…), preenche o formulário e anexa o CV e a carta da vaga. Você confere e clica em Enviar. No LinkedIn, Indeed e IrishJobs, captura a vaga com 1 clique."],
         ["Seus dados são seus", "Exporte ou apague tudo quando quiser, em conformidade com o GDPR."],
       ].map(([t, d], n) => `<div data-reveal style="--d:${(n % 2) * 0.06}s"><dt><span>${String(n + 1).padStart(2, "0")}</span>${t}</dt><dd>${d}</dd></div>`).join("")}
     </dl></section>

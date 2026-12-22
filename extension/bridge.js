@@ -1,0 +1,29 @@
+// Ponte entre o site do StampWise e a extensão: recebe o perfil e a candidatura a preencher,
+// e entrega as vagas capturadas. Só conversa com a própria página (mesma origem).
+(() => {
+  if (globalThis.__swBridge) return;
+  globalThis.__swBridge = true;
+  if (!/StampWise/i.test(document.title) && !document.querySelector('meta[name="application-name"][content="StampWise"]')) return;
+  const V = chrome.runtime.getManifest().version;
+  const post = (m) => window.postMessage({ source: "stampwise-ext", ...m }, location.origin);
+  document.documentElement.dataset.stampwiseExt = V;
+  chrome.runtime.sendMessage({ type: "app-here", url: location.origin + location.pathname }).catch(() => {});
+
+  async function sendCaptured() {
+    const { captured } = await chrome.storage.local.get("captured");
+    if (captured && Date.now() - captured.at < 60 * 60e3) post({ type: "captured", job: captured });
+  }
+  window.addEventListener("message", async (e) => {
+    if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-app") return;
+    const d = e.data;
+    if (d.type === "ready") { post({ type: "hello", version: V }); sendCaptured(); }
+    else if (d.type === "profile" && d.profile) await chrome.storage.local.set({ profile: d.profile, appUrl: location.origin + location.pathname });
+    else if (d.type === "apply" && d.data) { await chrome.storage.local.set({ pending: { ...d.data, at: Date.now() } }); post({ type: "apply-ok" }); }
+    else if (d.type === "captured-ok") {
+      const { captured } = await chrome.storage.local.get("captured");
+      if (captured && captured.id === d.id) await chrome.storage.local.remove("captured");
+    } else if (d.type === "forget") await chrome.storage.local.remove(["profile", "pending", "captured"]);
+  });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.captured?.newValue) sendCaptured(); });
+  post({ type: "hello", version: V });
+})();

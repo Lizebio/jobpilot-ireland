@@ -3,6 +3,7 @@ import { esc, icon, brandLockup, logoMark } from "./ui.js";
 import { landingHtml } from "./landing.js";
 import { mountAuth } from "./auth.js";
 import { liquidEdge } from "./liquid.js";
+import { cvPdfBytes, letterPdfBytes, pdfName, toBase64 } from "./cv-pdf.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -810,6 +811,46 @@ async function openJob(id) {
   if ($("#prep")) $("#prep").onclick = (e) => busy(e.target, async () => { const a = await api(`/api/jobs/${id}/prepare`, { method: "POST" }); await refreshMe(); openApplication(a.id); });
 }
 
+// ---------- extensão do navegador ----------
+// A extensão (pasta extension/) avisa que está instalada; o app manda o perfil e, ao abrir uma vaga,
+// a carta e o CV em PDF. A extensão devolve vagas capturadas em outros sites (LinkedIn, Indeed, IrishJobs…).
+const EXT = { on: false, version: "" };
+const extPost = (m) => window.postMessage({ source: "stampwise-app", ...m }, location.origin);
+function extProfile() {
+  const pr = state.profile || {}, p = pr.personal || {}, e = (pr.experience || [])[0] || {};
+  return { name: p.name || "", email: p.email && !/@example\./.test(p.email) ? p.email : (state.me?.email || ""), phone: p.phone || "", location: p.location || "",
+    linkedin: p.linkedin || "", github: p.github || "", website: p.website || "", visa: pr.ireland?.visaStatus || "", experience: [{ company: e.company || "", role: e.role || "" }] };
+}
+function extSync() { if (EXT.on && state.me && state.profile) extPost({ type: "profile", profile: extProfile() }); }
+const capturedDone = new Set(JSON.parse(sessionStorage.getItem("sw-captured") || "[]"));
+async function importCaptured(job) {
+  if (!job?.id || capturedDone.has(job.id)) return;
+  if (!state.me) { sessionStorage.setItem("sw-capture-wait", JSON.stringify(job)); return; }
+  capturedDone.add(job.id); sessionStorage.setItem("sw-captured", JSON.stringify([...capturedDone]));
+  try {
+    const saved = await api("/api/jobs", { method: "POST", body: { source: "extension", external_id: job.url || job.id, title: job.title, company: job.company || "",
+      location: job.location || "", description: job.description, url: job.url || "", apply_email: job.apply_email || "", remote: !!job.remote, posted_at: job.posted_at || null } });
+    extPost({ type: "captured-ok", id: job.id });
+    toast(`Vaga capturada ✓ ${job.title}`);
+    location.hash = "#/jobs"; setTimeout(() => openJob(saved.id), 300);
+  } catch (e) { capturedDone.delete(job.id); fail(e); }
+}
+window.addEventListener("message", (e) => {
+  if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-ext") return;
+  const d = e.data;
+  if (d.type === "hello" && !EXT.on) { EXT.on = true; EXT.version = d.version; extSync(); extPost({ type: "ready" }); }
+  else if (d.type === "captured") importCaptured(d.job);
+});
+extPost({ type: "ready" });
+// CV e carta em PDF da candidatura, para a extensão anexar (no servidor, o mesmo PDF do envio por e-mail).
+async function applicationFiles(a, cv, letter) {
+  const prof = state.profile || {}, name = prof.personal?.name || "";
+  let cvB64 = "";
+  if (!LOCAL) { const r = await fetch(`/cv/${a.id}.pdf`, { credentials: "same-origin" }); if (r.ok) cvB64 = toBase64(new Uint8Array(await r.arrayBuffer())); }
+  if (!cvB64) cvB64 = toBase64(cvPdfBytes(cv, prof));
+  return { cv: cvB64, cvName: pdfName(name, "CV"), coverPdf: toBase64(letterPdfBytes(letter, prof)), coverName: pdfName(name, "Cover_Letter") };
+}
+
 const SOURCE_LABEL = { feed: "vaga real", jooble: "Jooble", careerjet: "Careerjet", freelancer: "Freelancer.com", link: "link colado", manual: "colada por você", extension: "extensão", demo: "exemplo fictício", boards: "página de carreira", remotive: "Remotive" };
 const sourceLabel = (s) => SOURCE_LABEL[s] || s || "";
 async function viewSearch(kind = "job") {
@@ -960,11 +1001,11 @@ async function openApplication(id) {
   ${tracked ? `<div class="callout" style="margin-top:16px">${icon("bulb")}<div>Candidatura registrada para acompanhar. Quer um CV e uma carta sob medida para ela também?<div style="margin-top:10px"><button class="btn primary sm" id="prepnow">${icon("sparkle")} Criar CV + carta</button></div></div></div>`
     : `<div class="howto">
       ${isF ? step(1, "Copie a proposta", `<button class="btn sm" id="copyl">${icon("copy")} Copiar</button>`)
-        : step(1, "Baixe o CV em PDF", LOCAL ? `<a class="btn sm" href="${docUrl(a.id, "cv")}" target="_blank">${icon("file")} Abrir CV</a>`
+        : step(1, "Baixe o CV em PDF", LOCAL ? `<div class="row" style="gap:6px"><button class="btn sm" id="cvpdf">${icon("file")} Baixar PDF</button><a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank">Ver</a></div>`
           : `<div class="row" style="gap:6px"><a class="btn sm" href="/cv/${a.id}.pdf?dl=1" download>${icon("file")} Baixar PDF</a><a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank">Ver</a></div>`)}
       ${isF ? step(2, "Abra o projeto", j.url ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir</a>` : `<span class="tiny muted">Na plataforma onde você viu</span>`)
         : step(2, "Copie a carta", `<div class="row" style="gap:6px"><button class="btn sm" id="copyl">${icon("copy")} Copiar</button><a class="btn sm ghost" href="${docUrl(a.id, "letter")}" target="_blank">PDF</a></div>`)}
-      ${step(3, a.send?.ok || emailed ? "Ou envie você mesmo" : "Envie no site da vaga", mailto ? `<a class="btn sm" href="${mailto}">${icon("mail")} Enviar por e-mail</a>` : j.url && !isF ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
+      ${step(3, a.send?.ok || emailed ? "Ou envie você mesmo" : "Envie no site da vaga", EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${mailto}">${icon("mail")} Enviar por e-mail</a>` : j.url && !isF ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
       ${step(4, "Marque como enviada", a.applied_at ? `<span class="tag ok">${icon("check")} Feito</span>` : `<button class="btn sm primary" id="markap">${icon("check")} Marquei como enviada</button>`, Boolean(a.applied_at))}
     </div>`}
   ${a.applied_at && !isF ? `<div class="card ${a.followup_due ? "gold" : "flat"}" style="padding:14px 16px"><div class="row"><div style="flex:1;min-width:200px"><b>${icon("mail")} Follow-up</b><div class="small muted">${a.followup_due ? "Já passou uma semana sem resposta: é a hora certa de mandar um e-mail curto." : "Se não responderem em uma semana, mande um e-mail curto. A gente escreve para você."}</div></div>
@@ -975,6 +1016,19 @@ async function openApplication(id) {
   <div class="row" style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px"><button class="btn ghost danger" id="delapp">${icon("trash")} Excluir</button><span class="spacer"></span>${L ? `<button class="btn" id="regen">${icon("refresh")} Gerar de novo</button><button class="btn primary" id="saveapp">Salvar alterações</button>` : `<button class="btn primary" id="saveapp">Salvar notas</button>`}</div>`);
 
   const draft = { cv: cv ? structuredClone(cv) : null, letter: { ...letter }, notes: a.notes || "" };
+  if ($("#cvpdf")) $("#cvpdf").onclick = () => {
+    const blob = new Blob([cvPdfBytes(draft.cv, state.profile || {})], { type: "application/pdf" });
+    const u = URL.createObjectURL(blob), link = Object.assign(document.createElement("a"), { href: u, download: pdfName(state.profile?.personal?.name, "CV") });
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+  };
+  if ($("#extfill")) $("#extfill").onclick = (e) => busy(e.target, async () => {
+    // Abre já (evita o bloqueio de pop-up); a extensão espera os arquivos chegarem e preenche sozinha.
+    window.open(j.url, "_blank");
+    extSync();
+    const files = await applicationFiles(a, draft.cv, draft.letter);
+    extPost({ type: "apply", data: { url: j.url, title: j.title, company: j.company || "", letter: draft.letter.body, letterSubject: draft.letter.subject, ...files } });
+    toast("Abrimos a vaga: a extensão preenche e anexa. Confira e clique em Enviar.");
+  });
   const tabs = {
     cv: () => `${a.ai_mode === "heuristic" ? `<div class="callout">${icon("bulb")}<div>Montamos este CV escolhendo e reorganizando os pontos do seu perfil que mais combinam com a vaga. Você pode editar tudo abaixo antes de baixar.</div></div>` : ""}
       ${cv.advice?.length ? `<div class="callout gold">${icon("target")}<div>${cv.advice.map(esc).join("<br>")}</div></div>` : ""}
@@ -1192,11 +1246,17 @@ async function viewHelp() {
     ["O que é o “encaixe”?", "Uma nota de 0 a 100 que compara as palavras da vaga com o seu perfil. Acima de 70 é ótimo. Quanto mais completo o perfil, mais precisa a nota."],
     ["O CV inventa coisas?", "Não. Ele só usa o que você contou no perfil. O que a vaga pede e você não tem aparece como “faltando”, para você decidir."],
     ["Por que o StampWise não envia sozinho?", "LinkedIn, Indeed e a maioria dos sites proíbem robôs que se candidatam: contas são suspensas e recrutadores ignoram candidaturas em massa. Fazemos todo o trabalho e o último clique é seu."],
-    ["Como baixo o CV em PDF?", "Abra a candidatura → Passo 1 “Abrir CV” → no CV, clique em “Salvar PDF” (ou use Imprimir → Salvar como PDF)."],
+    ["Como baixo o CV em PDF?", "Abra a candidatura → Passo 1 “Baixar PDF”. O PDF tem texto de verdade, lido sem problema pelos sistemas de recrutamento (ATS)."],
+    ["O que a extensão faz?", "Nos sites de candidatura (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday e outros), ela preenche nome, contato, LinkedIn, cidade e a carta, e anexa o CV e a carta em PDF daquela vaga. Perguntas que só você pode responder (salário, data de início, diversidade) ficam em branco e destacadas. Ela nunca clica em Enviar. No LinkedIn, Indeed, IrishJobs e outros, o botão “Capturar vaga” traz a vaga para o StampWise."],
     ["Já me candidatei por fora. Posso acompanhar aqui?", "Sim: em Candidaturas → “Registrar candidatura feita por fora”, ou abra uma vaga salva e clique em “Já me candidatei”. É grátis e sem limite."],
     ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Aumenta a chance de resposta. O StampWise avisa a hora e escreve o texto."],
   ];
   layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 style="margin-top:6px">Como tirar o máximo do StampWise.</h1></div></div>
+  <div class="card" id="extensao"><div class="row"><h3 style="margin:0">${icon("sparkle")} Extensão para Chrome e Edge</h3><span class="spacer"></span>${EXT.on ? `<span class="tag ok">${icon("check")} instalada</span>` : ""}</div>
+    <p class="muted">Preenche os formulários das empresas com o seu perfil e anexa o CV e a carta da vaga. E captura vagas do LinkedIn, Indeed e IrishJobs com 1 clique.</p>
+    ${EXT.on ? `<p class="small" style="margin:0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
+      : `<ol class="small" style="margin:0 0 12px;padding-left:20px"><li>Baixe o arquivo e descompacte (clique com o botão direito → Extrair tudo).</li><li>No Chrome, abra <b>chrome://extensions</b> e ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li><li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li><li>Volte aqui e recarregue a página.</li></ol>
+      <a class="btn primary" href="stampwise-extension.zip" download>${icon("download")} Baixar a extensão</a>`}</div>
   ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). Busca real de vagas, importação por link, PDF e e-mails automáticos estão na versão Pro com servidor.</div></div>` : ""}
   <div class="card faq">${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
   <div class="grid g2"><div class="card"><h3>${icon("flag")} Dicas para o mercado irlandês</h3><ul style="padding-left:18px;margin:0" class="stack">
@@ -1214,6 +1274,9 @@ async function viewHelp() {
 // ---------- roteador ----------
 async function route() {
   if (!state.me) return;
+  extSync();
+  const wait = sessionStorage.getItem("sw-capture-wait");
+  if (wait) { sessionStorage.removeItem("sw-capture-wait"); importCaptured(JSON.parse(wait)); }
   const [, view = "dashboard", arg] = location.hash.split("/");
   $("#sheet")?.classList.remove("open");
   try {
