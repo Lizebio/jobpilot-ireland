@@ -1,0 +1,19 @@
+{
+  "pages": [
+    { "name": "gh-gitlab-embed", "url": "https://job-boards.greenhouse.io/embed/job_app?for=gitlab&token=8992239002" },
+    { "name": "gh-gitlab-board", "url": "https://job-boards.greenhouse.io/gitlab/jobs/8992239002" },
+    { "name": "gh-intercom-embed", "url": "https://job-boards.greenhouse.io/embed/job_app?for=intercom&token=8506949" },
+    { "name": "gh-stripe-embed", "url": "https://job-boards.greenhouse.io/embed/job_app?for=stripe&token=8468513" },
+    { "name": "gh-mongodb-embed", "url": "https://job-boards.greenhouse.io/embed/job_app?for=mongodb&token=8177496" },
+    { "name": "gh-okta-embed", "url": "https://job-boards.greenhouse.io/embed/job_app?for=okta&token=8303054" },
+    { "name": "gh-twilio-classic", "url": "https://boards.greenhouse.io/embed/job_app?for=twilio&token=8112239" },
+    { "name": "ab-workhuman", "url": "https://jobs.ashbyhq.com/workhuman/4841177a-27a1-47c6-8f47-60a1a199523e/application" },
+    { "name": "ab-wayflyer", "url": "https://jobs.ashbyhq.com/wayflyer/6326ad30-84e0-43a8-860b-6b2eb720aec5/application" },
+    { "name": "sr-aramark", "url": "https://jobs.smartrecruiters.com/Aramark/3743990017583816-chef-de-partie-avoca-monkstown-?oga=true" },
+    { "name": "sr-primark", "url": "https://jobs.smartrecruiters.com/Primark/744000168506528-digital-fit-development-technologist?oga=true" },
+    { "name": "sr-aramark-oneclick", "url": "https://jobs.smartrecruiters.com/oneclick-ui/company/Aramark/publication/2682f791-8aa8-4d20-9989-9576e8e903d7?dcr_ci=Aramark" },
+    { "name": "lv-rws", "url": "https://jobs.lever.co/rws/eaf1a9a4-fdb7-4bd4-b183-f93d7cda34f0/apply" }
+  ],
+  "ashbyGraphql": [["workhuman", "4841177a-27a1-47c6-8f47-60a1a199523e"], ["wayflyer", "6326ad30-84e0-43a8-860b-6b2eb720aec5"], ["notion", "x"], ["openai", "d283d659-3317-4e8a-9042-19ec4c9fe126"]],
+  "plainGet": ["https://jobs.smartrecruiters.com/oneclick-ui/company/Aramark/publication/2682f791-8aa8-4d20-9989-9576e8e903d7?dcr_ci=Aramark"]
+}

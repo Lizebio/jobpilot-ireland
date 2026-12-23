@@ -1,0 +1,30 @@
+name: Sonda dos formulários (ATS)
+
+# Abre formulários reais de candidatura (sem preencher e sem enviar) e guarda a estrutura dos campos
+# no branch ats-probe-results. Serve para manter a extensão compatível com os sites das empresas.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ats-probe]
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: node scripts/ats-probe.mjs probe-out
+      - name: Publicar resultado
+        run: |
+          cd probe-out
+          git init -q -b ats-probe-results
+          git -c user.name=github-actions -c user.email=actions@github.com add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "Resultado da sonda $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ats-probe-results
