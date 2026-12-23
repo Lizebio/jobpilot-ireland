@@ -58,12 +58,15 @@ const CONTACT_EMAIL = process.env.CONTACT_EMAIL || "";
 // Quem já tinha conta antes de ligar a cobrança continua com acesso.
 if (ACCESS_CONTROL) run("INSERT OR IGNORE INTO entitlements(email,status,source) SELECT email,'active','legacy' FROM users");
 
-const isAdmin = (email) => ADMIN_EMAILS.includes((email || "").toLowerCase());
+const adminListed = (email) => ADMIN_EMAILS.includes((email || "").toLowerCase());
+// Admin e acesso pago valem só para conta com e-mail confirmado: quem cadastra o e-mail de outra pessoa não herda nada.
+const verifiedEmail = (email) => Boolean(one("SELECT 1 FROM users WHERE email=? AND email_verified_at IS NOT NULL", (email || "").toLowerCase()));
+const isAdmin = (email) => adminListed(email) && verifiedEmail(email);
 const entitlement = (email) => one("SELECT * FROM entitlements WHERE email=?", (email || "").toLowerCase());
 // Acesso ativo: status ativo e, se for passe, ainda dentro do prazo.
 const activeEnt = (e) => e?.status === "active" && (!e.expires_at || e.expires_at > sqlTime(new Date()));
 // Pro = sem cobrança configurada (uso pessoal), admin ou acesso ativo. Os demais usam o plano grátis.
-const isPro = (email) => !ACCESS_CONTROL || isAdmin(email) || activeEnt(entitlement(email));
+const isPro = (email) => !ACCESS_CONTROL || isAdmin(email) || (activeEnt(entitlement(email)) && verifiedEmail(email));
 // days: passe (soma ao prazo que ainda resta); sem days: acesso sem prazo (admin, convite, assinatura antiga).
 function grant(email, source, customer = null, { days = null, paymentIntent = null } = {}) {
   const cur = entitlement(email);
@@ -407,7 +410,9 @@ app.post("/api/inbound/email/:secret", express.urlencoded({ extended: true, limi
   });
   res.json({ ok: true, application: a.id, status: to || a.status, kind: c.kind });
 }));
-const hasAccessByEmail = (mail) => isAdmin(mail) || activeEnt(entitlement(mail));
+// Link de vaga: só http(s). "javascript:", "data:" e outros esquemas viram null; sem esquema ganha https://.
+const cleanJobUrl = (u) => { const s = String(u || "").trim(); if (!s) return null; if (/^https?:\/\//i.test(s)) return s; return /^[a-z][a-z0-9+.-]*:/i.test(s) ? null : "https://" + s; };
+const hasAccessByEmail = (mail) => adminListed(mail) || activeEnt(entitlement(mail));
 app.post("/api/auth/login", rateLimit, wrap((req, res) => {
   const { email, password } = req.body || {};
   const u = one("SELECT * FROM users WHERE email=?", (email || "").toLowerCase().trim());
@@ -586,7 +591,7 @@ function saveJob(uid, kind, j, profile) {
   run(`INSERT INTO jobs(user_id,kind,source,external_id,title,company,location,url,apply_email,description,salary,remote,visa_sponsorship,posted_at,match_score,match_data,apply_meta)
        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(user_id,source,external_id) DO UPDATE SET title=excluded.title, description=excluded.description, salary=excluded.salary, apply_meta=COALESCE(excluded.apply_meta, jobs.apply_meta)`,
-    uid, kind, j.source, j.external_id || crypto.randomUUID(), j.title || "Sem título", j.company || null, j.location || null, j.url || null,
+    uid, kind, j.source, j.external_id || crypto.randomUUID(), j.title || "Sem título", j.company || null, j.location || null, cleanJobUrl(j.url),
     j.apply_email || pickApplyEmail(j.description || "", j.url) || null,
     j.description || "", j.salary || null, j.remote ? 1 : 0, visa, j.posted_at || null, m.match_score, JSON.stringify({ ...m, mode: "heuristic" }),
     j.apply ? JSON.stringify(j.apply) : null);
@@ -1087,4 +1092,6 @@ app.get(/^\/vendor\/(.+)$/, async (req, res, next) => {
 app.use(staticFiles({ root: "public", modules: Object.fromEntries(BROWSER_MODULES.map((f) => [f, path.resolve("src", f)])) }));
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
+// Sem SMTP não há como provar que o e-mail é de quem cadastrou: a conta nasce confirmada.
+if (!mailEnabled && ADMIN_EMAILS.length) console.warn("Aviso: ADMIN_EMAILS sem SMTP_URL. Cadastre a conta de admin antes de abrir o site, ou ligue o SMTP.");
 app.listen(PORT, () => console.log(`StampWise IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));

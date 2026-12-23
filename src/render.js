@@ -25,7 +25,11 @@ const ORDER = ["summary", "skills", "experience", "projects", "additional", "edu
 const plain = (s) => String(s ?? "").replace(/\s*\u2014\s*/g, ", ");
 const additionalTitle = (xs) => (xs.some((x) => x.kind === "relevant") ? "Relevant Experience" : xs.every((x) => x.kind === "volunteer") ? "Volunteering" : xs.every((x) => x.kind === "work") ? "Additional Experience" : "Volunteering & Other Experience");
 
-const page = (title, body, st, toolbar = true) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
+// Página do CV/carta: nenhum script além da barra de modelos (pelo hash). Texto do CV que vire HTML não roda.
+export const TOOLBAR_JS = 'document.querySelector(".toolbar").addEventListener("click",(e)=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.tpl){const u=new URL(location.href);u.searchParams.set("template",b.dataset.tpl);location.href=u}else print()})';
+export const TOOLBAR_HASH = "sha256-6jhhBEU1iCyjBsZ0Ouc1eSTD0nioLLbney+ke5To+UA=";
+export const CV_CSP = `default-src 'none'; script-src 'self' '${TOOLBAR_HASH}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'none'`;
+const page = (title, body, st, toolbar = true) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CV_CSP}"><title>${esc(title)}</title>
 <style>
 @page { size: A4; margin: 16mm 16mm; }
 * { box-sizing: border-box; }
@@ -43,8 +47,8 @@ a { color: inherit; text-decoration: none; }
 .toolbar button, .toolbar a { background: #1d5439; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-left: 6px; }
 @media print { .toolbar { display: none; } body { padding: 0; } }
 </style></head><body>
-${toolbar ? `<div class="toolbar"><button onclick="tpl('modern')">Moderno</button><button onclick="tpl('classic')">Clássico</button><button onclick="tpl('clean')">Limpo</button><button onclick="print()">Salvar PDF</button></div>
-<script>function tpl(t){const u=new URL(location.href);u.searchParams.set("template",t);location.href=u}</script>` : ""}
+${toolbar ? `<div class="toolbar"><button data-tpl="modern">Moderno</button><button data-tpl="classic">Clássico</button><button data-tpl="clean">Limpo</button><button>Salvar PDF</button></div>
+<script>${TOOLBAR_JS}</script>` : ""}
 ${body}</body></html>`;
 
 // template: "modern" | "classic" | "clean" escolhe à mão; sem template, usa o layout fixo da pessoa (cv.layout).
@@ -52,8 +56,10 @@ export function renderCV(cv, profile, template) {
   const st = STYLES[template] || LAYOUTS[cv?.layout?.variant ?? 0] || LAYOUTS[0];
   const p = profile.personal || {};
   const visa = VISA_LABEL[profile.ireland?.visaStatus] || "";
-  const contact = [p.location, p.phone, p.email, link(p.linkedin), link(p.github), link(p.website)].filter(Boolean)
-    .map((c) => `<span>${c.startsWith("<a") ? c : esc(c)}</span>`).join("");
+  // Texto da pessoa sempre escapado; só os links montados aqui por link() entram como HTML.
+  const contact = [p.location, p.phone, p.email].filter(Boolean).map(esc)
+    .concat([link(p.linkedin), link(p.github), link(p.website)].filter(Boolean))
+    .map((c) => `<span>${c}</span>`).join("");
   const sec = (title, html) => (html ? `<h2>${title}</h2>${html}` : "");
   const E = (x) => esc(plain(x));
   const parts = {

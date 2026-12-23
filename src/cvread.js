@@ -10,6 +10,7 @@ export const MAX_BYTES = 15 * 1024 * 1024;
 export const MESSAGES = {
   empty: "O arquivo está vazio.",
   too_big: "Arquivo maior que 15 MB. Mande uma versão menor do CV.",
+  too_big_inside: "Este arquivo fica grande demais ao abrir. Salve o CV de novo em PDF e mande.",
   pdf_locked: "Este PDF tem senha. Abra, salve uma cópia sem senha e tente de novo.",
   pdf_broken: "Não consegui abrir este PDF. Salve de novo como PDF ou mande o arquivo do Word.",
   no_text: "Este PDF é uma imagem, sem texto. Mande o PDF original ou o arquivo do Word.",
@@ -258,9 +259,21 @@ async function pdfPages(pdf) {
 }
 
 // ---------- ZIP, Word, OpenDocument, RTF ----------
-async function inflateRaw(u8) {
-  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(s).arrayBuffer());
+// Teto do que um ZIP pode virar ao descomprimir: um .docx de 600 KB pode esconder gigabytes (bomba ZIP).
+export const MAX_UNZIPPED = 25 * 1024 * 1024;
+async function inflateRaw(u8, budget) {
+  const reader = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    budget.left -= value.length;
+    if (budget.left < 0) { reader.cancel().catch(() => {}); throw new CvReadError("too_big_inside", 413); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
 }
 /** Lê do ZIP só as entradas que `want(nome)` pedir. */
 export async function unzip(u8, want) {
@@ -269,7 +282,7 @@ export async function unzip(u8, want) {
   for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new CvReadError("unknown");
   let p = dv.getUint32(eocd + 16, true);
-  const n = dv.getUint16(eocd + 10, true), out = {}, td = new TextDecoder();
+  const n = dv.getUint16(eocd + 10, true), out = {}, td = new TextDecoder(), budget = { left: MAX_UNZIPPED };
   for (let k = 0; k < n && p + 46 <= u8.length; k++) {
     if (dv.getUint32(p, true) !== 0x02014b50) break;
     const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
@@ -279,7 +292,7 @@ export async function unzip(u8, want) {
     if (!want(name)) continue;
     const ds = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
     const raw = u8.subarray(ds, ds + csize);
-    out[name] = method === 0 ? raw : method === 8 ? await inflateRaw(raw) : null;
+    out[name] = method === 0 ? raw : method === 8 ? await inflateRaw(raw, budget) : null;
   }
   return out;
 }

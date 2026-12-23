@@ -1,0 +1,2 @@
+// Antes de pintar a página: tema escolhido e aviso de quem já usou (fora do HTML para a CSP não precisar de 'unsafe-inline').
+try { if (localStorage.getItem("jobpilot-session") || localStorage.getItem("jp-started")) document.documentElement.classList.add("returning"); const t = localStorage.getItem("sw-theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch {}

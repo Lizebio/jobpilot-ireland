@@ -2,9 +2,10 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>StampWise: candidate-se a vagas na Irlanda sem abrir site nenhum</title>
-  <meta name="description" content="Vagas reais na Irlanda, atualizadas todo dia. Um CV no padrão irlandês para cada vaga. Nas vagas de formulário Greenhouse, o StampWise envia por você, sem abrir o site. Em português, grátis para começar.">
+  <title>StampWise: um CV sob medida para cada vaga na Irlanda</title>
+  <meta name="description" content="Vagas reais na Irlanda, atualizadas todo dia. Um CV e uma carta no padrão irlandês para cada vaga, em português. No computador, nas vagas de formulário Greenhouse e Workable, o StampWise preenche e envia por você.">
   <meta name="theme-color" content="#123826">
   <meta name="color-scheme" content="light dark">
   <link rel="canonical" href="https://lizebio.github.io/jobpilot-ireland/">
@@ -27,7 +28,7 @@
   <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
-  <script>try { if (localStorage.getItem("jobpilot-session") || localStorage.getItem("jp-started")) document.documentElement.classList.add("returning"); const t = localStorage.getItem("sw-theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch {}</script>
+  <script src="boot.js"></script>
   <script src="site-config.js"></script>
 </head>
 <body>

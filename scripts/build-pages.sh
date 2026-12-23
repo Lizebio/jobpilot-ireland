@@ -27,12 +27,13 @@ cp "$OCR/dist/tesseract.esm.min.js" "$OCR/dist/worker.min.js" "$OUT/vendor/ocr/"
 cp node_modules/tesseract.js-core/tesseract-core-{relaxedsimd-lstm,simd-lstm,lstm}.wasm.js "$OUT/vendor/ocr/"
 cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz node_modules/@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz "$OUT/vendor/ocr/lang/"
 cp "$OCR/LICENSE.md" "$OUT/vendor/ocr/LICENSE-tesseract.js.md" && cp node_modules/tesseract.js-core/LICENSE "$OUT/vendor/ocr/LICENSE-tesseract.js-core"
-# Liga o modo local antes de carregar o app.
-sed -i 's#<script type="module" src="app.js"></script>#<script>window.JOBPILOT_LOCAL = true;</script>\n  <script type="module" src="app.js"></script>#' "$OUT/index.html"
-grep -q "JOBPILOT_LOCAL" "$OUT/index.html"
+# Liga o modo local antes de carregar o app. Em arquivo, não inline: a CSP do site não aceita script inline.
+echo 'window.JOBPILOT_LOCAL = true;' > "$OUT/local-mode.js"
+sed -i 's#<script type="module" src="app.js"></script>#<script src="local-mode.js"></script>\n  <script type="module" src="app.js"></script>#' "$OUT/index.html"
+grep -q 'src="local-mode.js"' "$OUT/index.html"
 for f in privacy.html terms.html; do
-  sed -i 's#<script src="site-config.js"></script>#<script>window.JOBPILOT_LOCAL = true;</script>\n  <script src="site-config.js"></script>#' "$OUT/$f"
-  grep -q "JOBPILOT_LOCAL" "$OUT/$f"
+  sed -i 's#<script src="site-config.js"></script>#<script src="local-mode.js"></script>\n  <script src="site-config.js"></script>#' "$OUT/$f"
+  grep -q 'src="local-mode.js"' "$OUT/$f"
 done
 # Página inicial pronta no HTML (busca e prévias de link), robots.txt e sitemap.
 node scripts/prerender.mjs "$OUT" "${SITE_URL:-https://lizebio.github.io/jobpilot-ireland/}"

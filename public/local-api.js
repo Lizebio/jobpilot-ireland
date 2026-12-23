@@ -106,16 +106,26 @@ export function startGuest() {
 }
 export const hasLegacyData = () => Boolean(localStorage.getItem(KEY));
 
+// Duas abas da mesma conta: cada gravação confere se o que está guardado ainda é o que esta aba leu (ou gravou).
+// Se outra aba gravou no meio de uma operação longa (preparar várias vagas, piloto automático), a operação é refeita
+// sobre os dados novos em vez de apagar o que a outra aba fez.
+let lastRaw = null;
+const STALE = Symbol("stale");
 function load() {
-  try { const d = JSON.parse(localStorage.getItem(dataKey())); if (d?.profile) return d; } catch { /* dados corrompidos: recomeça */ }
+  const raw = localStorage.getItem(dataKey());
+  lastRaw = raw;
+  try { const d = JSON.parse(raw); if (d?.profile) return d; } catch { /* dados corrompidos: recomeça */ }
   return { profile: emptyProfile(), jobs: [], applications: [], events: [], seq: 1 };
 }
 let db = load();
-const save = () => {
+const save = (force = false) => {
   if (!session()) return;
   const c = sessionConflict();
   if (c) throw conflictErr(c);
-  put(dataKey(), JSON.stringify(db));
+  if (!force && localStorage.getItem(dataKey()) !== lastRaw) throw Object.assign(err("Outra aba mudou seus dados. Tente de novo.", 409), { [STALE]: true });
+  const raw = JSON.stringify(db);
+  put(dataKey(), raw);
+  lastRaw = raw;
 };
 
 async function register(b) {
@@ -169,7 +179,7 @@ export function wipe() { const e = session(); if (e) removeAccount(e); else { lo
 export function importData(text) {
   const d = JSON.parse(text);
   if (!d?.profile || !Array.isArray(d.jobs)) throw err("Arquivo de backup inválido");
-  db = d; save();
+  db = d; save(true);
 }
 
 const appOf = (jobId) => db.applications.find((a) => a.job_id === jobId);
@@ -454,6 +464,12 @@ const routes = [
 ];
 
 export async function localApi(path, { method = "GET", body } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await callRoute(path, method, body); }
+    catch (e) { if (!e?.[STALE] || attempt >= 3) throw e; } // outra aba gravou no meio: refaz com os dados novos
+  }
+}
+async function callRoute(path, method, body) {
   db = load(); // outra aba pode ter alterado
   const open = path.startsWith("/api/auth/") || path === "/api/config";
   if (!open) { const c = sessionConflict(); if (c) { if (c === "out") tabEmail = null; throw conflictErr(c); } }

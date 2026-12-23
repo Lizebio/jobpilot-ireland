@@ -17,7 +17,7 @@ const COMPRESS = /^(text\/|application\/(json|manifest\+json|xml)|image\/svg)/;
 // Fontes e imagens mudam pouco: 7 dias. O resto (HTML, JS, CSS, JSON) é conferido a cada uso (ETag → 304).
 const cacheControl = (ext) => ([".woff2", ".png", ".ico", ".svg"].includes(ext) ? "public, max-age=604800" : "no-cache");
 // Só a versão do navegador (GitHub Pages) usa: não entram no pacote offline do servidor.
-const PAGES_ONLY = ["local-api.js", "search.js", "search-worker.js", "search-engine.js", "cv.html"];
+const PAGES_ONLY = ["local-api.js", "search.js", "search-worker.js", "search-engine.js", "cv.html", "cv-page.js"];
 
 export function staticFiles({ root, modules = {} }) {
   root = path.resolve(root);

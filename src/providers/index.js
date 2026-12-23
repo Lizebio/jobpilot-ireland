@@ -1,5 +1,6 @@
 import { demoJobs } from "../heuristic.js";
 import { searchFeed, buildFeed, shardOf, pickApplyEmail } from "../feed.js";
+import { safeGet } from "../safefetch.js";
 // Fontes de vagas. Cada provider: { id, label, kind, enabled(), search({keywords, location}) -> Job[] }
 // Job = { source, external_id, title, company, location, url, apply_email, description, salary, remote, posted_at }
 //
@@ -143,11 +144,11 @@ export async function importFromUrl(url) {
   let u;
   try { u = new URL(url); } catch { throw userErr("URL inválida"); }
   if (!/^https?:$/.test(u.protocol)) throw userErr("URL inválida");
-  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[)/.test(u.hostname)) throw userErr("Endereço não permitido");
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 " + UA, Accept: "text/html" }, signal: AbortSignal.timeout(15000), redirect: "follow" })
-    .catch(() => { throw userErr("Não consegui abrir esse link. Cole a descrição manualmente."); });
+  // safeGet confere o IP de cada salto na hora de conectar (sem rede interna) e corta o corpo em 3 MB.
+  const res = await safeGet(url, { headers: { "User-Agent": "Mozilla/5.0 " + UA, Accept: "text/html" }, timeoutMs: 15000, maxBytes: 3_000_000 })
+    .catch((e) => { throw userErr(e.code === "EBLOCKED" ? "Endereço não permitido" : "Não consegui abrir esse link. Cole a descrição manualmente."); });
   if (!res.ok) throw userErr(`O site respondeu ${res.status}. Cole a descrição manualmente.`);
-  const html = (await res.text()).slice(0, 3_000_000);
+  const html = res.text;
 
   const posting = findJobPosting(html);
   if (posting) {
