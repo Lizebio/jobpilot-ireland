@@ -50,11 +50,13 @@ async function run(BASE, label) {
   const local = BASE === STATIC;
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(TMP, "chrome-")), {
     channel: "chromium", headless: true, viewport: { width: 1280, height: 860 }, acceptDownloads: true,
-    // Nada sai para a internet: qualquer endereço fora daqui que escape dos mocks não resolve.
-    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"],
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
   const errs = [];
-  // Sites de vaga simulados (nada sai para a internet).
+  // Nada sai para a internet: endereço de fora sem simulação é cortado (a última rota registrada vale primeiro).
+  const outside = [];
+  await ctx.route((u) => !["localhost", "127.0.0.1"].includes(u.hostname), (r) => { outside.push(r.request().url()); r.abort(); });
+  // Sites de vaga simulados.
   await ctx.route("https://boards.greenhouse.io/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(FIX, "greenhouse.html"), "utf8") }));
   // Formulário novo do Greenhouse (envio automático) e a API pública de perguntas.
   const submits = [], tokens = [];
@@ -195,6 +197,7 @@ async function run(BASE, label) {
     const qs = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
     ok(Object.keys(qs.ledger).length === 3 && qs.items.every((x) => x.st === "sent"), "a extensão guarda o registro permanente das enviadas");
   } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }
+  ok(!outside.some((u) => /greenhouse|irishjobs/.test(u)), `nenhum site de vaga de verdade foi acessado${outside.length ? ": " + outside.slice(0, 3).join(" ") : ""}`);
   ok(!errs.length, `sem erros no navegador${errs.length ? ": " + errs.join(" · ") : ""}`);
   await ctx.close();
 }
