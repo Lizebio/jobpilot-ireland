@@ -1,0 +1,24 @@
+Rafael Lima
+Senior Software Engineer
+Dublin, Ireland · rafael.lima@example.com · +353 87 123 4567 · linkedin.com/in/rafaellima
+Summary
+Backend engineer with 8 years building payment systems in Go and Java. Moved to Dublin in 2024 on Stamp 1G.
+Experience
+Senior Software Engineer
+Nubank
+Jan 2020 - Present
+São Paulo, Brazil
+- Built payment APIs in Go serving 10M users with 99.99% uptime
+- Led migration of 40 services to Kubernetes, cutting infra cost by 30%
+- Mentored 5 engineers
+Software Engineer
+Stone Pagamentos
+Mar 2016 - Dec 2019
+- Developed card authorisation service in Java and Kafka handling 2,000 TPS
+- Introduced CI/CD with GitHub Actions
+Education
+BSc Computer Science — Universidade de São Paulo, 2015
+Skills
+Go, Java, Kafka, PostgreSQL, Kubernetes, AWS, Terraform, gRPC
+Languages
+Portuguese (Native), English (C1)

@@ -1,7 +1,8 @@
 // Testes de ponta a ponta num Chrome de verdade, com a extensão carregada.
 // Roda as duas versões: a do navegador (GitHub Pages, montada com um feed de vagas de exemplo) e a com servidor.
 // Uso: node test/e2e/run.mjs   (precisa do Playwright: npm i --no-save playwright && npx playwright install chromium)
-import { spawn, execFileSync } from "node:child_process";
+// Roda também test/e2e/workable.mjs, personas.mjs e dados.mjs (cada um roda sozinho: node test/e2e/personas.mjs). E2E_FULL=0 pula personas e dados.
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -70,7 +71,9 @@ async function run(BASE, label) {
     return r.fulfill({ contentType: "text/html; charset=utf-8", body: (code ? "<script>window.NEED_CODE=true</script>" : "") + fs.readFileSync(path.join(FIX, "gh-form.html"), "utf8") });
   });
   await ctx.route("https://www.irishjobs.ie/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(FIX, "irishjobs.html"), "utf8") }));
-  let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent("serviceworker");
+  // O site pode ter o próprio service worker (public/sw.js): pega só o da extensão.
+  const isExt = (w) => w.url().startsWith("chrome-extension://");
+  const sw = ctx.serviceWorkers().find(isExt) || await ctx.waitForEvent("serviceworker", { predicate: isExt });
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => errs.push(e.message));
   pg.on("response", (r) => r.status() >= 400 && !/\/api\/me/.test(r.url()) && errs.push(`HTTP ${r.status()} ${r.url()}`));
@@ -153,7 +156,7 @@ async function run(BASE, label) {
     await sw.evaluate(() => chrome.storage.local.set({ q: { gapMs: 0, reviewed: 2 } }));
     const runners = []; ctx.on("page", (p) => { p.on("pageerror", (e) => errs.push("form: " + e.message)); runners.push(p); });
     await pg.goto(BASE + "#/turbo"); await pg.waitForSelector("#tf");
-    await pg.fill("#tf [name=roles]", "Recruiter"); await pg.selectOption("#tf [name=location]", "");
+    await pg.fill("#tf [name=roles]", "Customer Support, Customer Success, Support Specialist"); // a área do perfil de exemplo (Mariana) await pg.selectOption("#tf [name=location]", "");
     await pg.evaluate(() => { const r = document.querySelector("#tf [name=min]"); r.value = "0"; r.dispatchEvent(new Event("input")); });
     await pg.click("#tgo"); await pg.waitForSelector(".tstat", { timeout: 20000 });
     ok(/Responda uma vez/.test(await pg.textContent("#turbo")), "Turbo mostra as respostas que faltam para liberar vagas");
@@ -215,4 +218,11 @@ try {
   fs.rmSync(TMP, { recursive: true, force: true });
 }
 if (fails) { console.log(`\n${fails} falha(s)`); if (srvLog.includes("Error")) console.log(srvLog.slice(-2000)); process.exit(1); }
+{
+  // Workable, personas (Ana e Rafael) e segurança dos dados. E2E_FULL=0 pula os dois últimos.
+  for (const f of ["workable.mjs", ...(process.env.E2E_FULL === "0" ? [] : ["personas.mjs", "dados.mjs"])]) {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "test/e2e", f)], { stdio: "inherit" });
+    if (r.status !== 0) { console.log(`\n${f} falhou`); process.exit(1); }
+  }
+}
 console.log("\nTudo certo.");

@@ -52,6 +52,38 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 | **Venda do acesso** | Link de pagamento do Stripe com e-mail pré-preenchido, liberação automática via webhook e **painel admin** (contas, quem é Pro, quem esgotou o grátis, dar/tirar o Pro, redefinir senha) |
 | **Conta e GDPR** | Trocar senha, baixar todos os dados (JSON), excluir a conta e página de privacidade/termos |
 
+## O que funciona para quem (hoje)
+
+O envio em 1 clique do Modo Turbo existe para formulários Greenhouse e Workable (e, no modo servidor, vagas que pedem o CV por e-mail). A maioria é de escritório e tecnologia; com o Workable entraram algumas de hotelaria, varejo, cuidados e indústria. Quem procura hotelaria, varejo ou limpeza ainda usa muito o caminho manual: CV e carta sob medida, abrir a vaga e enviar no site da empresa (SmartRecruiters, com cadastro).
+
+Números do feed de 23/12/2026 (2.981 vagas de 399 empresas, muda todo dia):
+
+| Área | Vagas no feed | Saem em 1 clique (Turbo) |
+|---|---|---|
+| Tecnologia | 868 | 315 |
+| Gestão | 382 | 140 |
+| Vendas | 317 | 168 |
+| Hotelaria (barista, cozinha, café) | 179 | 10 |
+| Finanças | 172 | 74 |
+| Cuidados e saúde | 134 | 44 |
+| Escritório | 128 | 53 |
+| Marketing | 119 | 31 |
+| Indústria | 99 | 41 |
+| Suporte ao cliente | 75 | 31 |
+| Logística | 72 | 19 |
+| Varejo | 69 | 24 |
+| Limpeza | 36 | 1 |
+| Outras | 331 | 114 |
+
+Das 1.065 vagas de formulário, o perfil de exemplo (Stamp 1G, Dublin) deixa 431 prontas depois de 2 toques ("Confirmar todas" + autorizar o aviso de privacidade). Sem essas respostas, nenhuma vai.
+
+| Onde a pessoa usa | O que dá para fazer |
+|---|---|
+| Computador com Chrome ou Edge e a extensão | Tudo, inclusive o Turbo |
+| Computador sem a extensão | Perfil, busca, CV e carta, PDF, quadro de candidaturas. Envio manual |
+| Celular | Perfil, busca, CV e carta, PDF, quadro. Sem extensão, então sem Turbo. Na versão do navegador, os dados ficam só no celular (para levar ao computador: Meus dados → backup) |
+| Sem internet | O app abre e busca nas vagas já baixadas (Meus dados → "Baixar vagas para usar sem internet" baixa todas). Preparar CV de uma vaga que só tem o resumo pede internet |
+
 ## Rodar
 
 ```bash
@@ -99,7 +131,7 @@ A cada push na `main`, o workflow `.github/workflows/pages.yml` roda `scripts/bu
 - com login: cada conta e seus dados ficam guardados neste navegador (a senha vira um hash, nunca é salva); várias pessoas podem usar o mesmo computador. Menu **Meus dados** para baixar, restaurar ou apagar;
 - importação de CV em **PDF** (lido no próprio navegador com o mesmo leitor do servidor, `unpdf`; o arquivo não sai do aparelho), .txt ou texto colado, inclusive arrastando o arquivo para a página; perfil de exemplo, follow-up e preparação para entrevista funcionam;
 - CV e carta pelo modo heurístico, sem IA (uma chave de API num site estático ficaria exposta);
-- vagas de exemplo + "Colar vaga". Busca real, importação por link e busca de freelas precisam do servidor.
+- busca nas vagas reais do feed diário (as mesmas do servidor) e "Colar vaga". Importação por link, outras fontes (Jooble, Careerjet) e busca de freelas precisam do servidor.
 
 Serve para divulgar e para uso gratuito. Para vender, use a versão com servidor abaixo e ligue as duas: edite **`public/site-config.js`** direto no GitHub e coloque o endereço do site Pro em `appUrl`. A partir daí a versão do navegador passa a ter o limite do plano grátis, e o botão "Assinar o Pro" leva para o site com servidor; a pessoa baixa o backup e importa na conta (Conta → Trazer dados da versão gratuita). Ali também se ajustam `priceLabel`, `contactEmail` e `freeCredits`.
 
@@ -145,7 +177,7 @@ Também há um `Dockerfile` para hospedar em qualquer outro lugar (Railway, Fly.
 
 As chamadas à IA usam *structured outputs* (JSON validado com Zod) e *fallback* automático de modelo caso a requisição seja recusada.
 
-## Por que o último clique é do usuário
+## O que o StampWise envia sozinho, e o que não
 
 LinkedIn e Indeed proíbem nos termos de uso robôs que raspam vagas ou se candidatam sozinhos. As contas são suspensas, e um produto pago que depende disso pode ser derrubado de um dia para o outro. Recrutadores irlandeses também filtram candidaturas genéricas em massa. Por isso o StampWise nunca automatiza LinkedIn nem Indeed. O envio automático acontece só nos formulários das próprias empresas (Greenhouse), no navegador da pessoa, com os dados dela, quando ela manda, com limite diário e sem truques contra captcha. O ganho de volume continua (dezenas de candidaturas de qualidade por hora) e a conta da pessoa não corre risco.
 
@@ -156,6 +188,17 @@ npm test
 ```
 
 Testa a lógica (visto, match, CV adaptado, entrevista, follow-up, assinatura do Stripe, escape de HTML) e a API de ponta a ponta: cadastro, isolamento entre usuários, importação de PDF, pagamento e webhook, painel admin, GDPR, limite de tentativas e cabeçalhos de produção. Roda a cada push pelo workflow `.github/workflows/ci.yml`.
+
+Testes num Chrome de verdade, com a extensão carregada (precisam do Playwright: `npm i --no-save playwright`):
+
+```bash
+node test/e2e/run.mjs        # fluxo completo nas duas versões; termina com "Tudo certo."
+node test/e2e/personas.mjs   # Ana (Stamp 2, Cork, CV em português, celular) e Rafael (Stamp 1G, CV do LinkedIn)
+node test/e2e/dados.mjs      # duas contas em duas abas, armazenamento cheio, sem internet, troca rápida de tela
+E2E_FULL=1 node test/e2e/run.mjs   # os três juntos
+```
+
+`personas.mjs` e `dados.mjs` descrevem o comportamento certo; enquanto houver bug aberto, eles falham e dizem o dono de cada falha. Entram no CI (`E2E_FULL=1`) quando passarem. Os CVs de teste ficam em `test/fixtures/cvs/` e as vagas em `test/e2e/fixtures/personas-feed/` (vagas reais do feed, com uma barista movida para Cork). Nada sai para a internet nos testes.
 
 ## Estrutura
 
@@ -194,13 +237,18 @@ test/                   Testes (node:test)
 
 ## Antes de lançar (depende de você)
 
-1. **Forma jurídica e visto**: quem vende o serviço (sole trader ou empresa) e se o seu visto permite.
-2. **Stripe**: conta, os três Payment Links dos passes (`PASSES`) e o webhook (`STRIPE_WEBHOOK_SECRET`).
-3. **Hospedagem do servidor** (Render, Fly, VPS) com `APP_URL`, disco persistente para `DATA_DIR` e domínio próprio.
-4. **E-mail**: `SMTP_URL` e `MAIL_FROM` num domínio seu com SPF e DKIM; para ler as respostas das empresas, `INBOUND_DOMAIN` e `INBOUND_SECRET` no provedor (Postmark, Mailgun…).
-5. **Dados legais**: `CONTACT_EMAIL`, `LEGAL_NAME`, `LEGAL_ADDRESS` (servidor) e os mesmos campos em `public/site-config.js` (versão do navegador), mais `alertsApi`/`appUrl` apontando para o servidor.
-6. **Mais vagas**: chaves do Jooble e do Careerjet (`JOOBLE_API_KEY`, `CAREERJET_AFFID`).
-7. **Chrome Web Store**: conta de desenvolvedor (taxa única de US$ 5) para publicar a extensão e instalar com 1 clique. Textos, imagens e justificativas já estão prontos em [docs/chrome-web-store](docs/chrome-web-store/README.md).
+Em ordem de risco. Nada disso se resolve com código.
+
+1. **Extensão na Chrome Web Store.** Sem ela, o Turbo exige modo desenvolvedor, que quase ninguém consegue usar e que o Chrome fica pedindo para desligar. Conta de desenvolvedor (taxa única de US$ 5), formulário de privacidade e justificativa de cada permissão. Antes de enviar, tirar `http://localhost/*` e `http://127.0.0.1/*` do `manifest.json` do pacote da loja. Textos e imagens: [docs/chrome-web-store](docs/chrome-web-store/README.md). Depois, preencher `extensionStoreUrl` em `public/site-config.js`.
+2. **Quem opera o serviço.** `LEGAL_NAME`, `LEGAL_ADDRESS` e `CONTACT_EMAIL` estão vazios no site público e no servidor. A privacidade precisa dizer quem é o responsável pelos dados (GDPR, art. 13). Confirmar também a forma jurídica (sole trader ou empresa) e se o seu visto permite vender o serviço.
+3. **Advogado revisa termos e privacidade.** Pontos principais: o envio automático de candidaturas em nome da pessoa, a "garantia de resposta" com reembolso e o que acontece se uma empresa reclamar. Conferir a fonte dos números da página inicial (68%, 21%, pesquisa com 553 recrutadores) e tirar a comparação com a nota de um concorrente no Trustpilot.
+4. **Piloto real antes de abrir.** De 10 a 20 pessoas que aceitem participar, metade de hotelaria e varejo, metade de escritório. Medir quantas respostas as empresas dão. O formulário do Greenhouse tem um reCAPTCHA invisível: a página de confirmação aparece, mas só o retorno das empresas mostra se a candidatura foi lida. Nunca publicar depoimento ou número que não venha desse piloto.
+5. **Decidir o que o Turbo promete.** Hoje ele serve para escritório e tecnologia (veja a tabela acima). Ou a página inicial diz isso, ou é preciso cobrir os sites de hotelaria e varejo (SmartRecruiters), o que exige ler os termos desses sites antes.
+6. **Stripe em modo live.** Os três Payment Links dos passes (`PASSES`), o webhook (`STRIPE_WEBHOOK_SECRET`) e um teste de compra e de reembolso com cartão real.
+7. **E-mail.** `SMTP_URL` e `MAIL_FROM` num domínio seu com SPF, DKIM e DMARC. Para ler as respostas das empresas: `INBOUND_DOMAIN` e `INBOUND_SECRET` no provedor (Postmark, Mailgun…).
+8. **Backup do banco.** O snapshot do disco do Render fica no mesmo lugar que o banco. Fazer uma cópia diária de `jobpilot.db` para outro lugar (outro provedor ou um bucket) e testar uma restauração pelo menos uma vez.
+9. **Hospedagem e domínio.** Servidor com disco persistente para `DATA_DIR`, `APP_URL` e domínio próprio (ex.: stampwise.ie). Ver se o nome "StampWise" está livre como marca na Irlanda e na UE.
+10. **Mais vagas.** Chaves do Jooble e do Careerjet (`JOOBLE_API_KEY`, `CAREERJET_AFFID`).
 
 ## Próximos passos sugeridos
 

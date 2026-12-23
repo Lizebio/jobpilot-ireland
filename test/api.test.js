@@ -1,5 +1,6 @@
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { startServer, makePdf, sampleProfile } from "./helpers.js";
 import { signStripePayload } from "../src/stripe.js";
 
@@ -247,5 +248,60 @@ describe("venda: só códigos de convite", () => {
     assert.equal((await req("POST", "/api/auth/register", { name: "G", email: uniq(), password: "password123", invite: "nope" })).status, 403);
     assert.equal((await req("POST", "/api/auth/register", { name: "G", email: uniq(), password: "password123", invite: "XYZ" })).status, 200);
     assert.equal((await req("GET", "/api/me")).json.pro, true, "código de convite dá o Pro");
+  });
+});
+
+// CVs reais colados ou enviados (test/fixtures/cvs): cada emprego tem que chegar com cargo e empresa.
+// Os mesmos casos rodam no navegador em test/e2e/personas.mjs.
+describe("importação de CV como as pessoas mandam", () => {
+  let srv;
+  before(async () => { srv = await startServer(); });
+  after(() => srv.stop());
+  const cv = (f) => fs.readFileSync(new URL(`./fixtures/cvs/${f}`, import.meta.url), "utf8");
+  const login = async () => { const req = srv.client(); await req("POST", "/api/auth/register", { name: "Teste", email: uniq(), password: "password123" }); return req; };
+
+  test("CV do LinkedIn colado: cargo, empresa e datas em linhas separadas", async () => {
+    const req = await login();
+    const p = (await req("POST", "/api/profile/import", { text: cv("rafael-linkedin.txt") })).json.profile;
+    assert.deepEqual(p.experience.map((e) => [e.role, e.company]), [["Senior Software Engineer", "Nubank"], ["Software Engineer", "Stone Pagamentos"]]);
+    const bullets = p.experience.flatMap((e) => e.bullets);
+    assert.ok(!bullets.some((b) => /^São Paulo, Brazil$|Software Engineer Stone/.test(b)), bullets.join(" | "));
+  });
+
+  test("o mesmo CV em PDF", async () => {
+    const req = await login();
+    const pdf = makePdf(cv("rafael-linkedin.txt").split("\n").filter(Boolean).map((l) => l.replace(/[^\x20-\x7e]/g, (c) => ({ "·": "-", "—": "-", "ã": "a" })[c] || "")));
+    const r = await req("POST", "/api/profile/import-file", { filename: "Profile.pdf", data: pdf.toString("base64") });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.profile.experience.map((e) => e.company), ["Nubank", "Stone Pagamentos"]);
+  });
+
+  test("CV em português (Word): “Cargo - Empresa, Cidade” e datas embaixo", async () => {
+    const req = await login();
+    const p = (await req("POST", "/api/profile/import", { text: cv("ana-pt.txt") })).json.profile;
+    assert.equal(p.experience.length, 2);
+    assert.ok(p.experience.every((e) => e.role && e.company), JSON.stringify(p.experience.map((e) => [e.role, e.company])));
+    assert.match(p.experience[0].company, /Café do Ponto/);
+    assert.ok(!p.experience[0].bullets.some((b) => /Renner/.test(b)), "o cabeçalho do emprego seguinte não vira bullet");
+  });
+
+  test("quem mora em Cork busca em Cork, não em Dublin", async () => {
+    const req = await login();
+    const p = (await req("POST", "/api/profile/import", { text: cv("ana-pt.txt") })).json.profile;
+    assert.ok((p.ireland?.counties || []).includes("Cork") && !(p.ireland?.counties || []).includes("Dublin"), `cidades: ${p.ireland?.counties}`);
+  });
+});
+
+// O portão antes do envio automático não pode aprovar um CV sem cargo ou sem empresa.
+describe("portão de qualidade", () => {
+  test("CV com emprego sem cargo e sem empresa não passa", async () => {
+    const { qualityGate } = await import("../src/review.js");
+    const profile = sampleProfile({ personal: { name: "Rafael Lima", email: "r@example.com", phone: "+353 87 123 4567", location: "Dublin" }, ireland: { visaStatus: "stamp1g", counties: ["Dublin"] } });
+    profile.experience[0] = { ...profile.experience[0], role: "", company: "" };
+    const job = { title: "Customer Support Agent", company: "Acme", location: "Dublin, Ireland", description: "Customer support role. Zendesk, CRM, tickets, customer satisfaction. Dublin office." };
+    const cv = { headline: "Customer Support", summary: profile.summary, skills: ["Zendesk", "CRM"], experience: [{ role: "", company: "", location: "", start: "2020", end: "2023", bullets: profile.experience[0].bullets }], education: profile.education, projects: [], certifications: [], languages: ["English (C1)"], additional: [] };
+    const letter = { subject: "Application", body: "Dear Hiring Manager,\n\nI'd like to apply for the Customer Support Agent role at Acme. You mention Zendesk as a key part of the role. I handled 60+ tickets a day in Zendesk with 95% CSAT.\n\nKind regards,\nRafael Lima" };
+    const g = qualityGate({ profile, job, cv, letter });
+    assert.equal(g.ok, false, `passou com nota ${g.score}`);
   });
 });
