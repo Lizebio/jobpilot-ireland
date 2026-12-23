@@ -15,6 +15,7 @@ import { cvFileToText } from "./cvfile.js";
 import { heuristicFollowup } from "./heuristic.js";
 import { mailEnabled, sendMail, layout as mailLayout, esc as mailEsc, appUrl, outbox, fromAddress, realMail } from "./mail.js";
 import { cvPdf, pdfName } from "./pdf.js";
+import { staticFiles } from "./static.js";
 
 const app = express();
 const PROD = process.env.NODE_ENV === "production";
@@ -1053,8 +1054,10 @@ app.get("/stampwise-extension.zip", (req, res) => {
   res.setHeader("Content-Disposition", 'attachment; filename="stampwise-extension.zip"');
   res.send(extZip);
 });
-// Módulos que o navegador também usa (na versão do GitHub Pages eles são copiados para junto do app).
-for (const f of ["oneclick.js", "review.js", "answers.js", "heuristic.js", "jobtext.js", "lexicon.js"]) app.get(`/${f}`, (req, res) => res.type("text/javascript").sendFile(path.resolve("src", f)));
+// Arquivos do app: public/ mais os módulos de src/ que o navegador também usa (na versão do GitHub Pages eles são
+// copiados para junto do app). Com brotli/gzip, ETag e o service worker versionado (src/static.js).
+const BROWSER_MODULES = ["oneclick.js", "review.js", "answers.js", "heuristic.js", "jobtext.js", "lexicon.js"];
+app.use(staticFiles({ root: "public", modules: Object.fromEntries(BROWSER_MODULES.map((f) => [f, path.resolve("src", f)])) }));
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, () => console.log(`StampWise IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));

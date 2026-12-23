@@ -37,6 +37,10 @@ let page = await readFile(file, "utf8");
 const slot = '<div id="app"><div class="loading">carregando…</div></div>';
 if (!page.includes(slot)) throw new Error("index.html sem o espaço do app");
 page = page.replace(slot, `<div id="app" class="prerendered">${html}</div>`);
+// Pré-carrega todos os módulos da abertura de uma vez (sem isso o navegador descobre um nível por vez).
+const { moduleGraph, preloadTags } = await import(new URL("../src/swbuild.js", import.meta.url));
+const mods = await moduleGraph("app.js", (f) => readFile(`${dir}/${f}`, "utf8"));
+if (mods.length && !page.includes('rel="modulepreload"')) page = page.replace("</head>", `  ${preloadTags(["app.js", ...mods])}\n</head>`);
 page = page.replace("</head>", `  <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>\n</head>`);
 await writeFile(file, page);
 await writeFile(`${dir}/robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: ${base}sitemap.xml\n`);

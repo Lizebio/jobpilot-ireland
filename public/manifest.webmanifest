@@ -1,16 +1,25 @@
 {
+  "id": "./",
   "name": "StampWise",
   "short_name": "StampWise",
   "description": "Vagas reais na Irlanda e um currículo sob medida para cada uma.",
   "start_url": "./#/dashboard",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#123826",
   "theme_color": "#123826",
   "lang": "pt-BR",
+  "dir": "ltr",
+  "categories": ["business", "productivity"],
   "icons": [
     { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" },
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Buscar vagas", "short_name": "Buscar", "url": "./#/search", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Modo Turbo", "short_name": "Turbo", "url": "./#/turbo", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Candidaturas", "short_name": "Candidaturas", "url": "./#/pipeline", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

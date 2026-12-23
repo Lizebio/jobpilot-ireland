@@ -1,35 +1,31 @@
 // Versão estática (GitHub Pages): imita a API do servidor dentro do navegador.
 // Os dados ficam no localStorage deste navegador. Sem IA (a chave ficaria exposta).
 import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicFollowup, heuristicInterviewPrep, detectVisa } from "./heuristic.js";
-import { searchFeed, shardOf, pickApplyEmail } from "./feed.js";
+import { pickApplyEmail } from "./feed.js";
+import { searchFull, feedJob } from "./search.js";
 
 // ---------- Vagas reais: feed diário publicado junto com o site (scripts/fetch-jobs.mjs) ----------
+// A busca roda no worker (search.js): índice, correção de digitação, descrições e encaixe fora da tela.
 const FEED_BASE = new URL("./feed/", import.meta.url);
-let feedIx = null; const shardCache = new Map();
-async function feedIndex() {
-  if (feedIx) return feedIx;
-  const r = await fetch(new URL("index.json", FEED_BASE), { cache: "no-cache" });
-  if (!r.ok) throw new Error("feed indisponível");
-  return (feedIx = await r.json());
+const toJob = (j) => ({ source: "feed", external_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url,
+  apply_email: j.apply_email || null, description: j.description, desc_partial: Boolean(j.desc_partial), remote: !!j.remote, posted_at: j.posted_at || null,
+  apply: j.ats ? { ats: j.ats, oc: j.oc || null, lvl: j.lvl || null, need: j.need || [], mm: !!j.mm } : null, _match: j.match || null });
+async function feedSearch(keywords, location, profile) {
+  const r = await searchFull(keywords, { location, profile, limit: 40 });
+  return { wide: r.wide, jobs: r.jobs.map(toJob) };
 }
-async function withDescriptions(list) {
-  const need = [...new Set(list.map((j) => shardOf(j.id)))].filter((n) => !shardCache.has(n));
-  await Promise.all(need.map(async (n) => {
-    const r = await fetch(new URL(`d-${n}.json`, FEED_BASE)).catch(() => null);
-    shardCache.set(n, r?.ok ? await r.json() : {});
-  }));
-  return list.map((j) => ({ ...j, description: shardCache.get(shardOf(j.id))?.[j.id] || j.snippet || "" }));
+// Resumo do feed (meta.json é pequeno e sempre conferido na rede: traz a chave de pausa do envio automático).
+export async function feedInfo() {
+  for (const f of ["meta.json", "index.json"]) {
+    try {
+      const r = await fetch(new URL(f, FEED_BASE), { cache: "no-cache" });
+      if (!r.ok) continue;
+      const ix = await r.json();
+      if (ix?.count) return { count: ix.count, companies: ix.companies, updated_at: ix.updated_at, oneclick: ix.oneclick || 0, auto: ix.auto || null };
+    } catch { /* tenta o próximo */ }
+  }
+  return null;
 }
-async function feedSearch(keywords, location) {
-  const ix = await feedIndex();
-  let list = searchFeed(ix.jobs, { keywords, location, limit: 40 }), wide = false;
-  if (list.length < 5 && location) { list = searchFeed(ix.jobs, { keywords, limit: 40 }); wide = true; }
-  const full = await withDescriptions(list);
-  return { wide, jobs: full.map((j) => ({ source: "feed", external_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url,
-    apply_email: j.apply_email || null, description: j.description, remote: !!j.remote, posted_at: j.posted_at || null,
-    apply: j.ats ? { ats: j.ats, oc: j.oc || null, lvl: j.lvl || null, need: j.need || [], mm: !!j.mm } : null })) };
-}
-export async function feedInfo() { try { const ix = await feedIndex(); return { count: ix.count, companies: ix.companies, updated_at: ix.updated_at, oneclick: ix.oneclick || 0, auto: ix.auto || null }; } catch { return null; } }
 
 // As chaves antigas ficam como estão para não apagar os dados de quem já usa.
 const KEY = "jobpilot-data-v1";
@@ -58,8 +54,35 @@ function emptyProfile() {
 const ACCOUNTS = "jobpilot-accounts";
 const SESSION = "jobpilot-session";
 const accounts = () => { try { return JSON.parse(localStorage.getItem(ACCOUNTS)) || {}; } catch { return {}; } };
-const setAccounts = (a) => localStorage.setItem(ACCOUNTS, JSON.stringify(a));
-const session = () => { const e = localStorage.getItem(SESSION); return e && accounts()[e] ? e : null; };
+// Grava no localStorage. Sem espaço, a pessoa vê uma mensagem clara, não o erro cru do navegador.
+const isQuota = (e) => e?.name === "QuotaExceededError" || e?.name === "NS_ERROR_DOM_QUOTA_REACHED" || e?.code === 22 || e?.code === 1014 || /quota/i.test(e?.message || "");
+function put(key, value) {
+  try { localStorage.setItem(key, value); }
+  catch (e) {
+    if (isQuota(e)) throw Object.assign(err("O espaço deste navegador acabou. Baixe um backup em Meus dados e apague vagas antigas.", 507), { quota: true });
+    throw e;
+  }
+}
+const setAccounts = (a) => put(ACCOUNTS, JSON.stringify(a));
+// Cada aba fica presa à conta com que abriu (ou entrou). Se outra aba entrar com outra conta,
+// esta aba para de gravar em vez de misturar os dados das duas pessoas.
+let tabEmail = null;
+try { tabEmail = localStorage.getItem(SESSION) || null; } catch { /* sem armazenamento */ }
+function session() {
+  const g = localStorage.getItem(SESSION);
+  if (!tabEmail && g) tabEmail = g; // aba sem conta: segue a conta que entrou em outra aba
+  return tabEmail && accounts()[tabEmail] ? tabEmail : null;
+}
+// "changed": outra conta entrou em outra aba; "out": a conta saiu em outra aba.
+function sessionConflict() {
+  if (!tabEmail) return null;
+  const g = localStorage.getItem(SESSION);
+  return g === tabEmail ? null : g ? "changed" : "out";
+}
+const conflictErr = (kind) => kind === "out"
+  ? err("Você saiu da conta em outra aba. Entre de novo.", 401)
+  : Object.assign(err("Você entrou com outra conta em outra aba. Recarregue esta página para continuar.", 409), { sessionChanged: true });
+const persistStorage = () => { try { navigator.storage?.persist?.().catch(() => {}); } catch { /* sem suporte */ } };
 const dataKey = (email = session()) => (email ? `${KEY}:${email}` : KEY);
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 async function hashPw(password, salt) {
@@ -76,7 +99,12 @@ function load() {
   return { profile: emptyProfile(), jobs: [], applications: [], events: [], seq: 1 };
 }
 let db = load();
-const save = () => { if (session()) localStorage.setItem(dataKey(), JSON.stringify(db)); };
+const save = () => {
+  if (!session()) return;
+  const c = sessionConflict();
+  if (c) throw conflictErr(c);
+  put(dataKey(), JSON.stringify(db));
+};
 
 async function register(b) {
   const email = normEmail(b?.email), name = String(b?.name || "").trim();
@@ -91,19 +119,21 @@ async function register(b) {
   setAccounts(all);
   // Quem já usava a versão antiga (sem conta) leva os dados para a primeira conta criada.
   const legacy = localStorage.getItem(KEY);
-  if (first && legacy) { localStorage.setItem(dataKey(email), legacy); localStorage.removeItem(KEY); }
-  localStorage.setItem(SESSION, email);
+  if (first && legacy) { put(dataKey(email), legacy); localStorage.removeItem(KEY); }
+  localStorage.setItem(SESSION, email); tabEmail = email;
   db = load();
   db.profile.personal.name ||= name;
   db.profile.personal.email ||= email;
   save();
+  persistStorage();
   return { ok: true };
 }
 async function login(b) {
   const email = normEmail(b?.email), acc = accounts()[email];
   if (!acc || (await hashPw(String(b?.password || ""), acc.salt)) !== acc.hash) throw err("E-mail ou senha incorretos", 401);
-  localStorage.setItem(SESSION, email);
+  localStorage.setItem(SESSION, email); tabEmail = email;
   db = load();
+  persistStorage();
   return { ok: true };
 }
 export function removeAccount(email) {
@@ -113,6 +143,7 @@ export function removeAccount(email) {
   delete all[email]; setAccounts(all);
   localStorage.removeItem(dataKey(email));
   if (localStorage.getItem(SESSION) === email) localStorage.removeItem(SESSION);
+  if (tabEmail === email) tabEmail = null;
   db = load();
 }
 const nextId = () => db.seq++;
@@ -130,21 +161,43 @@ const appOf = (jobId) => db.applications.find((a) => a.job_id === jobId);
 const jobOut = (j) => ({ ...j, application: appOf(j.id) ? { id: appOf(j.id).id, status: appOf(j.id).status } : null });
 const logEvent = (appId, type, detail) => db.events.push({ id: nextId(), application_id: appId, type, detail, created_at: now() });
 
-function saveJob(kind, j) {
-  let row = db.jobs.find((x) => x.source === j.source && x.external_id === j.external_id);
-  const m = heuristicMatch(db.profile, j);
-  if (row) Object.assign(row, { title: j.title, description: j.description || row.description, salary: j.salary || null, url: j.url || row.url, location: j.location || row.location, apply: j.apply || row.apply || null });
-  else {
+// Vagas que apareceram numa busca ficam só na memória desta aba. Só são gravadas quando a pessoa
+// salva, prepara o CV ou registra a candidatura (antes, cada busca gravava 40 vagas e enchia o navegador).
+const temp = new Map();
+const jobById = (id) => db.jobs.find((x) => x.id === id) || temp.get(id) || null;
+function promote(id) {
+  const j = jobById(id);
+  if (j && temp.has(id) && !db.jobs.some((x) => x.id === id)) { temp.delete(id); db.jobs.push(j); }
+  return j;
+}
+function saveJob(kind, j, persist = true) {
+  const same = (x) => x.source === j.source && x.external_id === j.external_id;
+  let row = db.jobs.find(same) || [...temp.values()].find(same);
+  if (row) {
+    // Sem internet a busca só tem o trecho: não troca uma descrição completa por ele.
+    const keepDesc = j.desc_partial && row.description && !row.desc_partial;
+    Object.assign(row, { title: j.title, description: keepDesc ? row.description : j.description || row.description, desc_partial: keepDesc ? false : Boolean(j.desc_partial),
+      salary: j.salary || null, url: j.url || row.url, location: j.location || row.location, apply: j.apply || row.apply || null });
+  } else {
+    const m = j._match || heuristicMatch(db.profile, j);
     row = {
       id: nextId(), kind, source: j.source, external_id: j.external_id || crypto.randomUUID(), title: j.title || "Sem título",
       company: j.company || null, location: j.location || null, url: j.url || null,
       apply_email: j.apply_email || pickApplyEmail(j.description || "", j.url) || null,
-      description: j.description || "", salary: j.salary || null, remote: !!j.remote, visa_sponsorship: detectVisa(j.description || ""),
+      description: j.description || "", desc_partial: Boolean(j.desc_partial), salary: j.salary || null, remote: !!j.remote, visa_sponsorship: detectVisa(j.description || ""),
       posted_at: j.posted_at || null, match_score: m.match_score, match_data: { ...m, mode: "heuristic" }, created_at: now(), apply: j.apply || null,
     };
-    db.jobs.push(row);
+    if (persist) db.jobs.push(row); else temp.set(row.id, row);
   }
+  if (persist) promote(row.id);
   return row;
+}
+// Vaga do feed vista sem internet: tenta baixar a descrição completa antes de fazer o CV.
+async function fillDescription(id) {
+  const j = jobById(id);
+  if (!j?.desc_partial || j.source !== "feed") return;
+  const full = await feedJob(j.external_id).catch(() => null);
+  if (full && !full.desc_partial) { j.description = full.description; j.desc_partial = false; }
 }
 
 function plan() {
@@ -152,8 +205,10 @@ function plan() {
   return { tier: LIMITED ? "free" : "pro", source: LIMITED ? null : "open", freeCredits: FREE, creditsUsed: used, creditsLeft: LIMITED ? Math.max(0, FREE - used) : null };
 }
 function prepare(jobId) {
-  const j = db.jobs.find((x) => x.id === jobId);
+  const j = jobById(jobId);
   if (!j) throw err("Vaga não encontrada");
+  if (j.desc_partial) throw err("Esta vaga ainda não tem a descrição completa neste aparelho. Conecte-se à internet para fazer o CV certo para ela.", 503);
+  promote(j.id);
   const charge = LIMITED && !appOf(j.id)?.cover_letter;
   if (charge && (db.creditsUsed || 0) >= FREE) throw upgradeErr();
   if (charge) db.creditsUsed = (db.creditsUsed || 0) + 1;
@@ -197,13 +252,15 @@ async function runAutopilot(manual) {
   const cfg = autopilotOf();
   if (!cfg.roles.length) throw err("Diga pelo menos um cargo para o piloto buscar");
   const before = new Set(db.jobs.map((j) => j.id));
-  let found = 0; const errors = [];
+  let found = 0; const errors = []; const seen = new Map();
   for (const role of cfg.roles) {
-    try { for (const j of (await feedSearch(role, cfg.location)).jobs) { saveJob("job", j); found++; } }
+    try { for (const j of (await feedSearch(role, cfg.location, db.profile)).jobs) { const row = saveJob("job", j, false); seen.set(row.id, row); found++; } }
     catch { errors.push("Não consegui carregar as vagas agora. Tente de novo em alguns minutos."); break; }
   }
-  const fresh = db.jobs.filter((j) => j.kind === "job" && !before.has(j.id) && !appOf(j.id)).sort((x, y) => (y.match_score || 0) - (x.match_score || 0));
+  const fresh = [...seen.values()].filter((j) => !before.has(j.id) && !appOf(j.id)).sort((x, y) => (y.match_score || 0) - (x.match_score || 0));
   const good = fresh.filter((j) => (j.match_score || 0) >= cfg.minScore);
+  // Só as melhores ficam gravadas (aparecem em "Vagas salvas" e no aviso de vagas novas).
+  good.slice(0, 10).forEach((j) => promote(j.id));
   const prepared = []; let needsPro = false;
   if (cfg.autoPrepare) for (const j of good.slice(0, 5)) {
     try { prepare(j.id); prepared.push({ id: j.id, title: j.title, company: j.company, score: j.match_score }); }
@@ -248,7 +305,11 @@ function stats() {
 const routes = [
   ["POST", /^\/api\/auth\/register$/, register],
   ["POST", /^\/api\/auth\/login$/, login],
-  ["POST", /^\/api\/auth\/logout$/, () => { localStorage.removeItem(SESSION); db = load(); return { ok: true }; }],
+  ["POST", /^\/api\/auth\/logout$/, () => {
+    // Sai só da conta desta aba: se outra aba já entrou com outra conta, ela continua.
+    if (!sessionConflict()) localStorage.removeItem(SESSION);
+    tabEmail = null; db = load(); return { ok: true };
+  }],
   ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || accounts()[session()]?.name || "você", email: session(), aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "", newJobs: newJobs() })],
   ["GET", /^\/api\/autopilot$/, () => autopilotOf()],
   ["PUT", /^\/api\/autopilot$/, (b) => {
@@ -287,32 +348,49 @@ const routes = [
     const kind = b.kind || "job";
     if (kind === "freelance") return { jobs: [], errors: ["A busca de freelas precisa da versão com servidor. Use “Colar vaga” e marque como freelance."] };
     let r;
-    try { r = await feedSearch(b.keywords, b.location || ""); }
+    try { r = await feedSearch(b.keywords, b.location || "", db.profile); }
     catch { throw err("Não consegui carregar as vagas agora. Confira a internet e tente de novo."); }
-    const found = r.jobs.map((j) => saveJob(kind, j));
+    const found = r.jobs.map((j) => saveJob(kind, j, false));
     save();
     const errors = r.wide ? [`Poucas vagas em ${b.location} para “${b.keywords}”: mostrando toda a Irlanda.`] : [];
     if (!found.length) errors.push("Nenhuma vaga aberta com esse cargo agora. Tente em inglês (ex.: customer service, kitchen, warehouse) ou outra área. Vagas de outros sites: use “Colar vaga” ou a extensão StampWise.");
     return { jobs: found.map(jobOut).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)), errors };
   }],
   ["GET", /^\/api\/jobs\?kind=(\w+)$/, (b, [, kind]) => db.jobs.filter((j) => j.kind === kind).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)).map(jobOut)],
-  ["GET", /^\/api\/jobs\/(\d+)$/, (b, [, id]) => { const j = db.jobs.find((x) => x.id === +id); if (!j) throw err("Vaga não encontrada", 404); return { ...j, application: appOf(j.id) || null }; }],
+  ["GET", /^\/api\/jobs\/(\d+)$/, (b, [, id]) => { const j = jobById(+id); if (!j) throw err("Vaga não encontrada", 404); return { ...j, application: appOf(j.id) || null }; }],
+  // Vaga do feed (busca enquanto digita) → vaga do app, sem gravar. Depois: /prepare, /track, /save.
+  ["POST", /^\/api\/feed\/job$/, async (b) => {
+    const fid = String(b?.fid || "");
+    const have = db.jobs.find((x) => x.source === "feed" && x.external_id === fid);
+    if (have && !have.desc_partial) return jobOut(have);
+    const j = await feedJob(fid).catch(() => null);
+    if (!j) { if (have) return jobOut(have); throw err("Vaga não encontrada. Ela pode ter sido fechada.", 404); }
+    return jobOut(saveJob("job", toJob(j), false));
+  }],
+  ["POST", /^\/api\/jobs\/(\d+)\/save$/, (b, [, id]) => { const j = promote(+id); if (!j) throw err("Vaga não encontrada", 404); return jobOut(j); }],
   ["POST", /^\/api\/jobs$/, (b) => {
     if (!b.title || !b.description) throw err("Título e descrição são obrigatórios");
     const j = saveJob(b.kind || "job", { source: "manual", external_id: crypto.randomUUID(), ...b }); save(); return j;
   }],
   ["DELETE", /^\/api\/jobs\/(\d+)$/, (b, [, id]) => {
     const a = appOf(+id); if (a) { db.applications = db.applications.filter((x) => x !== a); db.events = db.events.filter((e) => e.application_id !== a.id); }
-    db.jobs = db.jobs.filter((j) => j.id !== +id); save(); return { ok: true };
+    db.jobs = db.jobs.filter((j) => j.id !== +id); temp.delete(+id); save(); return { ok: true };
   }],
   ["POST", /^\/api\/jobs\/(\d+)\/analyze$/, (b, [, id]) => {
-    const j = db.jobs.find((x) => x.id === +id); const m = { ...heuristicMatch(db.profile, j), mode: "heuristic" };
+    const j = jobById(+id); if (!j) throw err("Vaga não encontrada", 404); const m = { ...heuristicMatch(db.profile, j), mode: "heuristic" };
     Object.assign(j, { match_score: m.match_score, match_data: m }); save(); return m;
   }],
-  ["POST", /^\/api\/jobs\/(\d+)\/prepare$/, (b, [, id]) => prepare(+id)],
-  ["POST", /^\/api\/jobs\/prepare-batch$/, (b) => (b.ids || []).slice(0, 50).map((id) => { try { return { id, ok: true, application: prepare(id) }; } catch (e) { return { id, ok: false, error: e.message, upgrade: !!e.upgrade }; } })],
+  ["POST", /^\/api\/jobs\/(\d+)\/prepare$/, async (b, [, id]) => { await fillDescription(+id); return prepare(+id); }],
+  ["POST", /^\/api\/jobs\/prepare-batch$/, async (b) => {
+    const out = [];
+    for (const id of (b.ids || []).slice(0, 50)) {
+      try { await fillDescription(id); out.push({ id, ok: true, application: prepare(id) }); }
+      catch (e) { out.push({ id, ok: false, error: e.message, upgrade: !!e.upgrade }); }
+    }
+    return out;
+  }],
   ["POST", /^\/api\/jobs\/(\d+)\/track$/, (b, [, id]) => {
-    const j = db.jobs.find((x) => x.id === +id); if (!j) throw err("Vaga não encontrada");
+    const j = promote(+id); if (!j) throw err("Vaga não encontrada");
     let a = appOf(j.id);
     if (!a) { a = { id: nextId(), job_id: j.id, status: "applied", notes: "", applied_at: now(), responded_at: null, cv_data: null, cover_letter: null, created_at: now(), updated_at: now() }; db.applications.push(a); logEvent(a.id, "status", "Candidatura registrada (enviada por fora)"); save(); }
     return detail(a.id);
@@ -363,6 +441,7 @@ const routes = [
 export async function localApi(path, { method = "GET", body } = {}) {
   db = load(); // outra aba pode ter alterado
   const open = path.startsWith("/api/auth/") || path === "/api/config";
+  if (!open) { const c = sessionConflict(); if (c) { if (c === "out") tabEmail = null; throw conflictErr(c); } }
   if (!open && !session()) throw err("Entre na sua conta", 401);
   for (const [m, re, fn] of routes) {
     const match = m === method && path.match(re);
