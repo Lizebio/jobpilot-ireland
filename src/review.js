@@ -6,7 +6,7 @@ import {
   fixDateText, estimatePages, lintText, verifyClaims, findTerms, lower, words, aiStyle, humanise,
 } from "./jobtext.js";
 import { heuristicTailor, heuristicMatch, heuristicImport } from "./heuristic.js";
-export { lintText, verifyClaims, estimatePages } from "./jobtext.js";
+export { lintText, verifyClaims, estimatePages, draftEnglish, draftEnglishBullets, applyDrafts } from "./jobtext.js";
 
 export const CATEGORIES = [
   ["essentials", "Formato irlandês e contato", 20], ["ats", "Leitura por sistemas (ATS)", 15], ["impact", "Impacto e resultados", 25],
@@ -413,6 +413,7 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
   if (!per.name || !per.email || !per.phone) B("contact", "Complete nome, e-mail e telefone no perfil.");
   const m = heuristicMatch(p, job, { A, P });
   if (m.languages_missing.length) B("language", `A vaga exige ${m.languages_missing.join(", ")} fluente.`);
+  if (m.licences_missing?.length) B("licence", `A vaga exige ${m.licences_missing.join(", ")}, e isso não aparece no seu perfil. Se você tem, acrescente em Perfil.`);
   if (m.blockers.includes("visa")) B("visa", "A vaga não oferece permissão de trabalho e você precisa de uma.");
   if (m.blockers.includes("stamp2_hours")) B("stamp2_hours", "Vaga de tempo integral e você tem Stamp 2 (até 20h por semana nas aulas).");
   if (m.blockers.includes("off_field")) B("off_field", `Vaga de outra área (${FAMILY_NOUN[A.family] || A.cleanTitle || "cargo diferente"}): o envio automático fica só para vagas da sua área.`);

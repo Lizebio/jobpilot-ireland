@@ -4,13 +4,19 @@
 // - normaliseBullet, lintText, verifyClaims: ajustes seguros de texto, clichês e checagem de que nada foi inventado.
 import {
   TAXONOMY, TERM, FAMILIES, JOB_HEADINGS, LANGS, VERBS, PAST_TO_PRESENT, NOUNISH, RESULT_WORDS, CLICHES, FALSE_FRIENDS, UNCOUNTABLE,
-  MISSPELL, UK, UK_CONTEXT, LANG_CASE, PT_MONTHS, PT_TITLES, AI_STYLE, AI_TAIL, LANG_PT, isPortuguese,
+  MISSPELL, UK, UK_CONTEXT, LANG_CASE, PT_MONTHS, PT_TITLES, AI_STYLE, AI_TAIL, LANG_PT, PT_EN, isPortuguese,
 } from "./lexicon.js";
 
 export const lower = (s) => String(s ?? "").toLowerCase();
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
 export const words = (s) => String(s || "").split(/\s+/).filter(Boolean);
-export function hashStr(s) { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+// Mistura final (fmix32): sem ela, "% n" dependia só do fim da string e quase toda carta caía na mesma variante.
+export function hashStr(s) {
+  let h = 7;
+  for (const c of String(s)) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return h >>> 0;
+}
 
 // ---------- Visto ----------
 export function detectVisa(text) {
@@ -152,6 +158,34 @@ export function hoursOf(text) {
 // ---------- Análise da vaga ----------
 const SECW = { title: 1.2, req: 1.0, resp: 0.6, nice: 0.35, intro: 0.2, boiler: 0 };
 const cache = new Map();
+// Licenças e registros que a vaga exige e que não se aprendem no primeiro dia.
+// job: o que a vaga pede; prof: o que no perfil prova que a pessoa tem. Só conta fora de "desirable/advantage".
+export const LICENCES = [
+  { id: "hgv", pt: "carteira de caminhão (C/C1/CE)", title: /driver|motorista/i, job: /\b(hgv|lgv|c\+e|class\s*c[12]?e?|cat(egory)?\.?\s*c[12]?e?|c[12]?\s*(\/|or|and)\s*c[12]?e?\s*(valid\s*)?licen|c[12]?e?\s+licen|rigid|artic(ulated)?)\b/i, prof: /\b(hgv|lgv|c\+e|class\s*c|cat(egory)?\.?\s*c|c1?e?\s+licen|rigid|truck driv|lorry driv|caminh[aã]o|cnh\s*(c|d|e)\b)/i },
+  { id: "pcv", pt: "carteira de ônibus (D/D1)", title: /driver|motorista/i, job: /\b(pcv|cat(egory)?\.?\s*d1?\b|d1?\s+licen|bus licen)/i, prof: /\b(pcv|cat(egory)?\.?\s*d|d1?\s+licen|bus driv|[ôo]nibus|cnh\s*(d|e)\b)/i },
+  { id: "forklift", pt: "licença de empilhadeira", job: /forklift\s*(licen[cs]e|ticket|cert)|rtitb|(counterbalance|reach truck|vna)\s*(licen|ticket|cert)/i, prof: /forklift|empilhadeira|reach truck|counterbalance|rtitb/i },
+  { id: "psa", pt: "licença PSA (segurança)", job: /\bpsa\s*(licen|card|registered|accredited|approved)|private security authority|licensed by the psa/i, prof: /\bpsa\b/i },
+  { id: "safepass", pt: "Safe Pass", job: /safe\s*pass/i, prof: /safe\s*pass/i },
+  { id: "nmbi", pt: "registro no NMBI (enfermagem)", job: /\bnmbi\b|nursing and midwifery board/i, prof: /\bnmbi\b|nursing and midwifery board/i },
+  { id: "coru", pt: "registro no CORU", job: /\bcoru\b/i, prof: /\bcoru\b/i },
+  { id: "driving", pt: "carteira de motorista", job: /\b(full|clean|valid|current)\s+(irish\s+|eu\s+|manual\s+)?(driving|driver'?s)\s+licen[cs]e|driving licen[cs]e (is )?(essential|required|a must)|must (hold|have) a (full |clean |valid )*(driving|driver'?s) licen/i, prof: /driv(ing|er'?s) licen|carteira de motorista|\bcnh\b|habilita[cç][aã]o|own (car|transport)|\bdriver\b/i },
+];
+const OPTIONAL = /desirable|advantage|advantageous|nice to have|preferred|preferable|a plus|bonus|ideally|would be great|not (essential|required|necessary)|no .{0,20}required|or willing(ness)? to (obtain|get)|working towards/i;
+export function requiredLicences(title, sections) {
+  const lines = [String(title || ""), ...(sections?.req || []), ...(sections?.resp || []), ...(sections?.intro || [])];
+  const out = [];
+  for (const L of LICENCES) {
+    if (L.title && !L.title.test(title || "")) continue;
+    if (lines.some((l) => L.job.test(l) && !OPTIONAL.test(l))) out.push({ id: L.id, pt: L.pt });
+  }
+  return out;
+}
+export function missingLicences(A, profile) {
+  const p = profile || {};
+  const txt = JSON.stringify([p.summary, p.skills, p.certifications, p.experience, p.additional, p.knowledgeBank, p.education, p.licences]);
+  return (A?.licences || []).filter((l) => !LICENCES.find((x) => x.id === l.id).prof.test(txt));
+}
+
 export function analyzeJob(job) {
   const key = `${job?.id || ""}|${job?.title}|${job?.company}|${job?.location || ""}|${!!job?.remote}|${(job?.description || "").length}|${(job?.description || "").slice(0, 200)}`;
   if (cache.has(key)) return cache.get(key);
@@ -191,6 +225,7 @@ export function analyzeJob(job) {
     hours: hoursOf(`${title}\n${desc}`), visa: detectVisa(desc),
     studentsOk: /students?( on stamp 2)?( are)? welcome|stamp 2 (students )?welcome|suit(able|s) (for )?students/i.test(desc),
     location: String(job?.location || ""), remote: !!job?.remote || /remote/i.test(job?.location || ""),
+    licences: requiredLicences(title, sections),
     responsibilities: sections.resp.map((l) => l.replace(/^[•·▪●◦*\-–]\s*/, "").trim()).filter((l) => l.length > 15).slice(0, 12),
   };
   if (cache.size > 300) cache.clear();
@@ -320,12 +355,16 @@ export function yearsIn(P, { fam = null, fams = null, termId = null, strict = fa
 export const AREA = { cs: "client", support: "client", sales: "client", retail: "client", hosp_front: "client", security: "client", office: "office", hr: "office", legal: "office",
   kitchen: "hands", cleaning: "hands", logistics: "hands", construction: "hands", care: "care", childcare: "care", data: "analytic", ops: "analytic", finance: "analytic", marketing: "office", tech: "tech" };
 export const AREA_NOUN = { client: "customer-facing roles", office: "office and administration roles", hands: "hands-on roles", care: "care roles", analytic: "data and operations roles", tech: "software roles" };
+const FAM_AREA_NOUN = { kitchen: "professional kitchens", logistics: "warehouse and logistics roles", cleaning: "cleaning and housekeeping roles", construction: "construction roles", hosp_front: "hospitality roles", retail: "retail roles" };
 export function careerYears(P, fam) {
   const area = AREA[fam] || null;
   const fams = area ? Object.keys(AREA).filter((f) => AREA[f] === area) : null;
   const inArea = fams ? yearsIn(P, { fams }) : { years: 0, exact: false };
   const total = yearsIn(P, {});
-  return { area, noun: area ? AREA_NOUN[area] : "", years: inArea.exact ? Math.floor(inArea.years) : 0, total: total.exact ? Math.floor(total.years) : 0 };
+  // "hands-on roles" é vago: se toda a experiência da área é de uma família só, diz qual.
+  const mine = area ? [...(P.families?.keys?.() || [])].filter((f) => AREA[f] === area) : [];
+  const noun = mine.length === 1 && FAM_AREA_NOUN[mine[0]] ? FAM_AREA_NOUN[mine[0]] : area ? AREA_NOUN[area] : "";
+  return { area, noun, years: inArea.exact ? Math.floor(inArea.years) : 0, total: total.exact ? Math.floor(total.years) : 0 };
 }
 
 // ---------- Ajustes seguros de texto ----------
@@ -510,7 +549,8 @@ export function verifyClaims(output, profile, { job = null, allowNumbers = [], P
   for (const { s, me } of texts) {
     if (!me) continue;
     // Números que são parte de nomes (Stamp 1G, B2, C1) ou da linha fixa de autorização de trabalho não são “fatos”.
-    const sn = s.replace(/\bstamp\s*\d+[a-z]?\b/gi, " ").replace(/up to (20|40) hours/gi, " ");
+    // Distrito postal ("Dublin 2", "D02", "Dublin 6W") também não é fato.
+    const sn = s.replace(/\bstamp\s*\d+[a-z]?\b/gi, " ").replace(/up to (20|40) hours/gi, " ").replace(/\b(dublin|cork)\s+\d{1,2}w?\b|\bD\d{2}\b/gi, " ");
     for (const raw of sn.match(/(?<![A-Za-z])\d[\d,.]*/g) || []) {
       const n = raw.replace(/[,.]$/, "").replace(/,/g, "");
       // “N years' experience”: vale se o perfil tem pelo menos N anos somados.
@@ -581,4 +621,71 @@ export function buildMarket(jobs, { top = 30 } = {}) {
       .filter((t) => t.df >= 0.08).sort((a, b) => b.df - a.df).slice(0, top) };
   }
   return { updated_at: new Date().toISOString(), families };
+}
+
+// ---------- Rascunho em inglês de bullets em português ----------
+// Puro e determinístico: troca palavra por palavra pelo PT_EN. Números, nomes próprios e termos já em inglês ficam como estão.
+// O que não conhece volta entre colchetes ("[vitrinista]") para a pessoa completar. Nunca entra no CV sem a pessoa aceitar.
+const PT_EN_RE = PT_EN.map(([pt, en]) => [new RegExp(`^(?:${pt})(?=$|[\\s,.;:!?)])`, "i"), en]);
+const KEEP_EN = new Set(["espresso", "cappuccino", "latte", "art", "delivery", "check-in", "check-out", "online", "software", "marketing", "design", "e-commerce", "pizza", "sushi",
+  "pub", "bar", "hotel", "hostel", "menu", "barista", "chef", "sous", "self-service", "drive-thru", "fast-food", "food", "service", "kpi", "kpis", "crm", "erp", "sap", "excel", "word", "office"]);
+const plural = (w) => (/(s|sh|ch|x)$/.test(w) ? `${w}es` : /[^aeiou]y$/.test(w) ? `${w.slice(0, -1)}ies` : /f$/.test(w) ? `${w.slice(0, -1)}ves` : w === "child" ? "children" : `${w}s`);
+export function draftEnglish(pt) {
+  const src = String(pt || "").normalize("NFC").replace(/^[\s•·▪●◦*\-–]+/, "").trim();
+  let rest = src.replace(/\b(\d{1,3})((?:\.\d{3})+)\b/g, (m, a, b) => a + b.replace(/\./g, ",")).replace(/\b(\d+),(\d{1,2})\b/g, "$1.$2").replace(/\b(\d+)\s+mil\b/gi, "$1,000");
+  const out = [], unknown = [];
+  let known = 0, total = 0, first = true;
+  while (rest.length) {
+    const sp = rest.match(/^[\s]+/);
+    if (sp) { rest = rest.slice(sp[0].length); continue; }
+    const pun = rest.match(/^[,.;:!?()]+/);
+    if (pun) { out.push(pun[0]); rest = rest.slice(pun[0].length); continue; }
+    const num = rest.match(/^(R\$\s?|€\s?|£\s?)?\d[\d,.]*(%|k\b)?/);
+    if (num) { out.push(num[0]); rest = rest.slice(num[0].length); known++; total++; first = false; continue; }
+    let hit = null;
+    for (const [re, en] of PT_EN_RE) { const m = rest.match(re); if (m) { hit = [m[0], en, m]; break; } }
+    if (hit) {
+      let [m, en, mm] = hit;
+      if (en.startsWith("~")) en = /s$/i.test(m) ? plural(en.slice(1)) : en.slice(1);
+      en = en.replace(/\$(\d)/g, (_, k) => (mm[+k] || "").toLowerCase());
+      // "organização da vitrine" → "organised the window display"
+      if (/ d(a|o|as|os)$/i.test(m) && !/(the|of)$/.test(en)) en += " the";
+      out.push(en); rest = rest.slice(m.length); known++; total++; first = false; continue;
+    }
+    const w = rest.match(/^[^\s,.;:!?()]+/)[0];
+    rest = rest.slice(w.length); total++;
+    // Nome próprio ou sigla (não no começo), termo técnico em inglês, palavra com dígito: copia.
+    if ((!first && /^[A-Z0-9]/.test(w)) || /^[A-Z]{2,}/.test(w) || KEEP_EN.has(w.toLowerCase()) || VERBS[w.toLowerCase()] || PAST_TO_PRESENT[w.toLowerCase()]) { out.push(w); known++; }
+    else { out.push(`[${w}]`); unknown.push(w); }
+    first = false;
+  }
+  let en = out.filter(Boolean).join(" ").replace(/\s+([,.;:!?)])/g, "$1").replace(/\(\s+/g, "(").replace(/\b(the|a) the\b/g, "the").replace(/\bthe the\b/g, "the").replace(/\s+%/g, "%").replace(/\b(of|track of) the incoming\b/gi, "$1 incoming").replace(/\band of the\b/g, "and the").replace(/\b(increased|reduced|improved|cut|grew) the (sales|costs?|waiting time|errors?|complaints?|turnover|revenue)\b/gi, "$1 $2").replace(/[.;]+$/, "").trim();
+  en = en.charAt(0).toUpperCase() + en.slice(1);
+  const confidence = total ? Math.round((known / total) * 100) / 100 : 0;
+  return { pt: src, en: confidence >= 0.5 && en ? en : null, confidence, unknown };
+}
+// Um rascunho por bullet em português do perfil (experiência). Não muda o perfil.
+export function draftEnglishBullets(profile) {
+  const out = [];
+  (profile?.experience || []).forEach((e, i) => {
+    for (const kind of ["bullets", "achievements"]) (e?.[kind] || []).forEach((b, k) => {
+      const t = typeof b === "string" ? b : b?.text || "";
+      if (!t || !isPortuguese(t)) return;
+      out.push({ path: `experience.${i}.${kind}.${k}`, role: e.role || "", company: e.company || "", ...draftEnglish(t) });
+    });
+  });
+  return out;
+}
+// Grava só o que a pessoa aceitou: [{ path, en }]. Texto vazio, ainda em português ou com "[...]" é ignorado.
+export function applyDrafts(profile, accepted = []) {
+  const p = JSON.parse(JSON.stringify(profile || {}));
+  for (const a of accepted || []) {
+    const m = String(a?.path || "").match(/^experience\.(\d+)\.(bullets|achievements)\.(\d+)$/);
+    const en = String(a?.en || "").trim();
+    if (!m || !en || /\[|\]/.test(en) || isPortuguese(en)) continue;
+    const list = p.experience?.[+m[1]]?.[m[2]];
+    if (!Array.isArray(list) || list[+m[3]] === undefined) continue;
+    list[+m[3]] = typeof list[+m[3]] === "string" ? en : { ...list[+m[3]], text: en };
+  }
+  return p;
 }

@@ -184,3 +184,80 @@ test("frases do trabalho fora do CV no tempo verbal certo; detalhe do anúncio s
   const kp = OUT.find((o) => o.job.title === "Kitchen Porter").letter.body;
   assert.match(kp, /During my MSc I worked part-time as a barista, which included cash handling and HACCP training\.|I worked part-time as a barista while studying for my MSc, which included cash handling and HACCP training\./);
 });
+
+// ---------- Rodada 4 (recrutador) ----------
+import { draftEnglish, draftEnglishBullets, applyDrafts } from "../src/review.js";
+import { heuristicImport } from "../src/heuristic.js";
+import { hashStr } from "../src/jobtext.js";
+
+test("verifyClaims: distrito postal de Dublin não é número inventado", () => {
+  const p = { personal: { name: "R", location: "Dublin 2, Ireland" }, experience: [{ role: "Engineer", company: "X", bullets: ["Built APIs"] }] };
+  for (const s of ["I'm based in Dublin 2.", "I live in Dublin 15 and can start now.", "I am based in Dublin 6W."]) assert.equal(verifyClaims(s, p).ok, true, s);
+  assert.equal(verifyClaims("I served 400 customers a day.", p).ok, false);
+});
+
+test("licença obrigatória que o perfil não mostra limita a nota e bloqueia; com a licença, não", () => {
+  const mark = { personal: { name: "Mark", email: "m@x.ie", phone: "+353861112233" }, ireland: { counties: ["Meath"] }, skills: ["Manual handling"],
+    experience: [{ role: "Warehouse Operative", company: "DHL", start: "Jun 2021", end: "Present", bullets: ["Picked and packed over 300 orders per shift using RF scanners"] }] };
+  const job = { title: "HGV Driver - C2", company: "U Value", location: "Dunshaughlin, County Meath", description: "Requirements\n• Hold a C1 or C2 valid licence\n• Manual handling\n• Deliver insulation to sites across Leinster" };
+  const m = heuristicMatch(mark, job);
+  assert.ok(m.match_score <= 35, String(m.match_score));
+  assert.ok(m.blockers.includes("licence") && /caminhão/.test(m.summary));
+  assert.ok(qualityGate({ profile: mark, job, cv: heuristicTailor(mark, job), letter: null }).blockers.some((b) => b.code === "licence"));
+  const withLic = { ...mark, certifications: ["Rigid truck licence (C)"] };
+  assert.ok(!heuristicMatch(withLic, job).blockers.includes("licence"));
+  // "an advantage" não é exigência
+  assert.ok(!heuristicMatch(mark, { ...job, title: "Delivery Driver", description: "Requirements\n• C licence an advantage\n• Manual handling" }).blockers.includes("licence"));
+  // Cargo de outra área com a mesma palavra ("coordinator") não passa de 50
+  const bruna = { personal: { name: "B" }, experience: [{ role: "Front Desk Receptionist", company: "Hotel", start: "2023", end: "Present", bullets: ["Checked in 90 guests a day"] }] };
+  assert.ok(heuristicMatch(bruna, { title: "BIM Coordinator", company: "D", description: "Revit, Navisworks, BIM models for MEP projects." }).match_score <= 50);
+});
+
+test("cartas: sem frase de fábrica repetida e fecho variado", () => {
+  const people = Array.from({ length: 12 }, (_, i) => ({ personal: { name: `P${i}`, email: `p${i}@x.ie` }, ireland: { visaStatus: "stamp4" },
+    experience: [{ role: "Barista", company: `Cafe ${i}`, start: "2023", end: "Present", bullets: [`Served ${200 + i} customers a day`, "Kept HACCP records"] }] }));
+  const job = { title: "Barista", company: "Bewley's", location: "Dublin", description: "We need a barista to serve customers and make coffee. Food safety." };
+  const closes = new Map();
+  for (const p of people) {
+    const b = heuristicLetter(p, job).body;
+    assert.doesNotMatch(b, /The job is close to what I do now|This is the kind of work I do now|My experience covers/);
+    const last = b.split("\n\n").slice(-2, -1)[0].split(/(?<=[.!?])\s+/).slice(-2).join(" ");
+    closes.set(last, (closes.get(last) || 0) + 1);
+  }
+  assert.ok(Math.max(...closes.values()) <= 4, JSON.stringify([...closes]));
+  const c = {}; for (let i = 0; i < 800; i++) { const k = hashStr(`p${i}|j|close`) % 8; c[k] = (c[k] || 0) + 1; }
+  assert.ok(Object.values(c).every((n) => n > 60), JSON.stringify(c));
+});
+
+test("Europass em uma linha mantém o idioma; KEY SKILLS nunca com 1 item; 'recent' só no emprego mais novo", () => {
+  const r = heuristicImport("Pedro Alves\npedro@x.com\nLanguage skills\nMother tongue(s): Portuguese\nOther language(s): English: Listening B2, Reading B2, Spoken production B1, Writing B1");
+  assert.deepEqual((r.profile || r).languages.map((l) => l.name), ["Portuguese", "English"]);
+  const pedro = { personal: { name: "Pedro" }, skills: ["HACCP"], experience: [
+    { role: "Chef de Partie", company: "The Shelbourne", start: "May 2023", end: "Present", bullets: ["Kept HACCP records and allergen checks"] },
+    { role: "Cook", company: "Fasano", start: "Jan 2017", end: "Mar 2023", bullets: ["Prepared mise en place for a 90-seat Italian restaurant"] }] };
+  const cv = heuristicTailor(pedro, { title: "Chef de Partie", company: "Hotel", description: "Chef de partie for our restaurant. Mise en place, HACCP." });
+  assert.ok(cv.skills.length !== 1, JSON.stringify(cv.skills));
+  assert.doesNotMatch(cv.summary, /Recent work at Fasano/);
+});
+
+test("rascunho em inglês dos bullets em português: só tradução, nada novo, nada entra sem aceitar", () => {
+  const cases = [["Preparava cerca de 250 bebidas por turno", "Prepared around 250 drinks per shift"], ["Abertura e fechamento de caixa", "Opened and closed the till"],
+    ["Atendia clientes e organizava a vitrine", "Served customers and organised the window display"], ["Batia a meta de vendas todo mês", "Hit the sales target every month"],
+    ["Reduzi o tempo de espera em 20%", "Reduced waiting time by 20%"], ["Gerenciei redes sociais da empresa com 10 mil seguidores", "Managed social media of the company with 10,000 followers"]];
+  for (const [pt, en] of cases) { const r = draftEnglish(pt); assert.equal(r.en, en); assert.equal(r.confidence, 1); }
+  const odd = draftEnglish("Fiz um vitrinismo maravilhoso na Zara");
+  assert.ok(odd.unknown.length > 0 && odd.confidence < 1);
+  if (odd.en) assert.match(odd.en, /\[/);
+  // Números do rascunho são os mesmos do original
+  const r = draftEnglish("Atendia até 200 clientes por dia no caixa");
+  assert.deepEqual(r.en.match(/\d+/g), ["200"]);
+  const ana = { personal: { name: "Ana" }, experience: [{ role: "Barista", company: "Starbucks", start: "2021", end: "2023", bullets: ["Preparava cerca de 250 bebidas por turno", "Served 50 tables"] }] };
+  const d = draftEnglishBullets(ana);
+  assert.equal(d.length, 1); assert.equal(d[0].path, "experience.0.bullets.0");
+  assert.equal(heuristicTailor(ana, null).experience[0].bullets.some((b) => /250/.test(b)), false, "sem aceitar, não entra");
+  const ok = applyDrafts(ana, [{ path: d[0].path, en: d[0].en }, { path: "experience.0.bullets.1", en: "Atendia mesas" }, { path: "experience.0.bullets.0", en: "[x]" }]);
+  assert.equal(ok.experience[0].bullets[0], "Prepared around 250 drinks per shift");
+  assert.equal(ok.experience[0].bullets[1], "Served 50 tables");
+  assert.equal(ana.experience[0].bullets[0], "Preparava cerca de 250 bebidas por turno", "não muta o original");
+  assert.ok(heuristicTailor(ok, null).experience[0].bullets.some((b) => /250 drinks/.test(b)));
+});

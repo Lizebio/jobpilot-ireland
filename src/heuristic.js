@@ -4,7 +4,7 @@
 import { TERM, FAMILY_NOUN, IMPLIES, PT_TITLES, PT_DEGREES, PT_SKILLS, LANG_PT, LEVEL_PT, VERBS, PAST_TO_PRESENT, isPortuguese } from "./lexicon.js";
 import {
   analyzeJob, indexProfile, evidenceOf, findTerms, familyOf, titleSim, yearsIn, normaliseBullet, startsWithVerb, hasNumber, hasResult,
-  fixDateText, roleSpan, estimatePages, lintText, verifyClaims, hashStr, lower, words, detectVisa, enRole, fixWords, normaliseText, careerYears, aiStyle,
+  fixDateText, roleSpan, estimatePages, lintText, verifyClaims, missingLicences, hashStr, lower, words, detectVisa, enRole, fixWords, normaliseText, careerYears, aiStyle,
 } from "./jobtext.js";
 export { detectVisa } from "./jobtext.js";
 
@@ -90,6 +90,9 @@ export function heuristicMatch(profile, job, ctx = {}) {
   const speaks = (l) => P.languages.some((x) => lower(x.name).trim() === l && x.professional);
   const languages_missing = A.languages.filter((x) => x.req === 2 && !(x.anyOf ? x.anyOf.some(speaks) : speaks(x.lang))).map((x) => (x.anyOf ? x.anyOf.join(" / ") : x.lang));
   if (languages_missing.length) { score = Math.min(score, 20); blockers.push("language"); }
+  // Licença ou registro obrigatório que o perfil não mostra (carteira C, empilhadeira, NMBI...).
+  const licences_missing = missingLicences(A, profile);
+  if (licences_missing.length) { score = Math.min(score, 35); blockers.push("licence"); }
   if ((visa === "needs_sponsorship" || visa === "stamp3") && A.visa === 0) { score = Math.min(score, 15); blockers.push("visa"); }
   if (stamp2Clash) { score -= 12; blockers.push("stamp2_hours"); }
   else if (visa === "stamp2" && A.hours.kind === "part_time") score += 10;
@@ -123,6 +126,7 @@ export function heuristicMatch(profile, job, ctx = {}) {
   const sum = `${matched.length} de ${terms.length} competências que a vaga pede aparecem no seu perfil.`;
   const extra = [
     languages_missing.length ? ` A vaga exige ${languages_missing.map(cap).join(", ")} fluente.` : "",
+    licences_missing.length ? ` A vaga exige ${licences_missing.map((l) => l.pt).join(", ")}, e isso não aparece no seu perfil.` : "",
     otherArea ? " O cargo é de uma área diferente da sua." : "",
     seniorityGap ? " A vaga é para um nível acima da sua experiência atual." : "",
     overqualified ? " A vaga é de início de carreira e você já tem mais experiência." : "",
@@ -140,7 +144,7 @@ export function heuristicMatch(profile, job, ctx = {}) {
     summary: sum + extra,
     // Campos novos (opcionais para quem consome)
     family: A.family, title_fit: Math.round(title * 100) / 100, coverage: Math.round(coverage * 100) / 100,
-    years: { need: A.yearsMin, have: yrs.years, exact: yrs.exact }, languages_missing, blockers, seniority_gap: seniorityGap,
+    years: { need: A.yearsMin, have: yrs.years, exact: yrs.exact }, languages_missing, licences_missing: licences_missing.map((l) => l.pt), blockers, seniority_gap: seniorityGap,
     required_missing: missing.filter((t) => t.required).map((t) => t.label),
   };
 }
@@ -357,7 +361,9 @@ export function heuristicTailor(profile, job, ctx = {}) {
   if (A && skills.length < 5 && arch !== "hands") ownEn.forEach((s, k) => { const kd = kindOf(s, ownIds[k]); if (kd !== "soft" && kd !== "lang" && skills.length < 6) push(s); });
   let softLeft = !A ? 3 : arch === "hands" ? Math.max(1, 6 - skills.length) : 1;
   ownEn.forEach((s, k) => { if (kindOf(s, ownIds[k]) === "soft" && softLeft-- > 0) push(s); });
-  const skillsOut = skills.slice(0, cfg.skills);
+  // Uma competência sozinha parece seção inacabada: completa com as do próprio perfil ou some com a seção.
+  if (skills.length === 1) ownEn.forEach((s, k) => { const kd = kindOf(s, ownIds[k]); if (kd !== "lang" && skills.length < 4) push(s); });
+  const skillsOut = skills.length < 2 ? [] : skills.slice(0, cfg.skills);
 
   // Anos: uma conta só por área (a mesma em todas as versões do CV desta pessoa).
   const yrs = careerYears(P, jobFam || fam);
@@ -420,7 +426,9 @@ export function heuristicTailor(profile, job, ctx = {}) {
       const b = x.bullets.find((b) => hasNumber(b) && startsWithVerb(b) && (!A || rel(b) > 0));
       if (!b) continue;
       const g = gerundClause(proseClause(b)), co = coName(x.company);
-      s2 = g && co ? [`Recent work at ${co} includes ${g}.`, `Highlights at ${co} include ${g}.`, `At ${co}, that has meant ${g}.`][v("s2", 3)]
+      // "Recent" só para o emprego mais novo; um anterior vem como "Earlier".
+      const latest = x === experience[0];
+      s2 = g && co ? (latest ? [`Recent work at ${co} includes ${g}.`, `Highlights at ${co} include ${g}.`, `At ${co}, that has meant ${g}.`][v("s2", 3)] : [`Earlier, at ${co}, the work included ${g}.`, `Before that, at ${co}, highlights included ${g}.`][v("s2", 2)])
         : co ? `At ${co}, ${lowerFirst(proseClause(b))}.` : "";
       break;
     }
@@ -622,9 +630,19 @@ export function letterParts(profile, job, ctx = {}) {
   const try_ = ctx.attempt || 0;
   const seed = `${personKey(p)}|${job?.external_id || job?.id || `${job?.title}|${job?.company}`}|${try_}`;
   const pickV = (arr, salt) => arr[hashStr(`${seed}|${salt}`) % arr.length];
+  // Fecho e motivo não mudam entre tentativas: senão a busca por tamanho escolhia sempre a versão mais longa.
+  const pick0 = (arr, salt) => arr[hashStr(`${personKey(p)}|${job?.external_id || job?.id || `${job?.title}|${job?.company}`}|${salt}`) % arr.length];
   const D = ctx.D || adDetails(job, A);
-  const co = normaliseText(brand(job?.company) || ""), title = normaliseText(A.cleanTitle || job?.title || "");
-  const core = D.team ? title.replace(new RegExp(`,\\s*${escRe(D.team)}$`), "") : title;
+  let co = normaliseText(brand(job?.company) || ""), title = normaliseText(A.cleanTitle || job?.title || "");
+  let core = D.team ? title.replace(new RegExp(`,\\s*${escRe(D.team)}$`), "") : title;
+  // Título com pedaços de anúncio ("Chef de Partie, Queen Anne Room, Fulltime, Cashel Palace Hotel"): fica só o cargo.
+  // Um hotel/restaurante citado no título é o empregador de verdade (a conta do ATS costuma ser o grupo).
+  const segs = core.split(/\s*,\s*/);
+  if (segs.length > 1 && familyOf(segs[0])) {
+    const venue = segs.slice(1).find((x) => /\b(hotel|resort|lodge|castle|inn|restaurant|bistro|brasserie)\b/i.test(x) && !lower(co).includes(lower(x)));
+    if (venue) co = venue;
+    core = segs[0];
+  }
   const exp = p.experience || [];
   const spans = exp.map((e) => roleSpan(e));
   const latestIdx = exp.length ? spans.map((s, i) => [s, i]).sort((a, b) => (b[0].b ?? -1) - (a[0].b ?? -1))[0][1] : -1;
@@ -699,7 +717,11 @@ export function letterParts(profile, job, ctx = {}) {
   const detail = respPick ? pickV([`The ad mentions ${respPick.phrase}.`, `I see the job involves ${respPick.phrase}.`, `I noticed the role includes ${respPick.phrase}.`], "detail") : "";
   // Sem detalhe: um motivo honesto (o trabalho atual é da mesma área).
   const latestFit = latestIdx >= 0 && A.family && titleSim(A.family, familyOf(roleOf(latestIdx))) >= 0.6;
-  const reason = !detail && !sideLead && latestFit && intro ? pickV(["The job is close to what I do now.", "It's very close to the work I already do.", "This is the kind of work I do now."], "reason") : "";
+  // Só quando é o mesmo cargo de agora (palavra do título em comum), e citando onde.
+  const GEN = /^(senior|junior|lead|head|staff|assistant|associate|specialist|officer|executive|manager|team|member|general|operative|worker|expert|engineer|of|and|the|for|de|la|le)$/i;
+  const sameJob = latestIdx >= 0 && spans[latestIdx].current && words(lower(roleOf(latestIdx))).some((w) => w.length > 2 && !GEN.test(w) && words(lower(core)).includes(w));
+  const curCo = latestIdx >= 0 ? coName(exp[latestIdx].company) : "";
+  const reason = !detail && !sideLead && latestFit && sameJob && intro ? pick0([`It's the same role, so I'd be up to speed from the first ${["hands", "care"].includes(ARCH_OF[A.family]) ? "shift" : "week"}.`, "I already do this job, so I'd know the basics from day one.", "It's the job I do now, so I would need very little time to settle."], "reason") : "";
   const bridge = [];
   let reliability = "";
   if (sideLead) {
@@ -730,12 +752,14 @@ export function letterParts(profile, job, ctx = {}) {
     const T = a.term.phrase;
     const forms = [
       `You mention ${T} as a key part of the role. ${atCo(a.role)}, I ${a.clause}.`,
-      ...(a.current ? [`${cap(T)} is a big part of this job, and of mine at ${coName(exp[a.role]?.company) || "my current employer"}: I ${a.clause}.`] : []),
+      ...(a.current ? [`${cap(T)} ${isAre(T)} a big part of this job, and of mine at ${coName(exp[a.role]?.company) || "my current employer"}: I ${a.clause}.`] : []),
       `The ad asks for ${T}. ${atCo(a.role)}, I ${a.clause}.`,
       `On ${T}: ${lowerFirst(atCo(a.role))}, I ${a.clause}.`,
       `Much of the role is about ${T}. ${atCo(a.role)}, I ${a.clause}.`,
-      `${cap(T)} comes up a lot in the ad. ${atCo(a.role)}, I ${a.clause}.`,
+      `${cap(T)} ${/s$/.test(T) && !/ss$/.test(T) ? "come" : "comes"} up a lot in the ad. ${atCo(a.role)}, I ${a.clause}.`,
     ].filter((x) => !(detailFirst && /^The ad /.test(x)));
+    // Termo óbvio para a área ("hospitality experience" para chef): não vale anunciar, vai direto à prova.
+    if (a.term.kind === "domain" || /experience$/.test(T)) forms.splice(0, forms.length, `${atCo(a.role)}, I ${a.clause}.`);
     bridge.push(pickV(forms, "bridge"));
     if (b) {
       const other = b.role !== a.role;
@@ -747,7 +771,8 @@ export function letterParts(profile, job, ctx = {}) {
     }
   } else {
     const has = A.terms.filter((t) => t.kind !== "soft" && t.kind !== "lang" && evidenceOf(P, t.id).has >= 0.85).slice(0, 3).map((t) => t.phrase);
-    if (has.length >= 2) bridge.push(pickV([`My experience covers ${list(has)}.`, `I have worked with ${list(has)}.`], "nobridge"));
+    const hs = has.map((x) => x.replace(/\s+experience$/i, "")).filter((x, i, a) => a.indexOf(x) === i);
+    if (hs.length >= 2) bridge.push(pickV([`My background covers ${list(hs)}.`, `I have hands-on experience of ${list(hs)}.`], "nobridge"));
   }
   // Mais contexto, só se a carta ficar curta: o emprego anterior e um trabalho fora do CV que combina com a vaga.
   const extra = [];
@@ -811,20 +836,23 @@ export function letterParts(profile, job, ctx = {}) {
   const tail = [lives, start].filter(Boolean).map((x) => `${cap(x)}.`);
   const joined = lives && start && hashStr(`${seed}|join`) % 3 === 0 ? [`${cap(lives)} and ${lowerFirst(start)}.`] : tail;
   if (parts.length || joined.length) logistics.push([parts.length ? `${parts[0]}.` : "", ...joined].filter(Boolean).join(" "));
-  const close = pickV([
-    "Thank you for considering my application. I'd be glad to talk about the role.",
-    "I'd welcome the chance to discuss the role, and thank you for your time.",
-    "I'd be happy to talk further. Thank you for considering my application.",
-    "Thanks for reading. I'd be glad to answer any questions.",
-    "Thank you for your time. I'd welcome a chance to talk.",
-    "I'd be glad to hear from you. Thank you for considering my application.",
-    "Thank you for reading my application. I'm happy to talk whenever suits.",
+  const trial = ["hosp_front", "kitchen", "retail", "cleaning"].includes(A.family);
+  const close = pick0([
+    "I'd be glad to talk more about the role. Thank you for your time.",
+    "I look forward to hearing from you, and thank you for reading my application.",
+    "Thanks for reading. I hope to hear from you, and I'm happy to answer any questions.",
+    "I'm happy to come in for a chat whenever it suits you. Thanks for your time.",
+    "Many thanks for considering me. I'd be glad to tell you more in an interview.",
+    "Please let me know if you need anything else from me. I hope to hear from you.",
+    trial ? "I'd be happy to come in for a chat or a trial shift. Thanks for reading." : "I'd welcome the chance to meet and talk it through. Thanks for reading.",
+    `I hope to hear from ${co || "you"} soon, and thank you for taking the time to read this.`,
   ], "close");
   const langAny = langs.length >= 2 && !logistics.some((x) => /speak|Languages/.test(x)) ? `I speak ${list(langs.map((l) => `${l.name} (${fmtLv(l.level)})`))}.` : "";
   return { opener, intro: sideLead ? "" : intro, reason, detail, bridge, reliability, extra, logistics, close, title, company: co, proofs, langAny, bankUsed: bankUsed || sideLead, sideLead };
 }
 
 const wc = (s) => String(s || "").split(/\s+/).filter(Boolean).length;
+const isAre = (t) => (/s$/.test(t) && !/(ss|us|is)$/.test(t) ? "are" : "is");
 export function heuristicLetter(profile, job, ctx = {}) {
   const name = profile?.personal?.name || "";
   const P = ctx.P || indexProfile(profile || {}), A = ctx.A || analyzeJob(job);
@@ -1185,7 +1213,12 @@ export function heuristicImport(text) {
 
   const certifications = (sections.certifications || []).map((l) => l.replace(BULLET, "").trim()).filter((l) => l.length > 2).slice(0, 12);
   const LANG_WORD = /^(english|portuguese|spanish|french|german|italian|dutch|polish|irish|mandarin|chinese|arabic|russian|japanese|ingl[êe]s|portugu[êe]s|espanhol|franc[êe]s|alem[ãa]o|italiano|holand[êe]s|japon[êe]s|mandarim|russo)\b/i;
-  const languages = (sections.languages || []).join(" · ").split(/\s*[·•|;,]\s*|\n/).map((x) => x.replace(BULLET, "").replace(/^mother tongue\(s\)\s*:\s*(.+)$/i, "$1 (Native)").trim()).filter(Boolean).map((x) => {
+  // Grade do Europass numa linha ("English: Listening B2, Reading B2, Writing B1") vira "English (B1–B2)".
+  const euGrid = (t) => t.replace(/(?:other language\(?s?\)?\s*:\s*)?([\p{L} ]+?)\s*:\s*((?:(?:listening|reading|spoken (?:production|interaction)|writing)\s*[ABC][12]\s*,?\s*)+)/giu, (_, n, g) => {
+    const lv = [...new Set(g.match(/[ABC][12]/g))].sort();
+    return `${n.trim()} (${lv.length > 1 ? `${lv[0]}–${lv[lv.length - 1]}` : lv[0]})`;
+  });
+  const languages = euGrid((sections.languages || []).join(" · ")).split(/\s*[·•|;,]\s*|\n/).map((x) => x.replace(BULLET, "").replace(/^mother tongue\(s\)\s*:\s*(.+)$/i, "$1 (Native)").trim()).filter(Boolean).map((x) => {
     const m = x.match(/^([\p{L} ]+?)\s*(?:\((.+)\)|[-–:]\s*(.+))?$/u);
     let name = m ? m[1].trim() : x, level = m ? (m[2] || m[3] || "").trim() : "";
     const w = name.match(LANG_WORD);
