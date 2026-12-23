@@ -1,0 +1,14 @@
+{
+  "persona": "Ana, barista, Cork, Stamp 2, CV em português",
+  "source": "portugues.html", "file": "portugues.pdf",
+  "name": "Ana Souza", "email": "ana.souza@example.com", "phone": "+353892223344",
+  "experience": [
+    { "role": "Barista", "company": "Starbucks", "bullets": ["Preparava cerca de 250 bebidas por turno", "Abertura e fechamento de caixa"] },
+    { "role": "Vendedora", "company": "Renner", "bullets": ["Atendia clientes e organizava a vitrine", "Batia a meta de vendas todo mês"] }
+  ],
+  "skills": [],
+  "visaHint": "stamp2", "visaExplicit": false, "county": "Cork",
+  "mustNot": [],
+  "confirm": ["visa"],
+  "ui": { "mobile": true, "tapsToReady": 5 }
+}

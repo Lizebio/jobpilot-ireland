@@ -1,0 +1,14 @@
+{
+  "persona": "Mariana, suporte ao cliente, Dublin, Stamp 1G no texto (sem rótulo)",
+  "source": "linkedin.html", "file": "linkedin.pdf",
+  "name": "Mariana Costa", "email": "mariana.costa@example.com", "phone": "+353834567890",
+  "experience": [
+    { "role": "Customer Support Specialist", "company": "Intercom", "bullets": ["Answered 60 chats a day for European customers in Zendesk with a 96% satisfaction score."] },
+    { "role": "Customer Success Analyst", "company": "Movile", "bullets": ["Onboarded 120 restaurant accounts and cut first-month churn by 18%."] }
+  ],
+  "skills": ["Zendesk", "Salesforce"],
+  "visaHint": "stamp1g", "visaExplicit": false, "county": "Dublin",
+  "mustNot": ["Page 1 of"],
+  "confirm": ["visa"],
+  "ui": { "desktop": true, "tapsToReady": 3, "tapsToFirstSend": 7 }
+}

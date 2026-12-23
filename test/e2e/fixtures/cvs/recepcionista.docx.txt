@@ -1,0 +1,20 @@
+# Fonte do recepcionista.docx (gerado no teste). Um parágrafo por linha.
+# "[caixa] ..." = texto dentro de caixa de texto (o Word grava duas vezes: mc:Choice e mc:Fallback).
+# "- ..." = item de lista do Word (numPr), sem o "•" no texto.
+[caixa] Bruna Ferreira
+[caixa] bruna.ferreira@example.com | +353 86 765 1122 | Limerick, Ireland
+Work authorisation: Stamp 4
+PROFILE
+Bilingual receptionist with five years in hotels and medical clinics.
+EXPERIENCE
+Front Desk Receptionist
+Absolute Hotel Limerick | April 2023 – Present
+- Checked in up to 90 guests a day using Opera PMS
+- Handled phone and email bookings in English and Portuguese
+Medical Receptionist
+Clínica Santa Luzia, Recife | 2018 – 2022
+- Booked appointments for 6 doctors and managed patient records
+EDUCATION
+Technical Course in Administration – SENAC, 2017
+LANGUAGES
+Portuguese – Native; English – C1

@@ -1,0 +1,13 @@
+{
+  "persona": "Juliana, marketing, Galway, modelo Canva de 2 colunas intercaladas",
+  "source": "canva.html", "file": "canva.pdf",
+  "name": "Juliana Costa", "email": "juliana.costa@example.com", "phone": "+353837654321",
+  "experience": [
+    { "role": "Social Media Analyst", "company": "Agência Pulso", "bullets": ["Managed Instagram and TikTok accounts for 12 clients", "Grew a bakery account from 2k to 40k followers"] },
+    { "role": "Marketing Intern", "company": "Boticário", "bullets": ["Produced weekly campaign reports in Google Analytics"] }
+  ],
+  "skills": ["Canva", "Google Analytics", "Copywriting"],
+  "visaHint": null, "visaExplicit": false, "county": "Galway",
+  "mustNot": [],
+  "confirm": ["visa"]
+}

@@ -1,0 +1,13 @@
+{
+  "persona": "Lucas, barista, Dublin 7, CV de 1 página",
+  "source": "barista.html", "file": "barista.pdf",
+  "name": "Lucas Pereira", "email": "lucas.pereira@example.com", "phone": "+353879990001",
+  "experience": [
+    { "role": "Barista", "company": "3fe Coffee", "bullets": ["Dialled in espresso grinders every morning before opening", "Served around 400 customers on Saturday shifts"] },
+    { "role": "Waiter", "company": "Outback Steakhouse", "bullets": ["Looked after 8 tables per shift and handled card payments"] }
+  ],
+  "skills": ["Latte art", "Cash handling"],
+  "visaHint": null, "visaExplicit": false, "county": "Dublin",
+  "mustNot": [],
+  "confirm": ["visa"]
+}

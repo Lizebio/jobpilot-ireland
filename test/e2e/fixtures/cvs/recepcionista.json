@@ -1,0 +1,14 @@
+{
+  "persona": "Bruna, recepcionista, Limerick, Stamp 4 com rótulo, CV do Word (.docx) com caixa de texto",
+  "source": "recepcionista.docx.txt", "file": "recepcionista.docx", "kind": "docx",
+  "name": "Bruna Ferreira", "email": "bruna.ferreira@example.com", "phone": "+353867651122",
+  "experience": [
+    { "role": "Front Desk Receptionist", "company": "Absolute Hotel Limerick", "bullets": ["Checked in up to 90 guests a day using Opera PMS", "Handled phone and email bookings in English and Portuguese"] },
+    { "role": "Medical Receptionist", "company": "Clínica Santa Luzia", "bullets": ["Booked appointments for 6 doctors and managed patient records"] }
+  ],
+  "skills": ["Opera PMS"],
+  "visaHint": "stamp4", "visaExplicit": true, "county": "Limerick",
+  "mustNot": [],
+  "once": ["bruna.ferreira@example.com"],
+  "confirm": ["visa"]
+}

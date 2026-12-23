@@ -40,7 +40,7 @@ const item = (i, sc, company) => {
 };
 
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(TMP, "chrome-")), {
-  channel: "chromium", headless: true, viewport: { width: 1200, height: 900 },
+  channel: "chromium", headless: true, viewport: { width: 1200, height: 900 }, proxy: { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1" },
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
 });
 const errs = [], outside = [], submits = [];

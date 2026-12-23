@@ -195,10 +195,36 @@ Testes num Chrome de verdade, com a extensão carregada (precisam do Playwright:
 node test/e2e/run.mjs        # fluxo completo nas duas versões; termina com "Tudo certo."
 node test/e2e/personas.mjs   # Ana (Stamp 2, Cork, CV em português, celular) e Rafael (Stamp 1G, CV do LinkedIn)
 node test/e2e/dados.mjs      # duas contas em duas abas, armazenamento cheio, sem internet, troca rápida de tela
+node test/e2e/primeira-vez.mjs   # primeira vez: solta o CV e pronto (10 CVs reais, toques, rede, sem internet)
 E2E_FULL=1 node test/e2e/run.mjs   # os três juntos
 ```
 
 `personas.mjs` e `dados.mjs` descrevem o comportamento certo; enquanto houver bug aberto, eles falham e dizem o dono de cada falha. Entram no CI (`E2E_FULL=1`) quando passarem. Os CVs de teste ficam em `test/fixtures/cvs/` e as vagas em `test/e2e/fixtures/personas-feed/` (vagas reais do feed, com uma barista movida para Cork). Nada sai para a internet nos testes.
+
+### Primeira vez (`primeira-vez.mjs`)
+
+Mede o que a pessoa vive ao chegar com o CV: soltar o arquivo na página inicial (ou escolher no celular), responder só o que o CV não diz e ver as vagas prontas. Tem três partes:
+
+- **A. Leitura** de 10 CVs, sem navegador: PDF do LinkedIn, Canva em 2 colunas, Word, Europass, português, escaneado, `.docx` com caixa de texto, sem contato, barista e engenheiro de 2 páginas. Cada CV tem um gabarito (`test/e2e/fixtures/cvs/*.json`). Os PDFs são gerados na hora a partir do HTML ao lado, sem binário no repositório.
+- **B. firstRun** (`src/firstrun.js`) sobre o feed congelado de `test/e2e/fixtures/feed/`: o que tem pouca certeza vai para "Confira", e os números batem.
+- **C. Navegador**, no build do Pages: desktop 1440x900 com a extensão, iPhone 15 com CPU 4x e uma passada sem internet.
+
+O que o teste exige:
+
+| Critério | Meta |
+|---|---|
+| Toques do drop a "M vagas prontas" | Desktop: até 3, sem digitar. Celular: até 5 |
+| Toques até o 1º envio (com extensão) | Até 7, contando o Submit que a pessoa confere |
+| Cadastro | Nunca antes do valor: o convidado vê as vagas primeiro |
+| Nada inventado | Todo cargo, empresa e bullet está no texto do CV; bullet nunca vira cargo ou empresa |
+| Dados que não entram | Data de nascimento, nacionalidade, "Curriculum Vitae" como nome, rodapé "Page 1 of 2" |
+| Pouca certeza | Visto sempre para confirmar; contato vazio ou lido por foto vai para "Confira" |
+| Números | Os da tela vêm do mesmo plano (`firstRun`) |
+| Rede (Pages) | Até a pessoa enviar: só GET da mesma origem, e nenhum dado do CV em pedido nenhum |
+| Sem internet | Depois da 1ª visita, soltar o CV mostra perfil, vagas e CV |
+| Tempo com CPU 4x | Até 1,5 s para o perfil e até 4 s para os números. Só aviso (⚠), para o CI não oscilar |
+
+Para rodar menos: `PV_UI=0` pula o navegador, e `PV_ONLY=linkedin,canva` escolhe os CVs. Cada falha diz o papel dono, como nos outros testes.
 
 ## Estrutura
 

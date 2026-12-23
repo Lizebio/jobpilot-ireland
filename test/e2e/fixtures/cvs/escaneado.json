@@ -1,0 +1,7 @@
+{
+  "persona": "Lucas de novo, mas o CV é uma foto dentro de um PDF (escaneado no celular)",
+  "source": "barista.html", "file": "escaneado.pdf", "scan": true,
+  "noTextError": "no_text",
+  "ocr": { "name": "Lucas Pereira", "confirm": ["personal.name", "personal.email", "personal.phone", "experience.dates"] },
+  "mustNot": []
+}

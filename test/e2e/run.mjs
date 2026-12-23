@@ -50,7 +50,7 @@ async function run(BASE, label) {
   console.log(`\n== ${label}`);
   const local = BASE === STATIC;
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(TMP, "chrome-")), {
-    channel: "chromium", headless: true, viewport: { width: 1280, height: 860 }, acceptDownloads: true,
+    channel: "chromium", headless: true, viewport: { width: 1280, height: 860 }, acceptDownloads: true, proxy: { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1" },
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
   const errs = [];

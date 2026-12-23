@@ -1,0 +1,13 @@
+{
+  "persona": "Mark, armazém, Cork, irlandês, CV do Word com a empresa na linha de baixo",
+  "source": "word.html", "file": "word.pdf",
+  "name": "Mark O'Brien", "email": "mark.obrien@example.ie", "phone": "0861112233",
+  "experience": [
+    { "role": "Warehouse Operative", "company": "DHL Supply Chain", "bullets": ["Picked and packed over 300 orders per shift using RF scanners", "Trained four new starters on health and safety"] },
+    { "role": "General Operative", "company": "Dunnes Stores", "bullets": ["Received deliveries and rotated stock in the chilled section"] }
+  ],
+  "skills": ["Manual Handling", "Safe Pass"],
+  "visaHint": null, "visaExplicit": false, "county": "Cork",
+  "mustNot": ["Available on request"],
+  "confirm": ["visa"]
+}

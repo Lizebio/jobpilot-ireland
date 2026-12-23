@@ -1,0 +1,14 @@
+{
+  "persona": "Sem contato: nome, e-mail e telefone faltando",
+  "source": "semcontato.html", "file": "semcontato.pdf",
+  "name": "", "email": "", "phone": "",
+  "experience": [
+    { "role": "Cleaner", "company": "Bright Office Services", "bullets": ["Cleaned three office floors each evening", "Restocked supplies and reported faults"] },
+    { "role": "Kitchen Porter", "company": "Eddie Rockets", "bullets": ["Washed up for a 60-seat diner during the lunch rush"] }
+  ],
+  "skills": ["Teamwork"],
+  "visaHint": null, "visaExplicit": false, "county": "Dublin",
+  "mustNot": ["Curriculum Vitae"],
+  "confirm": ["name", "email", "phone", "visa"],
+  "ui": { "desktop": true, "confira": ["personal.name", "personal.email", "personal.phone"] }
+}

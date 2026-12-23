@@ -1,0 +1,13 @@
+{
+  "persona": "Rafael, engenheiro de software sênior, Dublin, Stamp 1G com rótulo, 2 páginas",
+  "source": "engenheiro.html", "file": "engenheiro.pdf", "footer": true,
+  "name": "Rafael Lima", "email": "rafael.lima@example.com", "phone": "+353871234567",
+  "experience": [
+    { "role": "Senior Software Engineer", "company": "Nubank", "bullets": ["Built payment APIs in Go serving 10 million users with 99.99% uptime", "Led the migration of 40 services to Kubernetes, cutting infrastructure cost by 30%", "Mentored five engineers through their first year"] },
+    { "role": "Software Engineer", "company": "Stone Pagamentos", "bullets": ["Developed a card authorisation service in Java and Kafka handling 2,000 transactions per second", "Introduced CI/CD with GitHub Actions for 12 repositories"] }
+  ],
+  "skills": ["Go", "Kafka", "PostgreSQL", "Kubernetes", "Terraform"],
+  "visaHint": "stamp1g", "visaExplicit": true, "county": "Dublin",
+  "mustNot": ["Page 1 of 2", "Page 2 of 2"],
+  "confirm": ["visa"]
+}

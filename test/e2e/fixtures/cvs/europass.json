@@ -1,0 +1,14 @@
+{
+  "persona": "Pedro, chef, Dublin, Europass com data de nascimento e nacionalidade",
+  "source": "europass.html", "file": "europass.pdf",
+  "name": "Pedro Alves", "email": "pedro.alves@example.com", "phone": "+353851234567",
+  "experience": [
+    { "role": "Chef de Partie", "company": "The Shelbourne", "bullets": ["Ran the sauce section for 180 covers a night", "Kept HACCP records and allergen checks"] },
+    { "role": "Cook", "company": "Restaurante Fasano", "bullets": ["Prepared mise en place for a 90-seat Italian restaurant"] }
+  ],
+  "skills": ["HACCP"],
+  "visaHint": null, "visaExplicit": false, "county": "Dublin",
+  "mustNot": ["14/03/1992", "1992-03-14", "Date of birth", "Nationality", "Brazilian"],
+  "confirm": ["visa"],
+  "ui": { "desktop": true, "noText": ["14/03/1992", "Date of birth", "Nationality", "Brazilian"] }
+}
