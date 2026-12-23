@@ -29,6 +29,9 @@ app.use((req, res, next) => {
   next();
 });
 app.get("/healthz", (req, res) => res.json({ ok: true }));
+// "Compartilhar" do Android cai aqui só quando o service worker não está ativo (ele é quem guarda o arquivo, em
+// public/sw.js). Sem ler o corpo: volta para o app, que pede para escolher o CV de novo.
+app.all("/share-target", (req, res) => res.redirect(303, req.method === "POST" ? "/?inbox=fail#/start" : "/#/start"));
 const GHOST_DAYS = Number(process.env.GHOST_DAYS || 21);
 const FOLLOWUP_DAYS = Number(process.env.FOLLOWUP_DAYS || 7);
 
@@ -555,11 +558,12 @@ async function importText(uid, raw) {
   const cur = getProfile(uid);
   const keep = (v, fallback) => (v === undefined || v === "" || (Array.isArray(v) && !v.length) ? fallback : v);
   const merged = { ...cur };
-  for (const k of Object.keys(profile)) if (k !== "personal") merged[k] = k === "ireland" ? { ...cur.ireland, ...profile.ireland } : keep(profile[k], cur[k]);
+  const hints = profile.hints || null;
+  for (const k of Object.keys(profile)) if (k !== "personal" && k !== "hints" && k !== "_rawText") merged[k] = k === "ireland" ? { ...cur.ireland, ...profile.ireland } : keep(profile[k], cur[k]);
   merged.personal = { ...cur.personal };
   for (const [k, v] of Object.entries(profile.personal || {})) merged.personal[k] = keep(v, cur.personal[k]);
   merged.experience = (merged.experience || []).map((e) => ({ hidden: [], tech: [], bullets: [], ...e }));
-  return { profile: merged, mode, chars: text.length };
+  return { profile: merged, mode, chars: text.length, hints };
 }
 app.post("/api/profile/import", auth, wrap(async (req, res) => res.json(await importText(req.uid, req.body?.text))));
 app.post("/api/profile/import-file", auth, wrap(async (req, res) => {
@@ -1056,7 +1060,30 @@ app.get("/stampwise-extension.zip", (req, res) => {
 });
 // Arquivos do app: public/ mais os módulos de src/ que o navegador também usa (na versão do GitHub Pages eles são
 // copiados para junto do app). Com brotli/gzip, ETag e o service worker versionado (src/static.js).
-const BROWSER_MODULES = ["oneclick.js", "review.js", "answers.js", "heuristic.js", "jobtext.js", "lexicon.js"];
+const readVendor = (f) => import("node:fs/promises").then((m) => m.readFile(f));
+const BROWSER_MODULES = ["oneclick.js", "review.js", "answers.js", "heuristic.js", "jobtext.js", "lexicon.js", "cvread.js", "firstrun.js", "feed.js", "search-core.js"];
+// Leitores que rodam no navegador (PDF e foto do CV): o arquivo é lido no aparelho e só o texto vai ao servidor.
+// Os mesmos arquivos que scripts/build-pages.sh copia para o site estático.
+const VENDOR = {
+  "unpdf/": "node_modules/unpdf/dist/",
+  "ocr/tesseract.esm.min.js": "node_modules/tesseract.js/dist/tesseract.esm.min.js",
+  "ocr/worker.min.js": "node_modules/tesseract.js/dist/worker.min.js",
+  "ocr/lang/eng.traineddata.gz": "node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
+  "ocr/lang/por.traineddata.gz": "node_modules/@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz",
+};
+for (const core of ["relaxedsimd-lstm", "simd-lstm", "lstm"]) VENDOR[`ocr/tesseract-core-${core}.wasm.js`] = `node_modules/tesseract.js-core/tesseract-core-${core}.wasm.js`;
+app.get(/^\/vendor\/(.+)$/, async (req, res, next) => {
+  const rel = req.params[0];
+  let file = VENDOR[rel];
+  if (!file && rel.startsWith("unpdf/") && /^[\w.-]+\.mjs$/.test(rel.slice(6))) file = VENDOR["unpdf/"] + rel.slice(6);
+  if (!file) return next();
+  let body;
+  try { body = await readVendor(path.resolve(file)); } catch { return next(); }
+  if (rel === "unpdf/index.mjs") body = Buffer.from(String(body).replaceAll('import("unpdf/pdfjs")', 'import("./pdfjs.mjs")').replaceAll('import("#pdfjs-decoders")', 'import("./pdfjs-decoders.mjs")'));
+  res.type(rel.endsWith(".gz") ? "application/octet-stream" : "text/javascript");
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  res.send(body);
+});
 app.use(staticFiles({ root: "public", modules: Object.fromEntries(BROWSER_MODULES.map((f) => [f, path.resolve("src", f)])) }));
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);

@@ -74,6 +74,9 @@ async function pump() {
   const s = await load();
   const active = s.items.some((x) => !Q.DONE.includes(x.st) && !Q.WAIT_USER.includes(x.st) && x.st !== "failed");
   if (active && !s.paused) chrome.alarms.create("q", { periodInMinutes: 0.5 }); else chrome.alarms.clear("q");
+  // O alarme só toca a cada 30 s: se o próximo envio está para daqui a pouco, não espera o alarme.
+  const wait = (s.nextAt || 0) - Date.now();
+  if (active && !s.paused && !s.cur && wait > 0 && wait < 30e3) { clearTimeout(pump.t); pump.t = setTimeout(pump, wait + 100); }
   // Terminou: apaga os PDFs guardados de quem já saiu da fila.
   for (const x of s.items) if (Q.DONE.includes(x.st)) chrome.storage.local.remove(fileKey(x.id));
 }

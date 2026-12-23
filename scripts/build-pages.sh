@@ -6,7 +6,9 @@ cd "$(dirname "$0")/.."
 OUT="${1:-_site}"
 mkdir -p "$OUT"
 cp -r public/. "$OUT"/
-cp src/heuristic.js src/render.js src/feed.js src/oneclick.js src/lexicon.js src/jobtext.js src/review.js src/answers.js src/search-core.js "$OUT"/
+# Manifest válido (um erro de JSON derruba a instalação, o "Compartilhar" e o "Abrir com" sem aviso nenhum).
+node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$OUT/manifest.webmanifest"
+cp src/heuristic.js src/render.js src/feed.js src/oneclick.js src/lexicon.js src/jobtext.js src/review.js src/answers.js src/search-core.js src/cvread.js src/firstrun.js "$OUT"/
 # Vagas reais: FEED_SRC aponta para a pasta gerada por scripts/fetch-jobs.mjs (o workflow faz isso todo dia).
 if [ -n "${FEED_SRC:-}" ] && [ -f "$FEED_SRC/index.json" ]; then mkdir -p "$OUT/feed" && cp "$FEED_SRC"/*.json "$OUT/feed/"; fi
 # Leitor de PDF no navegador (o mesmo do servidor), para enviar o CV em PDF também nesta versão.
@@ -17,6 +19,14 @@ cp "$UNPDF"/*.mjs "$OUT/vendor/unpdf/" && rm -f "$OUT/vendor/unpdf/"*.d.mts
 cp -r "$UNPDF/licenses" "$OUT/vendor/unpdf/"
 sed -i 's#import("unpdf/pdfjs")#import("./pdfjs.mjs")#g; s#import("\#pdfjs-decoders")#import("./pdfjs-decoders.mjs")#g' "$OUT/vendor/unpdf/index.mjs"
 ! grep -q 'import("unpdf/pdfjs")\|import("#pdfjs-decoders")' "$OUT/vendor/unpdf/index.mjs"
+# Leitor de fotos de CV (OCR), hospedado no próprio site e baixado só quando chega uma foto ou PDF escaneado.
+OCR=node_modules/tesseract.js
+[ -f "$OCR/dist/worker.min.js" ] || { echo "Rode npm ci antes (falta $OCR)"; exit 1; }
+mkdir -p "$OUT/vendor/ocr/lang"
+cp "$OCR/dist/tesseract.esm.min.js" "$OCR/dist/worker.min.js" "$OUT/vendor/ocr/"
+cp node_modules/tesseract.js-core/tesseract-core-{relaxedsimd-lstm,simd-lstm,lstm}.wasm.js "$OUT/vendor/ocr/"
+cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz node_modules/@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz "$OUT/vendor/ocr/lang/"
+cp "$OCR/LICENSE.md" "$OUT/vendor/ocr/LICENSE-tesseract.js.md" && cp node_modules/tesseract.js-core/LICENSE "$OUT/vendor/ocr/LICENSE-tesseract.js-core"
 # Liga o modo local antes de carregar o app.
 sed -i 's#<script type="module" src="app.js"></script>#<script>window.JOBPILOT_LOCAL = true;</script>\n  <script type="module" src="app.js"></script>#' "$OUT/index.html"
 grep -q "JOBPILOT_LOCAL" "$OUT/index.html"

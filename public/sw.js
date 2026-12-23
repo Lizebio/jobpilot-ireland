@@ -6,15 +6,19 @@
 // - feed/meta.json: rede primeiro (traz a chave que pausa o envio automático).
 // - feed/d-N.json?v=… e feed/f-N.json?v=…: descrições e formulários guardados, por versão do feed.
 // - /api/* e outros domínios (Greenhouse etc.): nunca passam por aqui.
+// - POST ./share-target ("Compartilhar" do Android, manifest share_target): guarda o arquivo no Cache
+//   "stampwise-inbox" (o app lê com share.js › takeInbox) e manda para ./?inbox=1#/start.
 // O escopo é a pasta do sw.js: /jobpilot-ireland/ no GitHub Pages e / no servidor.
 const VERSION = "dev";
 const PRECACHE = [];
 
-const SHELL = `stampwise-shell-${VERSION}`, FEED = "stampwise-feed", RUNTIME = "stampwise-runtime";
+const SHELL = `stampwise-shell-${VERSION}`, FEED = "stampwise-feed", RUNTIME = "stampwise-runtime", INBOX = "stampwise-inbox";
 const SCOPE = new URL(self.registration.scope);
 const abs = (p) => new URL(p, SCOPE).href;
 const PRE = new Set(PRECACHE.map(abs));
 const INDEX = abs("index.html");
+const INBOX_KEY = abs("inbox/item"); // o mesmo endereço que public/share.js usa
+const MAX_SHARE = 20 * 1024 * 1024;
 
 self.addEventListener("install", (e) => {
   // cache: "no-cache" confere cada arquivo no servidor (o Pages guarda 10 min no cache HTTP): nada de versão velha
@@ -25,6 +29,11 @@ self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith("stampwise-shell-") && k !== SHELL) await caches.delete(k);
     await self.clients.claim();
+    // O leitor de PDF é o 1º passo de quase todo mundo: guarda já, para soltar o CV funcionar mesmo sem internet.
+    try {
+      const c = await caches.open(RUNTIME);
+      for (const p of ["vendor/unpdf/index.mjs", "vendor/unpdf/pdfjs.mjs"]) if (!(await c.match(abs(p)))) { const r = await fetch(abs(p)); if (r.ok) await c.put(abs(p), r); }
+    } catch {}
   })());
 });
 self.addEventListener("message", (e) => {
@@ -38,10 +47,11 @@ const OFFLINE_HTML = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
   const rel = url.pathname.slice(SCOPE.pathname.length);
+  if (rel === "share-target") return e.respondWith(req.method === "POST" ? receiveShare(req) : Response.redirect(abs("./#/start"), 303));
+  if (req.method !== "GET") return;
   if (rel.startsWith("api/")) return;
   const plain = url.origin + url.pathname;
 
@@ -57,6 +67,26 @@ self.addEventListener("fetch", (e) => {
   if (PRE.has(plain)) return e.respondWith(fromShell(req, plain));
   if (rel.startsWith("vendor/")) return e.respondWith(cacheFirst(req, RUNTIME));
 });
+
+// "Compartilhar" do Android: um arquivo (o primeiro) ou o texto colado. Fica no Cache até o app ler (24 h).
+async function receiveShare(req) {
+  const go = (q) => Response.redirect(abs(`./?inbox=${q}#/start`), 303);
+  try {
+    const form = await req.formData();
+    const file = form.getAll("cv").find((f) => typeof f === "object" && f && f.size > 0);
+    const field = (k) => (typeof form.get(k) === "string" ? form.get(k).trim() : "");
+    const meta = { "X-At": String(Date.now()), "X-Source": "share" };
+    const c = await caches.open(INBOX);
+    if (file) {
+      if (file.size > MAX_SHARE) return go("fail");
+      await c.put(INBOX_KEY, new Response(file, { headers: { ...meta, "Content-Type": file.type || "application/octet-stream", "X-Kind": "file", "X-Name": encodeURIComponent(file.name || "cv") } }));
+    } else if (field("text") || field("url")) {
+      const body = JSON.stringify({ title: field("title"), text: field("text"), url: field("url") });
+      await c.put(INBOX_KEY, new Response(body, { headers: { ...meta, "Content-Type": "application/json", "X-Kind": "text" } }));
+    } else return go("fail");
+    return go("1");
+  } catch { return go("fail"); }
+}
 
 async function fromShell(req, key) {
   const hit = await caches.match(key, { cacheName: SHELL });

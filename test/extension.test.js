@@ -39,10 +39,10 @@ test("PDF do navegador: CV e carta com texto de verdade, acentos e várias pági
   assert.equal(pdfName("Ana", "Cover_Letter"), "Ana_Cover_Letter.pdf");
 });
 
-test("extensão 1.2.0: localhost só na extensão carregada da pasta (a da loja ignora)", async () => {
+test("extensão 1.2.1: localhost só na extensão carregada da pasta (a da loja ignora)", async () => {
   const vm = await import("node:vm");
   const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
-  assert.equal(m.version, "1.2.0");
+  assert.equal(m.version, "1.2.1");
   const code = fs.readFileSync("extension/bridge.js", "utf8");
   const run = (host, manifest) => {
     const ds = {};
