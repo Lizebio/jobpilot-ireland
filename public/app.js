@@ -980,7 +980,7 @@ function frNext() {
   if (FR.confira?.length) return frConfira();
   const q = FR.questions?.[FR.qi];
   if (q) return frQuestion(q);
-  location.hash = "#/pronto";
+  if (location.hash === "#/pronto") route(); else location.hash = "#/pronto";
 }
 function frConfira() {
   const items = FR.confira;
@@ -1018,12 +1018,13 @@ function frQuestion(q) {
     : `<div class="row"><input id="fr-num" inputmode="${q.kind === "salary" ? "numeric" : "text"}" style="flex:1" placeholder="${q.kind === "salary" ? "Ex.: 14" : ""}"><button class="btn primary" id="fr-next">Continuar</button></div>`;
   app.innerHTML = frShell("q", `<div class="frq" data-q="${esc(q.key)}"><span class="eyebrow">Pergunta ${i + 1} de ${n}</span><h1 class="fr-h">${esc(q.label)}</h1>
     ${q.help ? `<p class="sub">${esc(q.help)}</p>` : ""}${q.evidence ? `<p class="frq-ev">${icon("file")} ${esc(evShort(q.evidence))}</p>` : ""}${scarce}${body}${unlock}
-    <div class="row fr-foot">${i ? `<button class="btn ghost sm" id="fr-back">${icon("back")} Voltar</button>` : ""}<span class="spacer"></span>${q.kind !== "consent" && q.key !== "visa" ? `<button class="linkbtn" id="fr-skip">Responder depois</button>` : q.kind === "consent" ? `<span class="tiny muted">Você pode mudar em Meu perfil › Respostas.</span>` : ""}</div></div>`);
+    <div class="row fr-foot">${i ? `<button class="btn ghost sm" id="fr-back">${icon("back")} Voltar</button>` : ""}<span class="spacer"></span>${i && n - i > 1 ? `<button class="linkbtn" id="fr-later">Ver minhas vagas agora</button>` : ""}${q.kind !== "consent" && q.key !== "visa" ? `<button class="linkbtn" id="fr-skip">Responder depois</button>` : q.kind === "consent" ? `<span class="tiny muted">Você pode mudar em Meu perfil › Respostas.</span>` : ""}</div></div>`);
   $("#fr-count").textContent = `${i + 1}/${n}`;
   const go = (v) => busy(null, async () => { await frAnswer(q, v); FR.qi++; frNext(); });
   $$(".fro").forEach((b) => (b.onclick = () => go(JSON.parse(b.dataset.v))));
   if ($("#fr-next")) { const sub = () => { const v = $("#fr-num").value.trim(); if (v) go(q.kind === "salary" ? Number(v.replace(/[^\d.]/g, "")) || v : v); }; $("#fr-next").onclick = sub; $("#fr-num").onkeydown = (e) => e.key === "Enter" && sub(); $("#fr-num").focus(); }
   if ($("#fr-skip")) $("#fr-skip").onclick = () => { FR.qi++; frNext(); };
+  if ($("#fr-later")) $("#fr-later").onclick = () => { FR.qi = FR.questions.length; frNext(); };
   if ($("#fr-back")) $("#fr-back").onclick = () => { FR.qi--; frNext(); };
 }
 async function frAnswer(q, v) {
@@ -1055,7 +1056,10 @@ async function viewMagic() {
   app.innerHTML = frShell("pronto", `<div id="fr-magic" class="fr-magic"><div class="skeleton" style="width:70%;height:44px"></div><div class="skeleton" style="width:45%"></div></div>`);
   FR.plan = await frPlan(FR.accept);
   localStorage.setItem(onboardKey(), "1");
-  const s = FR.plan.stats || {}, ready = s.readyAfterAll ?? 0, matched = s.matched || 0;
+  // "Prontas" = com as respostas que a pessoa já deu (o plano é refeito agora). O que depende de pergunta pulada
+  // aparece à parte, com o convite para responder.
+  const s = FR.plan.stats || {}, ready = s.ready ?? s.readyAfterAll ?? 0, matched = s.matched || 0;
+  const pending = (FR.plan.questions || []).filter((q) => q.unlocks > 0), later = Math.max(0, (s.readyAfterAll ?? ready) - ready);
   const first = firstName();
   const ext = EXT.on && EXT.queue && !MOBILE;
   const guest = Boolean(state.me?.guest);
@@ -1063,11 +1067,13 @@ async function viewMagic() {
   box.innerHTML = `<span class="eyebrow">${icon("sparkle")} Pronto${first ? `, ${esc(first)}` : ""}</span>
     <h1 class="fr-big">${matched ? `<b data-n="matched">${matched}</b> ${matched === 1 ? "vaga combina" : "vagas combinam"} com você.` : `<span data-n="matched" hidden>0</span>Seu perfil está pronto.`}</h1>
     <p class="fr-sub">${ready ? `<b data-n="ready">${ready}</b> ${ready === 1 ? "sai" : "saem"} pelo StampWise: o formulário é preenchido e enviado com um CV feito para cada vaga.${MOBILE ? " O envio roda no computador, com a extensão do Chrome." : ext ? "" : " Falta só a extensão do Chrome."}` : `<span data-n="ready" hidden>0</span>Nenhuma sai sozinha hoje. Você recebe o CV pronto e envia pelo site da empresa.`}</p>
+    ${later && pending.length ? `<p class="fr-unlock">${icon("bolt")} Responda ${pl(pending.length, "pergunta")} e libere mais ${pl(later, "vaga")}. <button class="linkbtn" id="fr-answer">Responder agora</button></p>` : ""}
     ${FR.plan.scarcity?.message ? `<p class="callout fr-scarce">${icon("target")}<span>${esc(FR.plan.scarcity.message)}</span></p>` : ""}
     <div id="fr-cv" class="fr-cv"><div class="fr-cvload"><span class="spin"></span> Preparando o seu primeiro CV sob medida…</div></div>
     <div class="fr-acts" id="fr-acts"></div>
     ${guest ? `<div class="fr-guest"><p class="small">${icon("lock")} Seus dados estão só neste navegador.</p><div class="row"><button class="btn sm" id="fr-save">Guardar com senha</button><button class="linkbtn danger" id="fr-wipe">Apagar tudo deste navegador</button></div></div>` : ""}`;
   if ($("#fr-save")) $("#fr-save").onclick = () => { localStorage.setItem("jp-started", "1"); goAuth("register"); };
+  if ($("#fr-answer")) $("#fr-answer").onclick = () => { FR.questions = pending; FR.qi = 0; FR.confira = []; frNext(); };
   if ($("#fr-wipe")) $("#fr-wipe").onclick = () => { if (confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { local.wipe(); state.me = null; state.profile = null; FR = {}; location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); } };
   // 1º CV: o melhor da vaga que sai em 1 clique, preparado sozinho só uma vez.
   let got = null;
