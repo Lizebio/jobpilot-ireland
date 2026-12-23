@@ -37,6 +37,8 @@ const SITE = window.JOBPILOT_SITE || {};
 const local = LOCAL ? await import("./local-api.js") : null;
 // Leitura dos formulários e respostas do envio em 1 clique (o mesmo código do robô diário do feed).
 const OC = await import("./oneclick.js");
+// Avaliação do CV, checagem antes de enviar e respostas que saem do perfil (carregados quando precisa).
+const cvEngine = () => Promise.all([import("./review.js"), import("./answers.js")]).then(([r, a]) => ({ ...r, ...a }));
 const docUrl = (id, kind) => (LOCAL ? `cv.html?id=${id}&kind=${kind}` : `/${kind}/${id}`);
 const cfg = () => state.config || {};
 
@@ -240,6 +242,7 @@ function renderLanding() {
   (LOCAL ? fetch("feed/meta.json").then((r) => r.json()) : fetch("/api/feed-info").then((r) => r.json())).then((m) => {
     if (!m?.count) return;
     app.querySelectorAll("[data-feed-count]").forEach((el) => (el.textContent = `${m.count.toLocaleString("pt-BR")}`));
+    if (m.oneclick) app.querySelectorAll("[data-feed-oneclick]").forEach((el) => (el.textContent = m.oneclick.toLocaleString("pt-BR")));
   }).catch(() => {});
   const nav = app.querySelector(".lp-nav"); if (nav) { const on = () => nav.classList.toggle("scrolled", scrollY > 10); addEventListener("scroll", on, { passive: true }); on(); }
   window.scrollTo(0, 0);
@@ -656,7 +659,7 @@ async function viewProfile(tab = "base", reload = false) {
   const p = state.profile;
   p.languages_txt ??= (p.languages || []).map((l) => (typeof l === "string" ? l : [l.name, l.level].filter(Boolean).join(" – ")));
   const st = strength(p);
-  const tabs = [["base", "Dados e Irlanda"], ["exp", `Experiências (${p.experience.length})`], ["bank", `Fora do CV (${p.knowledgeBank.length})`], ["edu", "Formação e projetos"], ["answers", `Respostas prontas (${ANS_KEYS.filter((k) => answersOf(p)[k] !== undefined && answersOf(p)[k] !== "").length}/${ANS_KEYS.length})`], ["import", "Importar CV"]];
+  const tabs = [["base", "Dados e Irlanda"], ["exp", `Experiências (${p.experience.length})`], ["bank", `Fora do CV (${p.knowledgeBank.length})`], ["edu", "Formação"], ["review", "Nota do CV"], ["answers", `Respostas (${ANS_KEYS.filter((k) => answersOf(p)[k] !== undefined && answersOf(p)[k] !== "").length}/${ANS_KEYS.length})`], ["import", "Importar CV"]];
   let body = "";
   if (tab === "base") body = `
     <div class="grid g3">${field("Nome completo", "personal.name")}${field("Título profissional", "personal.headline", "text", "Ex.: Customer Service Representative", "(como você se apresenta)")}${field("Cidade", "personal.location", "text", "Dublin, Ireland")}
@@ -689,6 +692,14 @@ async function viewProfile(tab = "base", reload = false) {
       ${chips("Palavras-chave", `knowledgeBank.${i}.tags`, "Ex.: logistics, events e Enter", null, "(ajudam a combinar com as vagas)")}<div class="row end"><button class="btn ghost sm danger" data-del="knowledgeBank.${i}">${icon("trash")} Remover</button></div></div>`).join("")}
     ${p.knowledgeBank.length ? "" : empty("brain", "Seu diferencial mora aqui", "Aquele curso, o trabalho voluntário, a planilha que você criou… Recrutador adora isso quando combina com a vaga.")}
     <button class="btn" data-add="knowledgeBank">${icon("plus")} Adicionar item</button>`;
+  let rev = null;
+  if (tab === "review") {
+    const E = await cvEngine();
+    if (LOCAL && state.market === undefined) state.market = await fetch("feed/market.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    rev = E.reviewCV({ profile: p, market: state.market || undefined });
+    state.review = { E, rev };
+    body = reviewHtml(rev);
+  }
   if (tab === "answers") body = `<div class="callout">${icon("bolt")}<div>Responda uma vez. O StampWise usa estas respostas para <b>enviar sozinho</b> as candidaturas de formulário no Modo Turbo. Nada é inventado: se uma vaga perguntar algo que não está aqui, ela espera você.</div></div>
     <p class="small" style="margin:14px 0 0">Visto: <b>${esc(VISA.find(([k]) => k === p.ireland?.visaStatus)?.[1] || "não informado")}</b> · <a href="#/profile/base">mudar</a></p>
     ${ansForm()}
@@ -742,6 +753,19 @@ async function viewProfile(tab = "base", reload = false) {
     }
   });
   $$("[data-tab]").forEach((b) => (b.onclick = async () => { await flushSave(); history.replaceState(null, "", `#/profile/${b.dataset.tab}`); viewProfile(b.dataset.tab); }));
+  if (rev) form.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-fix], [data-fixall], [data-choice], [data-prompt]"); if (!b) return;
+    const { E } = state.review;
+    if (b.dataset.fixall !== undefined) state.profile = E.applyFixes(p, rev.autofixes);
+    else if (b.dataset.fix) state.profile = E.applyFixes(p, [rev.autofixes.find((f) => f.id === b.dataset.fix)]);
+    else if (b.dataset.choice) { const f = rev.findings[+b.dataset.f]; setPath(p, f.path, b.dataset.choice); }
+    else if (b.dataset.prompt) {
+      const pr = rev.prompts[+b.dataset.prompt];
+      if (b.dataset.yes === "1") { if (pr.add.to === "certifications") (p.certifications ||= []).push(pr.add.text_en); else (p.knowledgeBank ||= []).push({ text: pr.add.text_en, tags: pr.add.tags || [] }); }
+      else (p.declined ||= []).push(pr.term);
+    }
+    await saveProfile(); toast("Perfil atualizado ✓"); viewProfile("review");
+  });
   $("#saveprof").onclick = (e) => busy(e.target, async () => { clearTimeout(saveT); saveT = null; await saveProfile(); markSaved("ok"); toast("Perfil salvo ✓"); });
   const imported = async (r) => { state.profile = r.profile; await saveProfile(); toast(r.mode === "ai" ? "CV lido pela IA ✓ Revise as abas" : "CV lido ✓ Revise e complete as abas"); history.replaceState(null, "", "#/profile"); viewProfile("base"); };
   if ($("#doimport")) $("#doimport").onclick = (e) => busy(e.target, async () => imported(await api("/api/profile/import", { method: "POST", body: { text: $("#cvtext").value } })));
@@ -824,6 +848,24 @@ async function openJob(id) {
   if ($("#goapp")) $("#goapp").onclick = () => openApplication(j.application.id);
   if ($("#track")) $("#track").onclick = (e) => busy(e.target, async () => { const a = await api(`/api/jobs/${id}/track`, { method: "POST" }); toast("Registrada como enviada ✓"); openApplication(a.id); });
   if ($("#prep")) $("#prep").onclick = (e) => busy(e.target, async () => { const a = await api(`/api/jobs/${id}/prepare`, { method: "POST" }); await refreshMe(); openApplication(a.id); });
+}
+
+// Avaliação do CV (src/review.js): nota, pontos fortes, o que ajustar (com correção em 1 clique) e o que o mercado pede.
+const SEV = [["blocker", "Impede o envio", "danger"], ["high", "Importante", "warn"], ["medium", "Vale ajustar", ""], ["low", "Detalhe", ""], ["info", "Dica", ""]];
+function reviewHtml(r) {
+  const tone = r.score >= 85 ? "ok" : r.score >= 70 ? "gold" : r.score >= 50 ? "" : "no";
+  return `<div class="strength"><div class="big">${Math.round(r.score)}</div><div style="flex:1"><div class="row"><b>Nota do seu CV</b><span class="tag ${tone}">${esc(r.grade_pt)}</span><span class="spacer"></span><span class="tiny muted">O CV que o StampWise monta com o seu perfil: <b>${Math.round(r.generated_score)}</b>/100</span></div>
+      <div class="revbars">${r.categories.map((c) => `<div class="rb"><span>${esc(c.label_pt)}</span><div class="meter"><i style="width:${(c.score / c.max) * 100}%"></i></div><b>${Math.round(c.score)}/${c.max}</b></div>`).join("")}</div></div></div>
+    ${r.strengths.length ? `<h3 style="margin:22px 0 6px">Pontos fortes</h3><ul class="tips">${r.strengths.map((x) => `<li>${icon("check")}<span>${esc(x)}</span></li>`).join("")}</ul>` : ""}
+    ${r.autofixes.length ? `<div class="callout" style="margin-top:18px">${icon("sparkle")}<div style="flex:1"><b>${r.autofixes.length} ajuste${r.autofixes.length > 1 ? "s" : ""} automático${r.autofixes.length > 1 ? "s" : ""}</b> (inglês, verbos, datas, formato). Confira abaixo ou aplique todos.</div><button class="btn sm primary" data-fixall>${icon("check")} Corrigir tudo</button></div>` : ""}
+    ${SEV.map(([sev, label, cls]) => { const fs = r.findings.map((f, i) => ({ f, i })).filter(({ f }) => f.severity === sev); if (!fs.length) return "";
+      return `<h3 style="margin:22px 0 6px">${label} <span class="muted small">(${fs.length})</span></h3>${fs.map(({ f, i }) => `<div class="repeat ${cls}"><b>${esc(f.title_pt)}</b>${f.detail_pt ? `<p class="small muted" style="margin:4px 0">${esc(f.detail_pt)}</p>` : ""}<p class="small" style="margin:4px 0">${esc(f.fix_pt)}</p>
+        ${f.excerpt ? `<p class="small" style="margin:6px 0">${f.suggestion ? `<s class="muted">${esc(f.excerpt)}</s> → <b>${esc(f.suggestion)}</b>` : `<span class="muted">“${esc(f.excerpt)}”</span>`}</p>` : ""}
+        <div class="row" style="gap:6px">${f.autofix ? `<button class="btn sm" data-fix="${esc(f.autofix.id)}">${icon("check")} Aplicar</button>` : ""}${(f.choices || []).map((c) => `<button class="btn sm" data-choice="${esc(c)}" data-f="${i}">${esc(c)}</button>`).join("")}${f.path && !f.autofix && !f.choices?.length ? `<a class="small" href="#/profile/${/^experience/.test(f.path) ? "exp" : /^education|^projects/.test(f.path) ? "edu" : "base"}">Editar</a>` : ""}</div></div>`).join("")}`; }).join("")}
+    ${r.market ? `<h3 style="margin:22px 0 6px">O que as vagas de ${esc(r.market.family_pt)} pedem <span class="muted small">(${r.market.jobs} vagas reais)</span></h3>
+      <div class="chips static">${r.market.have.map((t) => `<span class="tag ok">${icon("check")} ${esc(t.label)} · ${Math.round(t.df * 100)}%</span>`).join("")}${r.market.missing.map((t) => `<span class="tag">${esc(t.label)} · ${Math.round(t.df * 100)}%</span>`).join("")}</div>` : ""}
+    ${r.prompts.length ? `<h3 style="margin:22px 0 6px">Você tem isso e não colocou?</h3><p class="tiny muted" style="margin:0 0 8px">Só diga sim se for verdade: entra no “Fora do CV” e o StampWise usa quando a vaga pedir.</p>
+      ${r.prompts.map((pr, i) => `<div class="row tneed"><span style="flex:1" class="small">${esc(pr.question_pt)}</span><button class="btn sm" data-prompt="${i}" data-yes="1">Sim</button><button class="btn sm ghost" data-prompt="${i}" data-yes="0">Não</button></div>`).join("")}` : ""}`;
 }
 
 // ---------- extensão do navegador ----------
@@ -1625,9 +1667,17 @@ async function formItem(a) {
   const L = a.cover_letter || {};
   // O mesmo contato que a extensão usa (e-mail de exemplo → e-mail da conta).
   const ep = extProfile(), profile = { ...state.profile, personal: { ...state.profile.personal, email: ep.email, phone: ep.phone } };
-  const res = OC.resolveSpec(spec, { profile, answers: A, job: a.job, letter: L.body || "", texts: A.texts || {} });
-  if (res.missing.length) return { missing: res.missing };
+  const E = await cvEngine();
+  // Perguntas da empresa com opções (anos de experiência, ferramenta, idioma): só o que o perfil prova.
+  // Texto livre nunca vai sem você aprovar: vira rascunho em "falta resposta".
+  const answerQuestion = (q, P, job, letter) => (q.options?.length ? E.answerQuestion(q, P, job, letter) : null);
+  const res = OC.resolveSpec(spec, { profile, answers: A, job: a.job, letter: L.body || "", texts: A.texts || {}, answerQuestion });
+  if (res.missing.length) return { missing: res.missing.map((m) => ({ ...m, draft: m.need === "texts" ? E.answerQuestion({ label: m.l, type: "textarea", options: [] }, profile, a.job, L.body || "")?.answer || "" : "" })) };
   if (hasPortuguese(JSON.stringify(a.cv_data || {})) || hasPortuguese(L.body)) return { error: "O CV ou a carta tem texto em português. Revise antes de enviar.", fix: true };
+  const gate = E.qualityGate({ profile, job: a.job, cv: a.cv_data, letter: L, answers: res.fills.filter((f) => f.src === "cv" || f.src === "saved").map((f) => ({ label: f.l, required: true, answer: String(f.v) })) });
+  // Local diferente do que você procura vira aviso: foi você que escolheu a vaga.
+  const stop = gate.blockers.filter((b) => b.code !== "location");
+  if (stop.length) return { error: stop.map((b) => b.pt).join(" "), fix: true };
   const files = await applicationFiles(a, a.cv_data, L);
   return { item: { id: String(a.id), key: `gh:${board}:${jid}`, url: spec.url, title: a.job?.title || "", company: a.job?.company || "", fills: res.fills, files } };
 }
@@ -1671,7 +1721,7 @@ function textsModal(appId) {
   const a = turbo.apps.find((x) => x.id === appId);
   const texts = miss.filter((m) => m.need === "texts"), keys = [...new Set(miss.filter((m) => m.need !== "texts").map((m) => m.need))];
   openModal(`<h2>${esc(a?.job?.title || "Candidatura")}</h2><p class="muted small">${esc(a?.job?.company || "")}: o formulário pede o que está abaixo. Responda em inglês; o StampWise guarda e usa de novo quando outra vaga perguntar o mesmo.</p>
-    <form id="txf">${texts.map((m, i) => `<div style="margin-bottom:12px"><label>${esc(m.l)}</label><textarea rows="3" data-tx="${i}" required></textarea></div>`).join("")}${keys.length ? ansForm(keys) : ""}
+    <form id="txf">${texts.map((m, i) => `<div style="margin-bottom:12px"><label>${esc(m.l)}</label><textarea rows="3" data-tx="${i}" required>${esc(m.draft || "")}</textarea>${m.draft ? `<span class="tiny muted">Rascunho feito com o seu perfil. Confira e ajuste.</span>` : ""}</div>`).join("")}${keys.length ? ansForm(keys) : ""}
     <div class="row end"><button class="btn primary">${icon("send")} Salvar e enviar</button></div></form>`, { refresh: false });
   $("#txf").onsubmit = async (e) => {
     e.preventDefault();

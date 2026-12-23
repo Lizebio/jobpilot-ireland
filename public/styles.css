@@ -992,3 +992,19 @@ html, body { overflow-x: clip; }
 .alerts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
 .alerts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
 @media (max-width: 720px) { .alertf { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- envio em 1 clique e avaliação do CV ---------- */
+.tneeds { margin-top: 6px; }
+.tneed { gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); margin-bottom: 6px; align-items: center; }
+.tsettings { gap: 18px; flex-wrap: wrap; margin-top: 14px; color: var(--ink-2); }
+.tsettings select { width: auto; padding: 4px 8px; }
+.tout { margin-top: 14px; }
+.tout summary { cursor: pointer; color: var(--ink-2); font-size: 14px; padding: 6px 0; }
+.tcard .qcode input { padding: 6px 8px; font-size: 14px; }
+.revbars { display: grid; gap: 6px; margin-top: 10px; }
+.rb { display: grid; grid-template-columns: 150px minmax(0, 1fr) 48px; gap: 10px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.rb b { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.repeat.danger { border-color: var(--bad); background: var(--bad-soft); }
+.repeat.warn { border-color: var(--warn); background: var(--warn-soft); }
+.chips.static { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 640px) { .rb { grid-template-columns: 110px minmax(0, 1fr) 42px; } }

@@ -1054,7 +1054,7 @@ app.get("/stampwise-extension.zip", (req, res) => {
   res.send(extZip);
 });
 // Módulos que o navegador também usa (na versão do GitHub Pages eles são copiados para junto do app).
-for (const f of ["oneclick.js"]) app.get(`/${f}`, (req, res) => res.type("text/javascript").sendFile(path.resolve("src", f)));
+for (const f of ["oneclick.js", "review.js", "answers.js", "heuristic.js", "jobtext.js", "lexicon.js"]) app.get(`/${f}`, (req, res) => res.type("text/javascript").sendFile(path.resolve("src", f)));
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, () => console.log(`StampWise IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));

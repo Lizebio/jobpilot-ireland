@@ -17,8 +17,10 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
+**Versão atual:** 1.1.0 (envio automático pelo Modo Turbo). A permissão nova `alarms` precisa de justificativa (abaixo).
+
 **Resumo (até 132 caracteres):**
-Preenche candidaturas de emprego com o seu perfil, CV e carta em PDF do StampWise, e salva vagas do LinkedIn, Indeed e IrishJobs.
+Preenche e envia candidaturas com o seu perfil, CV e carta do StampWise, quando você manda. Salva vagas do LinkedIn e do Indeed.
 
 **Descrição:**
 
@@ -26,14 +28,16 @@ Preenche candidaturas de emprego com o seu perfil, CV e carta em PDF do StampWis
 >
 > Com a extensão:
 >
-> • Preenche o formulário por você: nome, e-mail, telefone, LinkedIn e cidade entram sozinhos nos sites de candidatura (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday e outros).
+> • Envio em 1 clique: no Modo Turbo do StampWise, você escolhe as vagas e clica em Enviar. A extensão abre cada formulário (Greenhouse) numa janela separada, preenche com o seu perfil e as respostas que você deixou prontas, anexa o CV e a carta da vaga e envia. Só marca “enviada” quando a empresa mostra a página de confirmação.
+> • Em outros sites de candidatura (Lever, Ashby, Workable, SmartRecruiters, Workday…), preenche o formulário para você conferir e enviar.
 > • Anexa o CV e a carta em PDF que o StampWise fez para aquela vaga.
 > • Captura vagas com um clique no LinkedIn, Indeed, IrishJobs, Jobs.ie, Publicjobs, Glassdoor e outros, e leva para o seu painel no StampWise.
 >
 > Você continua no controle:
 >
-> • A extensão nunca clica em Enviar. Você confere tudo e envia.
-> • Perguntas sobre salário, data de início, visto, diversidade e consentimentos ficam em branco e destacadas para você responder.
+> • Só envia o que você mandou enviar no Modo Turbo. As 3 primeiras você confere e clica em Enviar. Limite de 15 por dia (até 30), nunca a mesma vaga duas vezes.
+> • Nada é inventado: só usa as respostas que você deu. Pergunta nova, captcha ou código por e-mail = a extensão para e pede para você.
+> • Fora do Modo Turbo, ela nunca clica em Enviar: perguntas sobre salário, visto, diversidade e consentimentos ficam destacadas para você responder.
 > • Ela não apaga nem troca o que você já digitou.
 >
 > Privacidade: o seu perfil fica guardado só no seu navegador. A extensão não tem servidor próprio, não usa analytics e não vende dados. Ela só lê páginas de vaga quando você abre uma delas ou clica no botão.
@@ -53,14 +57,15 @@ As capturas usam páginas de vaga de exemplo (Bean Co, The Green Table) e um per
 ## Aba "Privacy practices"
 
 **Finalidade única (single purpose):**
-Ajudar a pessoa a se candidatar a vagas de emprego: preencher formulários de candidatura com o perfil dela no StampWise e salvar vagas no painel do StampWise.
+Ajudar a pessoa a se candidatar a vagas de emprego: preencher (e, quando ela manda pelo Modo Turbo, enviar) formulários de candidatura com o perfil dela no StampWise, e salvar vagas no painel do StampWise.
 
 **Justificativa das permissões:**
 
 | Permissão | Por quê |
 |---|---|
-| `storage` | Guardar no navegador o perfil da pessoa (nome, contato, links) e a candidatura que ela pediu para preencher, para usar quando o formulário abrir. |
+| `storage` | Guardar no navegador o perfil da pessoa (nome, contato, links), a candidatura que ela pediu para preencher e a fila de envio do Modo Turbo (vagas, respostas e PDFs até o envio, e o registro das vagas já enviadas para nunca enviar duas vezes). |
 | `activeTab` | Quando a pessoa clica em "Preencher" ou "Capturar vaga" no botão da extensão, ler e preencher só a aba aberta naquele momento. |
+| `alarms` | A fila de envio do Modo Turbo: espera entre um envio e outro (de 25 a 60 segundos) e prazos para dar como “não confirmada” uma candidatura sem página de confirmação. O service worker do Chrome não mantém timers. |
 | `scripting` | Junto com `activeTab`, colocar o preenchimento na aba atual quando o site de vagas não está na lista fixa. |
 | Acesso a sites (content scripts) | Os sites de candidatura e de vagas da lista (Greenhouse, Lever, LinkedIn Jobs, IrishJobs…) para mostrar o botão e preencher o formulário; o site do StampWise para receber o perfil e o CV que a pessoa escolheu enviar. |
 

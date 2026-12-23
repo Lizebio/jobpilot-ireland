@@ -82,6 +82,12 @@ async function run(BASE, label) {
     await pg.check('[data-form="register"] [name=terms]'); await pg.click('[data-form="register"] .au-btn'); await pg.waitForSelector(".wizard");
     await pg.click("#wsample"); await pg.waitForSelector("#wgo");
 
+    // Nota do CV e respostas prontas
+    await pg.goto(BASE + "#/profile/review"); await pg.waitForSelector(".revbars", { timeout: 15000 });
+    ok(+(await pg.textContent("#pform .strength .big")) >= 85, "perfil de exemplo tem nota alta na avaliação do CV");
+    await pg.goto(BASE + "#/profile/answers"); await pg.waitForSelector("[data-ans=consent_privacy]");
+    ok((await pg.inputValue("[data-ans=consent_privacy]")) === "" && (await pg.inputValue("[data-ans=sponsor_future]")) === "true", "autorizações começam desligadas; sponsorship vem do visto (Stamp 1G)");
+
     // Busca no feed de vagas reais (português → inglês)
     for (const q of ["cozinha", "limpeza"]) {
       await pg.goto(BASE + "#/search"); await pg.waitForSelector("#sf");
