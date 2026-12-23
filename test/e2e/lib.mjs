@@ -117,13 +117,15 @@ export async function extWorker(ctx) {
 }
 
 export async function register(pg, base, name, email, password = "senha1234") {
-  await pg.goto(base + "#/criar-conta");
-  // Às vezes a tela abre em "Entrar" (já há conta neste navegador): troca para "Criar conta".
-  if (!(await pg.waitForSelector('.au-pane.on [data-form="register"]', { timeout: 5000 }).catch(() => null))) {
-    await pg.click('[data-swap="register"]').catch(() => pg.reload());
-    await pg.waitForSelector('.au-pane.on [data-form="register"]');
+  // Às vezes a tela abre em "Entrar" (já há conta neste navegador) ou o app ainda troca de tela ao terminar de abrir
+  // (máquina lenta no CI): tenta de novo até o formulário de cadastro ficar parado na tela.
+  for (let i = 0; ; i++) {
+    if (i === 0 || !pg.url().includes("#/criar-conta")) await pg.goto(base + "#/criar-conta");
+    if (!(await pg.waitForSelector('.au-pane.on [data-form="register"]', { timeout: 5000 }).catch(() => null))) await pg.click('[data-swap="register"]', { timeout: 3000 }).catch(() => pg.reload());
+    await pg.waitForTimeout(400);
+    if (await pg.waitForSelector("#au-name", { state: "visible", timeout: 5000 }).catch(() => null)) break;
+    if (i === 3) throw new Error("o formulário de cadastro não ficou na tela");
   }
-  await pg.waitForTimeout(400);
   await pg.fill("#au-name", name); await pg.fill('[data-form="register"] [name=email]', email); await pg.fill('[data-form="register"] [name=password]', password);
   await pg.check('[data-form="register"] [name=terms]'); await pg.click('[data-form="register"] .au-btn');
   await pg.waitForSelector(".wizard");
