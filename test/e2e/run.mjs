@@ -50,7 +50,8 @@ async function run(BASE, label) {
   const local = BASE === STATIC;
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(TMP, "chrome-")), {
     channel: "chromium", headless: true, viewport: { width: 1280, height: 860 }, acceptDownloads: true,
-    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+    // Nada sai para a internet: qualquer endereço fora daqui que escape dos mocks não resolve.
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"],
   });
   const errs = [];
   // Sites de vaga simulados (nada sai para a internet).

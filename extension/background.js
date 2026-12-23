@@ -46,17 +46,19 @@ async function runnerWindow() {
 }
 async function openItem(it) {
   const focus = it.mode === "review";
+  // Abre em branco, registra a aba e só então carrega o formulário: a página nunca pergunta "sou da fila?" antes do registro.
   let win = await runnerWindow(), tab;
-  if (win) tab = await chrome.tabs.create({ windowId: win, url: it.url, active: true });
+  if (win) tab = await chrome.tabs.create({ windowId: win, url: "about:blank", active: true });
   else {
-    const w = await chrome.windows.create({ url: it.url, focused: focus, width: 1100, height: 900, type: "normal" });
+    const w = await chrome.windows.create({ url: "about:blank", focused: focus, width: 1100, height: 900, type: "normal" });
     win = w.id; tab = w.tabs[0];
     await chrome.storage.session.set({ runWin: win });
   }
-  if (focus) await chrome.windows.update(win, { focused: true }).catch(() => {});
   const { tabs = {} } = await chrome.storage.session.get("tabs");
   tabs[tab.id] = it.id;
   await chrome.storage.session.set({ tabs });
+  await chrome.tabs.update(tab.id, { url: it.url });
+  if (focus) await chrome.windows.update(win, { focused: true }).catch(() => {});
 }
 const itemOfTab = async (tabId) => ((await chrome.storage.session.get("tabs")).tabs || {})[tabId];
 async function closeTab(id) {
