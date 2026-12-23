@@ -1,0 +1,18 @@
+[
+ {"name": "Personal information", "fields": [
+  {"id": "firstname", "label": "First name", "required": true, "type": "text"},
+  {"id": "lastname", "label": "Last name", "required": true, "type": "text"},
+  {"id": "email", "label": "Email", "required": true, "type": "email"},
+  {"id": "phone", "label": "Phone", "required": true, "type": "phone"},
+  {"id": "address", "label": "Address", "required": true, "type": "text"}]},
+ {"name": "Profile", "fields": [
+  {"id": "experience", "label": "Experience", "required": false, "type": "group", "fields": []},
+  {"id": "resume", "label": "Resume", "required": true, "type": "file"}]},
+ {"name": "Details", "fields": [
+  {"id": "cover_letter", "label": "Cover letter", "required": false, "type": "paragraph"},
+  {"id": "QA_1", "label": "Are you legally authorized to work in Ireland?", "required": true, "type": "boolean"},
+  {"id": "CA_2", "label": "How did you hear about us?", "required": true, "type": "dropdown", "singleOption": true, "options": [{"name": "1", "value": "Indeed"}, {"name": "2", "value": "LinkedIn"}, {"name": "3", "value": "Job board"}, {"name": "4", "value": "Company Career Portal"}, {"name": "5", "value": "Other"}]},
+  {"id": "QA_3", "label": "What are your annual salary expectations in EUR?", "required": true, "type": "text"}]},
+ {"name": "fields", "fields": [
+  {"id": "privacy_policy", "label": "", "required": true, "type": "boolean", "onlyTrueAllowed": true}]}
+]

@@ -4,7 +4,10 @@
   if (globalThis.__swBridge) return;
   globalThis.__swBridge = true;
   if (!/StampWise/i.test(document.title) && !document.querySelector('meta[name="application-name"][content="StampWise"]')) return;
-  const V = chrome.runtime.getManifest().version;
+  const M = chrome.runtime.getManifest();
+  // localhost só para quem desenvolve (extensão carregada da pasta). A da Chrome Web Store tem update_url e ignora localhost.
+  if (M.update_url && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
+  const V = M.version;
   const post = (m) => window.postMessage({ source: "stampwise-ext", ...m }, location.origin);
   document.documentElement.dataset.stampwiseExt = V;
   chrome.runtime.sendMessage({ type: "app-here", url: location.origin + location.pathname }).catch(() => {});

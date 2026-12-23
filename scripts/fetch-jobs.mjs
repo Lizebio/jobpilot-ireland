@@ -1,11 +1,13 @@
 // Busca as vagas reais na Irlanda (src/feed.js) e grava o feed estático:
 //   <saída>/index.json   índice leve para a busca (título, empresa, local, área, trecho)
 //   <saída>/d-0..15.json descrição completa, carregada só quando a vaga é aberta
+//   <saída>/f-0..15.json formulário guardado das vagas Workable que saem em 1 clique (o app não lê o do Workable ao vivo)
+// Empresas: a lista fixa de src/feed.js + scripts/boards-ie.json (boards conferidos com vaga na Irlanda).
 // Uso: node scripts/fetch-jobs.mjs _site/feed
 // Roda todo dia no workflow do GitHub Pages. Se a busca falhar, mantém o feed anterior (--keep).
 import { mkdir, writeFile, readFile } from "node:fs/promises";
-import { buildFeed, splitFeed, addForms } from "../src/feed.js";
-import { ghSpec, classifySpec } from "../src/oneclick.js";
+import { buildFeed, splitFeed, addForms, COMPANIES } from "../src/feed.js";
+import { ghSpec, wkSpec, classifySpec } from "../src/oneclick.js";
 
 const out = process.argv[2] || "_site/feed";
 const UA = "StampWiseIE/1.0 (job search assistant; +https://lizebio.github.io/jobpilot-ireland/)";
@@ -13,6 +15,10 @@ async function get(url, tries = 3) {
   for (let i = 1; ; i++) {
     try {
       const r = await fetch(url, { headers: { Accept: "application/json", "User-Agent": UA }, signal: AbortSignal.timeout(25000) });
+      if (r.status === 429) { // limite de chamadas: espera o que o site pedir (ou um pouco mais a cada vez)
+        const wait = Math.min(60, Number(r.headers.get("retry-after")) || 5 * i) * 1000;
+        if (i < tries + 3) { await new Promise((ok) => setTimeout(ok, wait)); continue; }
+      }
       if (r.status === 429 || r.status >= 500) throw new Error(`HTTP ${r.status}`);
       if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { final: true });
       return await r.json();
@@ -23,12 +29,17 @@ async function get(url, tries = 3) {
   }
 }
 
+// Chave de segurança: false aqui pausa o envio automático daquela plataforma em todos os apps (lido antes de cada envio).
+const AUTO = { greenhouse: true, workable: true };
+const boards = JSON.parse(await readFile(new URL("./boards-ie.json", import.meta.url), "utf8")).boards;
+const seen = new Set(COMPANIES.map(([p, s]) => `${p}:${s.toLowerCase()}`));
+const companies = [...COMPANIES, ...boards.filter(([p, s]) => !seen.has(`${p}:${s.toLowerCase()}`) && seen.add(`${p}:${s.toLowerCase()}`))];
+
 const t0 = Date.now();
-const feed = await buildFeed(get, { log: (m) => console.log("  " + m) });
-await addForms(feed, get, { ghSpec, classifySpec, log: (m) => console.log("  " + m) });
-const { index, shards } = splitFeed(feed);
-// Chave de segurança: false aqui pausa o envio automático em todos os apps (lido antes de cada envio).
-index.auto = { greenhouse: true };
+const feed = await buildFeed(get, { companies, log: (m) => console.log("  " + m) });
+await addForms(feed, get, { ghSpec, wkSpec, classifySpec, log: (m) => console.log("  " + m) });
+const { index, shards, forms } = splitFeed(feed);
+index.auto = AUTO;
 console.log(`\n${index.count} vagas de ${index.companies} empresas em ${((Date.now() - t0) / 1000).toFixed(0)}s; falhas: ${feed.failures.length}`);
 feed.failures.forEach((f) => console.log("  ! " + f));
 
@@ -41,9 +52,12 @@ if (index.count < 50) {
 await mkdir(out, { recursive: true });
 await writeFile(`${out}/index.json`, JSON.stringify(index));
 await Promise.all(shards.map((s, i) => writeFile(`${out}/d-${i}.json`, JSON.stringify(s))));
+await Promise.all(forms.map((s, i) => writeFile(`${out}/f-${i}.json`, JSON.stringify(s))));
 const bySector = index.jobs.reduce((a, j) => ((a[j.sector] = (a[j.sector] || 0) + 1), a), {});
 // Resumo pequeno para a página inicial (contador de vagas sem baixar o índice inteiro).
-await writeFile(`${out}/meta.json`, JSON.stringify({ updated_at: index.updated_at, count: index.count, companies: index.companies, oneclick: index.oneclick, auto: { greenhouse: true }, sectors: bySector }));
+await writeFile(`${out}/meta.json`, JSON.stringify({ updated_at: index.updated_at, count: index.count, companies: index.companies, oneclick: index.oneclick, auto: AUTO, sectors: bySector }));
+const byAts = index.jobs.reduce((a, j) => { const x = (a[j.ats || "outro"] ||= [0, 0]); x[0]++; if (j.oc === "form") x[1]++; return a; }, {});
+console.log("Por plataforma [vagas, 1 clique]:", JSON.stringify(byAts));
 console.log("Por área:", JSON.stringify(bySector));
 console.log(`Com e-mail de candidatura: ${index.jobs.filter((j) => j.apply_email).length}`);
 

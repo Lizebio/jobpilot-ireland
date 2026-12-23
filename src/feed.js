@@ -1,5 +1,5 @@
 // Feed de vagas reais na Irlanda, montado a partir das APIs públicas oficiais dos sistemas
-// de recrutamento das empresas (Greenhouse, Lever, Ashby, SmartRecruiters). São APIs feitas
+// de recrutamento das empresas (Greenhouse, Lever, Ashby, SmartRecruiters, Workable). São APIs feitas
 // para divulgar vagas: não precisam de chave e não violam termos de uso.
 //
 // Puro (sem dependências): roda no robô diário do GitHub (scripts/fetch-jobs.mjs), no servidor
@@ -30,8 +30,19 @@ export const COMPANIES = [
   ["lever", "matchgroup", "Match Group"], ["lever", "rws", "RWS"],
 ];
 
-const IE = /\b(ireland|irlanda|éire|dublin|cork|galway|limerick|waterford|kilkenny|athlone|sligo|dundalk|drogheda|wexford|kildare|meath|wicklow|letterkenny|ennis|tralee|naas|swords|navan|carlow|mullingar|shannon|tullamore|portlaoise|castlebar|clonmel|bray|maynooth|leixlip|blanchardstown|sandyford|tallaght)\b|,\s*ie\b|\bIRL\b/i;
-export const inIreland = (loc = "") => IE.test(loc);
+const IE = /\b(ireland|irlanda|éire|dublin|cork|galway|limerick|waterford|kilkenny|athlone|sligo|dundalk|drogheda|wexford|kildare|meath|wicklow|letterkenny|ennis|tralee|naas|swords|navan|carlow|mullingar|shannon|tullamore|portlaoise|castlebar|clonmel|bray|maynooth|leixlip|blanchardstown|sandyford|tallaght|donegal|kerry|killarney|mayo|offaly|laois|louth|cavan|monaghan|roscommon|westmeath|longford|leitrim|tipperary|nenagh|clonee|co\.? clare|county clare)\b|,\s*ie\b/i;
+const IE_CODE = /\bIE\b|\bIRL\b/;
+// Irlanda do Norte é Reino Unido: o direito de trabalhar é outro (Stamp irlandês não vale lá).
+const NI = /\b(northern ireland|n\.? ?ireland|belfast|derry|londonderry|newry|lisburn|antrim|armagh|banbridge|newtownabbey|craigavon|portadown|omagh|enniskillen|coleraine|ballymena|carrickfergus|dungannon|strabane|larne|magherafelt|cookstown|limavady|downpatrick|county down|co\.? down|county tyrone|co\.? tyrone|county fermanagh)\b/gi;
+// Dublin (Ohio, Califórnia, Geórgia…), Waterford (Michigan), Cork… nos Estados Unidos.
+const US = /,\s*(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b(?!\.)|\bUS-[A-Z]{2}\b/;
+const US_WORD = /\b(ohio|california|georgia|virginia|pennsylvania|texas|michigan|maryland|new hampshire|new jersey|connecticut|maine|indiana|florida|illinois|tennessee|massachusetts|minnesota|missouri|ontario|canada|united states|usa|u\.s\.a?\.?)(?![a-z])/i;
+// Cada pedaço do local conta sozinho ("Dublin, Ireland / Belfast, UK" tem vaga em Dublin).
+export const inIreland = (loc = "") => String(loc).split(/\s*(?:[;|\/\n•]|\bor\b)\s*/i).some((seg) => {
+  if (!seg || US.test(seg) || US_WORD.test(seg)) return false;
+  const rest = seg.replace(NI, " ");
+  return IE.test(rest) || IE_CODE.test(rest);
+});
 
 const ENT = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"', ndash: "–", mdash: "—", hellip: "…", euro: "€", pound: "£", bull: "•" };
 export const strip = (html = "") =>
@@ -67,6 +78,20 @@ export const PLATFORMS = {
       location: [j.location, ...(j.secondaryLocations || []).map((x) => x.location)].filter(Boolean).join(" / "), url: j.jobUrl || j.applyUrl,
       description: j.descriptionPlain || strip(j.descriptionHtml || ""), remote: !!j.isRemote, posted_at: j.publishedAt || null, ats: "ashby",
     })) || [],
+  },
+  workable: {
+    // Widget público (o mesmo que os sites das empresas usam para listar vagas). Só vagas com local na Irlanda.
+    list: async (get, s, name) => {
+      const d = await get(`https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(s)}?details=true`);
+      return (d?.jobs || []).filter((j) => j.shortcode).map((j) => {
+        const locs = [[j.city, j.state, j.country].filter(Boolean).join(", "), ...(j.locations || []).filter((l) => !l.hidden).map((l) => [l.city, l.region, l.country].filter(Boolean).join(", "))];
+        return {
+          id: `wk-${s}-${j.shortcode}`, title: j.title, company: name || d.name || s, location: [...new Set(locs.filter(Boolean))].join(" / "),
+          url: `https://apply.workable.com/${s}/j/${j.shortcode}/`, description: strip(decode(j.description || "")),
+          remote: !!j.telecommuting, posted_at: j.published_on || j.created_at || null, ats: "workable",
+        };
+      });
+    },
   },
   smartrecruiters: {
     // A lista não traz a descrição: busca o detalhe de cada vaga na Irlanda (só no robô diário).
@@ -177,7 +202,30 @@ export function searchFeed(jobs, { keywords = "", location = "", sector = "", li
 // Lê as perguntas de cada vaga Greenhouse pela API pública e marca o que sai em 1 clique.
 // Guarda no próprio job: oc ("form" | null), lvl, need (respostas prontas usadas), mm (vaga para quem está fora da Irlanda)
 // As perguntas em si o app lê ao vivo na hora de enviar (a API do Greenhouse aceita chamadas do navegador).
-export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghSpec, classifySpec } = {}) {
+// Workable: o formulário (api/v1/jobs/<shortcode>/form) não aceita chamadas do navegador do app, então o robô guarda
+// a especificação compacta em feed.forms[id] (vai para as fatias f-<n>.json) e o app usa a do dia.
+export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghSpec, classifySpec, wkSpec, wkConcurrency = 2, wkGapMs = 400 } = {}) {
+  if (wkSpec) {
+    const wk = feed.jobs.filter((j) => j.ats === "workable");
+    feed.forms = feed.forms || {};
+    let k = 0, wok = 0, wfail = 0;
+    await Promise.all(Array.from({ length: wkConcurrency }, async () => {
+      while (k < wk.length) {
+        const j = wk[k++];
+        const m = j.id.match(/^wk-(.+)-([A-Z0-9]+)$/i);
+        if (!m) continue;
+        try {
+          if (wkGapMs) await new Promise((r) => setTimeout(r, wkGapMs));
+          const spec = wkSpec(await get(`https://apply.workable.com/api/v1/jobs/${m[2]}/form`), { account: m[1], shortcode: m[2] });
+          const c = classifySpec(spec);
+          Object.assign(j, { oc: c.oc, lvl: c.lvl, need: c.need, mm: c.mm || undefined });
+          if (c.oc) feed.forms[j.id] = spec;
+          wok++;
+        } catch { wfail++; }
+      }
+    }));
+    log(`formulários Workable lidos: ${wok} (falhas: ${wfail}); 1 clique: ${wk.filter((j) => j.oc).length}`);
+  }
   const gh = feed.jobs.filter((j) => j.ats === "greenhouse");
   let i = 0, ok = 0, fail = 0;
   await Promise.all(Array.from({ length: concurrency }, async () => {
@@ -201,19 +249,25 @@ export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghS
 
 // ---------- Montagem do feed (robô diário e servidor) ----------
 // get(url) -> JSON. Devolve { updated_at, jobs, failures }.
-export async function buildFeed(get, { companies = COMPANIES, details = true, concurrency = 8, log = () => {} } = {}) {
+export async function buildFeed(get, { companies = COMPANIES, details = true, concurrency = 8, wkGapMs = 1500, log = () => {} } = {}) {
   const pool = async (fns) => {
     const out = new Array(fns.length); let i = 0;
     await Promise.all(Array.from({ length: Math.min(concurrency, fns.length) }, async () => { while (i < fns.length) { const k = i++; out[k] = await fns[k](); } }));
     return out;
   };
   const failures = [], jobs = [];
-  await pool(companies.map(([p, s, name]) => async () => {
+  const one = async ([p, s, name]) => {
     try {
-      const list = (await PLATFORMS[p].list(get, s, name, { details, pool })).filter((j) => inIreland(j.location) || /\b(remote)\b.*\b(ireland|emea|europe|eu)\b/i.test(j.location));
+      const list = (await PLATFORMS[p].list(get, s, name, { details, pool })).filter((j) => inIreland(j.location) || /\bremote\b.*\b(emea|europe|eu)\b/i.test(j.location));
       jobs.push(...list); log(`${p}:${s} ${list.length}`);
     } catch (e) { failures.push(`${name}: ${e.message}`); log(`FALHOU ${p}:${s} ${e.message}`); }
-  }));
+  };
+  // O Workable limita chamadas seguidas (HTTP 429): uma empresa de cada vez, com intervalo, em paralelo com as outras plataformas.
+  const wk = companies.filter(([p]) => p === "workable");
+  await Promise.all([
+    pool(companies.filter(([p]) => p !== "workable").map((c) => () => one(c))),
+    (async () => { for (const c of wk) { await one(c); if (wkGapMs) await new Promise((r) => setTimeout(r, wkGapMs)); } })(),
+  ]);
   const seen = new Set();
   const clean = jobs.filter((j) => j.title && j.url && !seen.has(j.id) && seen.add(j.id)).map((j) => ({
     ...j, title: j.title.trim(), description: (j.description || "").slice(0, 8000), remote: !!j.remote || /remote/i.test(j.location),
@@ -228,11 +282,14 @@ export const SHARDS = 16;
 export const shardOf = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % SHARDS;
 export function splitFeed(feed) {
   const shards = Array.from({ length: SHARDS }, () => ({}));
+  // Formulários guardados (Workable): f-<n>.json, na mesma fatia da vaga.
+  const forms = Array.from({ length: SHARDS }, () => ({}));
+  for (const [id, spec] of Object.entries(feed.forms || {})) forms[shardOf(id)][id] = spec;
   const jobs = feed.jobs.map(({ description, ...j }) => {
     shards[shardOf(j.id)][j.id] = description;
     return { ...j, snippet: description.replace(/\s+/g, " ").slice(0, 320) };
   });
-  return { index: { updated_at: feed.updated_at, count: jobs.length, companies: [...new Set(jobs.map((j) => j.company))].length, oneclick: jobs.filter((j) => j.oc).length, jobs }, shards };
+  return { index: { updated_at: feed.updated_at, count: jobs.length, companies: [...new Set(jobs.map((j) => j.company))].length, oneclick: jobs.filter((j) => j.oc === "form").length, email: jobs.filter((j) => j.oc === "email").length, jobs }, shards, forms };
 }
 
 // ---------- E-mail de candidatura: só quando o anúncio pede o CV por e-mail ----------

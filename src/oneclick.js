@@ -75,7 +75,7 @@ export const RULES = [
   [/graduat/, "graduation", "P"],
   [/currently (enrolled|pursuing)|enrolled in a (school|degree)/, "student_status", "P"],
   [/languages? you speak|fluent (in|to a professional level)|proficien(t|cy) in .*(english|polish|french|german|spanish|italian|dutch|portuguese)|language skills|speak any of the following languages|native level/, "languages", "P"],
-  [/record|brighthire|notetaker|transcri/, "consent_recording", "C"],
+  [/\brecord(ing|ed|s)?\b(?! on (diversity|equal))|brighthire|notetaker|transcri/, "consent_recording", "C"],
   [/privacy|personal data|data transfer|gdpr|processed in accordance|candidate data/, "consent_privacy", "C"],
   [/best describes how you use ai/, "ai_usage", "S"],
   [/\bai\b.*(tools|usage|interview)|use ai|attestation|guidelines for using ai/, "ai_ack", "C"],
@@ -119,6 +119,8 @@ export const NEED_LABEL = {
   consent_recording: "Gravação de entrevista", criminal: "Antecedentes criminais", driving: "Carteira de motorista", age_18: "Maior de 18 anos",
   background_check: "Checagem de antecedentes", degree: "Escolaridade", languages: "Idiomas", ai_usage: "Uso de IA no trabalho",
   marketing: "Receber novidades da empresa", postal_code: "Eircode (código postal)", internship: "Disponibilidade para estágio", texts: "Respostas escritas",
+  consent_demographic: "Autorizar o uso das respostas de diversidade (vão como “prefiro não informar”)",
+  profile_education: "Formação no perfil (escola e curso)",
 };
 // Qual resposta pronta cada chave do formulário usa (null = vem do perfil ou é automática).
 const NEED_OF = {
@@ -129,19 +131,75 @@ const NEED_OF = {
   outside_business: "declarations", other_deadlines: "declarations", accommodation: null, how_heard: "how_heard", salary: "salary", notice: "notice",
   start_date: "start_date", age_18: "age_18", background_check: "background_check", driving: "driving", criminal: "criminal", comm_pref: null,
   marketing: null, consent_privacy: "consent_privacy", certify_true: "consent_privacy", generic_ack: "consent_privacy", ai_ack: "consent_privacy",
-  consent_recording: "consent_recording", ai_usage: "ai_usage", eeo: null, degree: "degree", languages: "languages",
+  consent_recording: "consent_recording", ai_usage: "ai_usage", eeo: null, degree: "degree", edu_degree: "degree", languages: "languages",
+  consent_demographic: "consent_demographic", school: null,
 };
 export const needOf = (key) => NEED_OF[key] ?? null;
 
-// Padrões sensatos das respostas prontas (a pessoa revisa uma vez).
+// ---------- Escolaridade a partir do perfil ----------
+// Nível de um curso pelo nome ("MSc Business Analytics" → master). Nunca adivinha: sem pista clara, null.
+const LEVEL_RANK = { secondary: 1, vocational: 2, bachelor: 3, master: 4, phd: 5 };
+export function educationLevel(text = "") {
+  const t = norm(text);
+  if (!t) return null;
+  if (/\bph\.? ?d\b|doctor of philosophy|doutorado|\bdphil\b/.test(t)) return "phd";
+  if (/\bm\.? ?sc\b|\bmsc\b|master|\bm\.?a\.?\b|\bmba\b|\bm\.?eng\b|\bllm\b|postgrad|post-grad|\bpg ?dip|higher diploma|mestrado|p[oó]s-?gradua|especializa[çc][ãa]o|\bmba\b/.test(t)) return "master";
+  if (/\bb\.? ?sc\b|\bbsc\b|bachelor|\bb\.?a\.?\b|\bb\.?eng\b|\bbcomm?\b|\bbba\b|\bllb\b|honours|\bhons\b|licenciatura|bacharel|gradua[çc][ãa]o|tecn[oó]logo|undergrad|degree in/.test(t)) return "bachelor";
+  if (/leaving cert|junior cert|high school|secondary|ensino m[ée]dio|a-?levels?\b|col[ée]gio/.test(t)) return "secondary";
+  if (/diploma|certificate|\bqqi\b|level [56]\b|t[ée]cnico|associate|\bhnd\b|\bhnc\b|vocational/.test(t)) return "vocational";
+  return null;
+}
+// O curso de maior nível do perfil (é dele que saem escola e grau nos formulários).
+export function topEducation(profile = {}) {
+  let best = null, rank = -1;
+  for (const e of profile.education || []) {
+    const lvl = educationLevel(`${e.degree || ""} ${e.title || ""}`);
+    const r = lvl ? LEVEL_RANK[lvl] : 0;
+    if (r > rank) { best = { ...e, level: lvl }; rank = r; }
+  }
+  return best;
+}
+// Graus do Greenhouse (iguais em todas as empresas: GET /v1/boards/<board>/education/degrees).
+export const GH_DEGREES = ["Associate's Degree", "Bachelor's Degree", "Doctor of Medicine (M.D.)", "Doctor of Philosophy (Ph.D.)", "Engineer's Degree", "High School", "Juris Doctor (J.D.)", "Master of Business Administration (M.B.A.)", "Master's Degree", "Other"];
+
+// ---------- Respostas sugeridas ----------
+// Pontos de partida que a pessoa confirma (um toque). Consentimentos e declarações NUNCA são sugeridos.
+export const SUGGEST_NEVER = ["consent_privacy", "consent_recording", "consent_demographic", "declarations", "criminal", "marketing"];
+// Padrões sensatos das respostas prontas (a pessoa revisa uma vez). Sem consentimentos.
 export function defaultAnswers(profile = {}) {
   const visa = profile.ireland?.visaStatus || "";
   const v = VISA_DEFAULTS[visa] || {};
-  return {
-    visa, ...v, how_heard: "job_board", marketing: false, consent_recording: false, relocate: false, onsite_ok: true,
-    remote_pref: "hybrid", eeo: "decline", notice: profile.ireland?.availableFrom && /immediat/i.test(profile.ireland.availableFrom) ? "immediately" : "",
-  };
+  const lvl = topEducation(profile)?.level;
+  const from = String(profile.ireland?.availableFrom || "");
+  const notice = /immediat|imediat|now|já/i.test(from) ? "immediately" : /1 ?month|um m[eê]s|4 weeks/i.test(from) ? "1 month" : /2 ?weeks|duas semanas/i.test(from) ? "2 weeks" : "";
+  const out = { visa, ...v, how_heard: "job_board", relocate: false, onsite_ok: true, remote_pref: "hybrid", eeo: "decline" };
+  if (notice) out.notice = notice;
+  if (lvl) out.degree = lvl;
+  return out;
 }
+// Por que cada sugestão (para a tela "Confirmar todas").
+const SUGGEST_WHY = {
+  visa: "Do seu perfil", work_auth: "Pelo seu visto", sponsor_now: "Pelo seu visto", sponsor_future: "Pelo seu visto",
+  how_heard: "Você achou a vaga num site de vagas (o StampWise)", relocate: "Padrão: não mudar de cidade", onsite_ok: "Padrão: aceita escritório ou híbrido",
+  remote_pref: "Padrão: híbrido", notice: "Da sua disponibilidade no perfil", degree: "Do curso mais alto da sua formação",
+};
+// suggestAnswers(profile, answers) → { values, items: [{ key, value, why, needs }] }
+// Só o que a pessoa ainda não respondeu; "needs" = necessidades (NEED_LABEL) que a sugestão resolve.
+export function suggestAnswers(profile = {}, answers = {}) {
+  const d = defaultAnswers(profile);
+  const values = {}, items = [];
+  for (const [key, value] of Object.entries(d)) {
+    if (SUGGEST_NEVER.includes(key) || key === "eeo" || value === "" || value == null) continue;
+    const cur = answers[key];
+    if (cur !== undefined && cur !== "" && cur !== null) continue;
+    values[key] = value;
+    const needs = [...new Set([...(NEED_LABEL[key] ? [key] : []), ...Object.entries(NEED_FIELDS_OF).filter(([, f]) => f.includes(key)).map(([n]) => n)])];
+    items.push({ key, value, why: SUGGEST_WHY[key] || "", needs });
+  }
+  return { values, items };
+}
+// Necessidade → campos das respostas prontas que a satisfazem.
+export const NEED_FIELDS_OF = { work: ["visa", "work_auth", "sponsor_now", "sponsor_future"], salary: ["salary_year", "salary_hour"], start_date: ["notice", "start_date"] };
 
 // Tem resposta pronta para esta necessidade?
 export function hasAnswer(need, A = {}) {
@@ -153,6 +211,7 @@ export function hasAnswer(need, A = {}) {
     case "how_heard": return Boolean(A.how_heard);
     case "declarations": return A.declarations === true;
     case "consent_privacy": return A.consent_privacy === true;
+    case "consent_demographic": return A.consent_demographic === true;
     case "consent_recording": return typeof A.consent_recording === "boolean";
     case "criminal": return A.criminal === "no";
     case "degree": return Boolean(A.degree);
@@ -180,7 +239,23 @@ export function ghSpec(job, { board, id } = {}) {
     const dec = (x.answer_options || []).find((o) => o.decline_to_answer);
     if (dec) q[q.length - 1].dec = String(dec.label).trim();
   }
-  for (const x of job.data_compliance || []) if (x.requires_consent || x.requires_processing_consent || x.requires_retention_consent) q.push({ l: "GDPR consent", r: 1, k: "consent_privacy", t: "C", f: [{ n: "gdpr", ty: "checkbox", o: [] }] });
+  // GDPR: uma caixa por consentimento pedido (nome do campo na página: gdpr_<tipo>_given).
+  for (const x of job.data_compliance || []) {
+    const f = [["requires_consent", "gdpr_consent_given"], ["requires_processing_consent", "gdpr_processing_consent_given"], ["requires_retention_consent", "gdpr_retention_consent_given"]]
+      .filter(([k]) => x[k]).map(([, n]) => ({ n, ty: "checkbox", o: [] }));
+    if (f.length) q.push({ l: "GDPR consent", r: 1, k: "consent_privacy", t: "C", f });
+  }
+  // Caixa "autorizo o uso das minhas respostas de diversidade": obrigatória na página quando a vaga tem as perguntas demográficas
+  // (MongoDB, Datadog, Twilio…). A API não lista como pergunta; vem em data_compliance. Chave própria, desligada até a pessoa ligar.
+  if (dq?.questions?.length && (job.data_compliance || []).some((x) => x.demographic_data_consent_applies)) {
+    q.push({ l: "Demographic data consent", r: 1, k: "consent_demographic", t: "C", f: [{ n: "gdpr_demographic_data_consent_given", ty: "checkbox", o: [] }] });
+  }
+  // Escolaridade (school--0 / degree--0 na página). "education_required" = escola e grau obrigatórios.
+  if (/^education_(required|optional)$/.test(job.education || "")) {
+    const r = job.education === "education_required" ? 1 : 0;
+    q.push({ l: "School", r, k: "school", t: "P", f: [{ n: "school--0", ty: "edu_school", o: [] }] });
+    q.push({ l: "Degree", r, k: "edu_degree", t: "P", f: [{ n: "degree--0", ty: "multi_value_single_select", o: GH_DEGREES }] });
+  }
   // Só interessa o que é obrigatório ou que o perfil preenche bem (LinkedIn, site, carta...).
   return {
     v: 1, ats: "greenhouse",
@@ -191,6 +266,45 @@ export function ghSpec(job, { board, id } = {}) {
 
 // ---------- Classificação (no robô diário, sem conhecer a pessoa) ----------
 // oc: "form" (sai em 1 clique pela extensão) | null; need: respostas prontas que a vaga usa; mm: a vaga pede algo de fora da Irlanda.
+// ---------- Leitura do formulário (Workable, apply.workable.com/api/v1/jobs/<shortcode>/form) ----------
+// Mesmo formato do ghSpec. Campos do sistema têm id fixo (firstname, resume…); perguntas da empresa são QA_<n> / CA_<n>.
+// O nome do campo (n) é o "name"/"data-ui" do campo na página.
+const WK_SYS = {
+  firstname: ["First name", "first_name"], lastname: ["Last name", "last_name"], email: ["Email", "email"], phone: ["Phone", "phone"],
+  address: ["Address", "city"], headline: ["Headline", "current_title"], summary: ["Summary", "profile_summary"],
+  resume: ["Resume", "resume"], cover_letter: ["Cover letter", "cover_letter"],
+};
+export function wkSpec(form, { account, shortcode } = {}) {
+  const q = [];
+  const clean = (l) => String(l || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+  for (const sec of Array.isArray(form) ? form : []) for (const f of sec.fields || []) {
+    const r = f.required ? 1 : 0;
+    if (f.id === "privacy_policy") { q.push({ l: "Privacy policy", r, k: "consent_privacy", t: "C", f: [{ n: "privacy_policy", ty: "checkbox", o: [] }] }); continue; }
+    // Grupos (formação/experiência em blocos) e foto: o StampWise não monta; se forem obrigatórios, a vaga fica manual.
+    if (f.type === "group" || f.id === "avatar") { if (r) q.push({ l: clean(f.label) || f.id, r, k: null, t: "X", f: [{ n: f.id, ty: f.type === "group" ? "group" : "input_file", o: [] }] }); continue; }
+    const sys = WK_SYS[f.id];
+    const single = f.type === "boolean" || f.type === "dropdown" || (f.type === "multiple" && f.singleOption);
+    const ty = f.type === "file" ? "input_file" : f.type === "paragraph" ? "textarea" : single ? "multi_value_single_select" : f.type === "multiple" ? "multi_value_multi_select" : "input_text";
+    const o = f.type === "boolean" ? ["Yes", "No"] : (f.options || f.choices || []).map((c) => String(c?.value ?? c?.body ?? c?.label ?? c).trim()).filter(Boolean).slice(0, 300);
+    const label = clean(f.label) || sys?.[0] || f.id;
+    const { key, tier } = sys ? { key: sys[1], tier: "P" } : classifyLabel(label);
+    q.push({ l: label, r, k: key, t: tier, f: [{ n: f.id, ty, o, ...(f.type === "boolean" ? { b: 1 } : {}) }] });
+  }
+  return {
+    v: 1, ats: "workable",
+    url: account && shortcode ? `https://apply.workable.com/${encodeURIComponent(account)}/j/${encodeURIComponent(shortcode)}/apply/` : null,
+    q: q.filter((x) => x.r || x.t === "P"),
+  };
+}
+// Chave da vaga na fila (a mesma vaga nunca vai duas vezes): gh:<board>:<id> ou wk:<conta>:<shortcode>.
+export function queueKey(job) {
+  const u = String(job.url || job.apply_url || "");
+  let m = u.match(/apply\.workable\.com\/([^/?#]+)\/j\/([A-Z0-9]+)/i);
+  if (m) return `wk:${m[1].toLowerCase()}:${m[2].toUpperCase()}`;
+  m = u.match(/greenhouse\.io\/(?:embed\/job_app\?for=|)([^/?&#]+)(?:\/jobs\/|&token=)(\d+)/);
+  return m ? `gh:${m[1].toLowerCase()}:${m[2]}` : null;
+}
+
 export function classifySpec(spec) {
   const need = new Set(), unm = [];
   let mm = false, llm = 0;
@@ -286,8 +400,9 @@ export function pickOption(key, options, A = {}, label = "", ctx = {}) {
     case "remote_pref": return !A.remote_pref ? null : A.remote_pref === "remote" ? yes() : no();
     case "how_heard": {
       if (!A.how_heard) return null;
-      const want = { job_board: /job board|job site|online job|indeed|irishjobs|^website$/i, company_site: /career(s)? (page|site|website)|company website|website/i, linkedin: /linkedin/i, friend: /friend|referral|word of mouth/i }[A.how_heard] || /^other/i;
-      return find(want) ?? find(/job board|career(s)? (page|site)|company website|website/i) ?? find(/^other/i);
+      // "Site de vagas" genérico primeiro; nunca um site com nome (Indeed, IrishJobs) por onde a pessoa não passou.
+      const want = { job_board: /job ?board|job site|online job|jobs? (website|portal)|^website$/i, company_site: /career(s)? (page|site|website|portal)|company website|website/i, linkedin: /linkedin/i, friend: /friend|referral|word of mouth/i }[A.how_heard] || /^other/i;
+      return find(want) ?? find(/job ?board|career(s)? (page|site|portal)|company website|website/i) ?? find(/^other/i);
     }
     case "notice": return A.notice ? find(NOTICE_RE[A.notice] || new RegExp(esc(A.notice), "i")) : null;
     case "start_date": return A.notice ? find(NOTICE_RE[A.notice] || /immediate/i) ?? find(/asap|as soon as possible|immediate/i) : null;
@@ -295,6 +410,14 @@ export function pickOption(key, options, A = {}, label = "", ctx = {}) {
       if (!A.degree) return null;
       if (yes() && no()) return ["bachelor", "master", "phd"].includes(A.degree) ? yes() : no();
       return find(DEGREE_RE[A.degree] || /other/i) ?? find(/^other/i);
+    case "edu_degree": {
+      // Grau do Greenhouse pelo nível confirmado nas respostas prontas; MBA só se o curso do perfil for MBA.
+      const lvl = A.degree;
+      if (!lvl || lvl === "none") return null;
+      if (lvl === "master" && /\bmba\b|business administration/i.test(ctx.eduText || "") && !/\bmsc\b|science/i.test(ctx.eduText || "")) return find(/m\.?b\.?a/i) ?? find(/^master'?s/i);
+      const want = { phd: /ph\.?d|doctor of philosophy/i, master: /^master'?s/i, bachelor: /^bachelor/i, secondary: /^high school|secondary/i, vocational: /^associate/i }[lvl];
+      return (want && find(want)) ?? (lvl === "master" ? find(/^master/i) : null) ?? (lvl === "vocational" ? find(/^other$/i) : null);
+    }
     case "school": return find(/not listed|^other/i);
     case "field_of_study": return find(/not listed|^other/i);
     case "student_status": return yn(Boolean(A.student));
@@ -334,7 +457,8 @@ export function resolveSpec(spec, ctx = {}) {
   const workedHere = company ? exp.some((e) => norm(e.company).includes(company.split(" ")[0])) : false;
   const loc = String(per.location || "").trim();
   const city = loc.split(",")[0].replace(/\s+\d+$/, "").trim() || "Dublin";
-  const edu = (P.education || [])[0] || {};
+  const edu = topEducation(P) || (P.education || [])[0] || {};
+  const eduText = `${edu.degree || ""} ${edu.school || ""}`;
   const salaryText = A.salary_year ? `€${Number(A.salary_year).toLocaleString("en-IE")} per year` : A.salary_hour ? `€${A.salary_hour} per hour` : "";
   const NOTICE_TXT = { immediately: "Immediately available", "1 week": "1 week", "2 weeks": "2 weeks", "1 month": "1 month", "2 months": "2 months", "3 months": "3 months" };
   const text = {
@@ -344,7 +468,7 @@ export function resolveSpec(spec, ctx = {}) {
     school: edu.school, field_of_study: edu.degree, graduation: edu.end, salary: salaryText, notice: NOTICE_TXT[A.notice] || "",
     start_date: A.start_date || (A.notice === "immediately" ? "Immediately" : A.notice ? `After ${A.notice} notice` : ""),
     work_auth_type: VISA_NAME[A.visa] || "", timezone: "GMT (Dublin)", conditional_followup: "N/A", how_heard: { job_board: "Job board", company_site: "Company website", linkedin: "LinkedIn", friend: "Friend" }[A.how_heard] || "",
-    languages: langs.join(", "), degree: edu.degree, visa_expiry: A.visa_expiry || "", pronouns: "Prefer not to say", eeo: "Prefer not to say",
+    languages: langs.join(", "), degree: edu.degree, profile_summary: String(P.summary || per.summary || "").trim(), visa_expiry: A.visa_expiry || "", pronouns: "Prefer not to say", eeo: "Prefer not to say",
   };
   const fills = [], missing = [];
   let skipped = 0;
@@ -353,27 +477,33 @@ export function resolveSpec(spec, ctx = {}) {
     for (const f of q.f.length ? q.f : [{ n: null, ty: "input_text", o: [] }]) {
       const opts = f.o || [];
       // Arquivos (o campo de texto alternativo ao arquivo fica em branco)
-      if ((q.k === "resume" || q.k === "cover_letter") && f.ty !== "input_file") continue;
+      if ((q.k === "resume" || q.k === "cover_letter") && f.ty !== "input_file" && (q.k === "resume" || q.f.some((x) => x.ty === "input_file"))) continue;
       if (f.ty === "input_file") {
-        if (q.k === "resume" || /resume|cv/i.test(q.l)) fills.push({ n: f.n, ty: "file", v: "cv", l: q.l, k: "resume", src: "cv" });
-        else if (q.k === "cover_letter" || /cover/i.test(q.l)) fills.push({ n: f.n, ty: "file", v: "letter", l: q.l, k: "cover_letter", src: "letter" });
+        if (q.k === "resume" || /resume|cv/i.test(q.l)) fills.push({ n: f.n, ty: "file", v: "cv", l: q.l, k: "resume", src: "cv", r: q.r ? 1 : 0 });
+        else if (q.k === "cover_letter" || /cover/i.test(q.l)) fills.push({ n: f.n, ty: "file", v: "letter", l: q.l, k: "cover_letter", src: "letter", r: q.r ? 1 : 0 });
         else if (q.r) miss(q, "texts");
         continue;
       }
-      if (f.ty === "textarea" && q.k === "cover_letter") { if (ctx.letter) fills.push({ n: f.n, ty: "textarea", v: ctx.letter, l: q.l, k: q.k, src: "letter" }); continue; }
+      if (f.ty === "textarea" && q.k === "cover_letter") { if (ctx.letter) fills.push({ n: f.n, ty: "textarea", v: ctx.letter, l: q.l, k: q.k, src: "letter", r: q.r ? 1 : 0 }); continue; }
+      // Escola do Greenhouse: busca na lista deles pelo nome que está no perfil (nunca inventa; "Other" só se a lista oferecer).
+      if (f.ty === "edu_school") {
+        if (edu.school) fills.push({ n: f.n, ty: "school", v: String(edu.school), l: q.l, k: q.k, src: "profile", r: q.r ? 1 : 0 });
+        else if (q.r) miss(q, "profile_education"); else skipped++;
+        continue;
+      }
       let v = null, src = "answers";
-      if ((q.k === "pronouns" || q.k === "eeo") && !opts.length) { fills.push({ n: f.n, ty: "text", v: "Prefer not to say", l: q.l, k: q.k, src: "eeo" }); continue; }
+      if ((q.k === "pronouns" || q.k === "eeo") && !opts.length) { fills.push({ n: f.n, ty: "text", v: "Prefer not to say", l: q.l, k: q.k, src: "eeo", r: q.r ? 1 : 0 }); continue; }
       if (q.t === "L" || !q.k) {
         const saved = ctx.texts?.[norm(q.l)];
         const r = saved ? { answer: saved, source: "saved" } : ctx.answerQuestion?.({ label: q.l, type: f.ty, options: opts }, P, ctx.job, ctx.letter);
         if (r?.answer && (!opts.length || opts.includes(r.answer))) { v = r.answer; src = r.source || "cv"; }
       } else if (opts.length) {
-        v = pickOption(q.k, opts, A, q.l, { workedHere, languages: langs, dec: q.dec, city });
+        v = pickOption(q.k, opts, A, q.l, { workedHere, languages: langs, dec: q.dec, city, eduText });
         src = q.t === "E" ? "eeo" : q.t === "P" ? "profile" : "answers";
       } else if (q.k in text) {
         v = text[q.k]; src = q.t === "P" ? "profile" : "answers";
       } else if (q.t === "C" && f.ty === "checkbox") {
-        v = A.consent_privacy ? true : null;
+        v = (q.k === "consent_demographic" ? A.consent_demographic === true : q.k === "consent_recording" ? A.consent_recording === true : A.consent_privacy === true) ? true : null;
       } else if (["work_auth", "needs_sponsorship", "based_in_ireland", "relocate", "onsite_ok", "driving", "age_18", "criminal", "relatives", "gov_official", "restrictive_covenants", "outside_business", "export_control", "prev_employed_here", "background_check", "shifts_ok"].includes(q.k)) {
         // pergunta sim/não em texto livre
         const b = q.k === "work_auth" ? (foreignOnly(q.l) ? A.work_abroad : A.work_auth) : q.k === "needs_sponsorship" ? (/future|now or/.test(norm(q.l)) ? A.sponsor_future || A.sponsor_now : A.sponsor_now) : q.k === "based_in_ireland" ? !foreignOnly(q.l)
@@ -383,7 +513,7 @@ export function resolveSpec(spec, ctx = {}) {
       }
       if (v == null || v === "") { if (q.r) miss(q); else skipped++; continue; }
       const multi = /multi_select/.test(f.ty || "");
-      fills.push({ n: f.n, ty: opts.length ? (multi ? "multi" : "select") : f.ty === "checkbox" ? "checkbox" : f.ty === "textarea" ? "textarea" : q.k === "city" && q.l === "Location" ? "location" : "text", v: multi && typeof v === "string" ? [v] : v, l: q.l, k: q.k, src });
+      fills.push({ n: f.n, ty: opts.length ? (multi ? "multi" : "select") : f.ty === "checkbox" ? "checkbox" : f.ty === "textarea" ? "textarea" : q.k === "city" && q.l === "Location" ? "location" : "text", v: multi && typeof v === "string" ? [v] : v, l: q.l, k: q.k, src, r: q.r ? 1 : 0 });
     }
   }
   return { fills, missing, skipped };
@@ -391,8 +521,10 @@ export function resolveSpec(spec, ctx = {}) {
 
 // Situação da vaga para o Turbo (a partir do índice do feed, antes de baixar o formulário).
 // Devolve { ok, why, needs: [chaves que faltam] }.
-export function laneOf(job, { answers = {}, ext = false, server = false } = {}) {
+// auto = index.auto do feed ({ greenhouse: true, workable: true }): chave de desligar por plataforma, sem nova versão do app.
+export function laneOf(job, { answers = {}, ext = false, server = false, auto = null } = {}) {
   if (job.apply_email && server) return { ok: true, lane: "email" };
+  if (job.oc === "form" && auto && job.ats && auto[job.ats] === false) return { ok: false, why: "O envio automático nesta plataforma está pausado. Use “Abrir e preencher”.", needs: [] };
   if (job.oc !== "form") return { ok: false, why: job.mm ? "A vaga pede alguém de fora da Irlanda" : job.ats === "lever" ? "O site da vaga exige captcha" : job.ats === "smartrecruiters" ? "O formulário desta empresa ainda não foi analisado" : job.ats ? "Pergunta própria da empresa que só você pode responder" : "Candidatura pelo site da empresa (precisa de cadastro)" };
   if (!ext) return { ok: false, why: "Instale a extensão do StampWise para enviar sozinho", needs: [] };
   const needs = (job.need || []).filter((k) => !hasAnswer(k, answers));

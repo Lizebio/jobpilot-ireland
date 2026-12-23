@@ -17,7 +17,7 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
-**Versão atual:** 1.1.1 (envio automático pelo Modo Turbo). A permissão nova `alarms` precisa de justificativa (abaixo).
+**Versão atual:** 1.2.0 (envio automático pelo Modo Turbo no Greenhouse e no Workable). Nenhuma permissão nem site novo em relação à 1.1.x; a permissão `alarms` (desde a 1.1.0) tem justificativa abaixo.
 
 **Resumo (até 132 caracteres):**
 Preenche e envia candidaturas com o seu perfil, CV e carta do StampWise, quando você manda. Salva vagas do LinkedIn e do Indeed.
@@ -28,8 +28,8 @@ Preenche e envia candidaturas com o seu perfil, CV e carta do StampWise, quando 
 >
 > Com a extensão:
 >
-> • Envio em 1 clique: no Modo Turbo do StampWise, você escolhe as vagas e clica em Enviar. A extensão abre cada formulário (Greenhouse) numa janela separada, preenche com o seu perfil e as respostas que você deixou prontas, anexa o CV e a carta da vaga e envia. Só marca “enviada” quando a empresa mostra a página de confirmação.
-> • Em outros sites de candidatura (Lever, Ashby, Workable, SmartRecruiters, Workday…), preenche o formulário para você conferir e enviar.
+> • Envio em 1 clique: no Modo Turbo do StampWise, você escolhe as vagas e clica em Enviar. A extensão abre cada formulário (Greenhouse e Workable) numa janela separada, preenche com o seu perfil e as respostas que você deixou prontas, anexa o CV e a carta da vaga e envia. Só marca “enviada” quando a empresa mostra a página de confirmação.
+> • Em outros sites de candidatura (Lever, Ashby, SmartRecruiters, Workday…), preenche o formulário para você conferir e enviar.
 > • Anexa o CV e a carta em PDF que o StampWise fez para aquela vaga.
 > • Captura vagas com um clique no LinkedIn, Indeed, IrishJobs, Jobs.ie, Publicjobs, Glassdoor e outros, e leva para o seu painel no StampWise.
 >
@@ -67,7 +67,7 @@ Ajudar a pessoa a se candidatar a vagas de emprego: preencher (e, quando ela man
 | `activeTab` | Quando a pessoa clica em "Preencher" ou "Capturar vaga" no botão da extensão, ler e preencher só a aba aberta naquele momento. |
 | `alarms` | A fila de envio do Modo Turbo: espera entre um envio e outro (de 25 a 60 segundos) e prazos para dar como “não confirmada” uma candidatura sem página de confirmação. O service worker do Chrome não mantém timers. |
 | `scripting` | Junto com `activeTab`, colocar o preenchimento na aba atual quando o site de vagas não está na lista fixa. |
-| Acesso a sites (content scripts) | Os sites de candidatura e de vagas da lista (Greenhouse, Lever, LinkedIn Jobs, IrishJobs…) para mostrar o botão e preencher o formulário; o site do StampWise para receber o perfil e o CV que a pessoa escolheu enviar. |
+| Acesso a sites (content scripts) | Os sites de candidatura e de vagas da lista (Greenhouse, Lever, LinkedIn Jobs, IrishJobs…) para mostrar o botão e preencher o formulário; o site do StampWise para receber o perfil e o CV que a pessoa escolheu enviar. `localhost` e `127.0.0.1` servem só para desenvolvimento: a versão instalada pela loja (com `update_url`) ignora esses endereços. |
 
 **Código remoto:** Não. Todo o código está no pacote.
 

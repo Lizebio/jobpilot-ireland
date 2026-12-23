@@ -89,3 +89,78 @@ test("pausa e a vista para o app não leva as respostas", () => {
   assert.equal(Q.next(s, T0), null);
   assert.equal(Q.view(s).items[0].fills, undefined);
 });
+
+// ---------- 1.2.0 ----------
+const co = (n, company, from = 1, host = "greenhouse") => items(n, from).map((x) => ({ ...x, company, ...(host === "workable" ? { key: `wk:acme:${x.id}`, url: `https://apply.workable.com/acme/j/ABC${x.id}/apply/` } : host === "sr" ? { key: `sr:acme:${x.id}`, url: `https://jobs.smartrecruiters.com/Acme/${x.id}` } : {}) }));
+
+test("item esperando a pessoa (fora das 3 primeiras) não segura a fila; no máximo 3 abertos esperando", () => {
+  const s = Q.init({ reviewed: 3, auto: false, gapMs: 0 }); Q.add(s, items(5), { now: T0 });
+  const a = Q.next(s, T0); assert.equal(a.mode, "review");
+  Q.report(s, a.id, { ev: "filled", missing: [] }, T0);
+  assert.equal(a.st, "review"); assert.ok(a.rel, "liberado");
+  const b = Q.next(s, T0 + 1); assert.equal(b.id, "2", "a fila segue");
+  Q.report(s, b.id, { ev: "filled", missing: [] }, T0 + 1);
+  const c = Q.next(s, T0 + 2); Q.report(s, c.id, { ev: "filled", missing: [] }, T0 + 2);
+  assert.equal(Q.next(s, T0 + 3), null, "3 formulários abertos esperando: para até a pessoa resolver");
+  Q.report(s, a.id, { ev: "submitting" }, T0 + 4); Q.report(s, a.id, { ev: "sent", proof: {} }, T0 + 5);
+  assert.equal(a.st, "sent");
+  assert.equal(Q.next(s, T0 + 6).id, "4");
+  Q.tick(s, T0 + Q.REVIEW_MS + 10);
+  assert.equal(b.st, "needs_you"); assert.equal(b.why, "review_timeout");
+  // Nas 3 primeiras (aprendizado), continua um de cada vez.
+  const l = Q.init({ auto: true, gapMs: 0 }); Q.add(l, items(2), { now: T0 });
+  const f = Q.next(l, T0); Q.report(l, f.id, { ev: "filled", missing: [] }, T0);
+  assert.ok(!f.rel); assert.equal(Q.next(l, T0 + 1), null);
+});
+
+test("limite diário conta pelo dia do relógio da pessoa", () => {
+  // 23:30 em Dublin no inverno (UTC+0) e 23:30 em São Paulo (UTC-3 = 02:30 UTC do dia seguinte)
+  assert.equal(Q.day(Date.parse("2026-12-23T23:30:00Z"), 0), "2026-12-23");
+  assert.equal(Q.day(Date.parse("2026-12-24T02:30:00Z"), 180), "2026-12-23");
+  assert.equal(Q.day(Date.parse("2026-07-01T23:30:00Z"), -60), "2026-07-02", "Dublin no verão (UTC+1)");
+  const s = Q.init({ reviewed: 3, auto: true, cap: 1, gapMs: 0 });
+  Q.add(s, items(2), { now: T0, tzo: 180 });
+  const late = Date.parse("2026-12-24T01:00:00Z"); // 22:00 do dia 23 em São Paulo
+  sendOne(s, late);
+  assert.equal(Q.next(s, late + 1000), null, "mesmo dia local: limite atingido");
+  assert.ok(Q.next(s, Date.parse("2026-12-24T03:01:00Z")), "virou o dia local: libera");
+});
+
+test("no máximo 2 candidaturas por empresa em 30 dias (enviadas + na fila)", () => {
+  const s = Q.init({ reviewed: 3, auto: true, gapMs: 0 });
+  const r = Q.add(s, co(3, "Acme Ltd"), { now: T0 });
+  assert.deepEqual(r.added, ["1", "2"]); assert.deepEqual(r.refused, [{ id: "3", why: "company_limit" }]);
+  assert.deepEqual(Q.add(s, co(1, "ACME", 9), { now: T0 }).refused, [{ id: "9", why: "company_limit" }], "mesmo nome escrito diferente");
+  assert.deepEqual(Q.add(s, co(1, "Other Co", 10), { now: T0 }).added, ["10"]);
+  sendOne(s, T0); sendOne(s, T0);
+  assert.equal(s.ledger["gh:acme:1"].co, "acme");
+  Q.resolve(s, "10", "skip");
+  assert.deepEqual(Q.add(s, co(1, "Acme", 20), { now: T0 + 10 * 864e5 }).refused[0].why, "company_limit");
+  assert.deepEqual(Q.add(s, co(1, "Acme", 21), { now: T0 + 31 * 864e5 }).added, ["21"], "depois de 30 dias, pode de novo");
+});
+
+test("formulário longo: 'ainda preenchendo' estende o prazo, até 6 min", () => {
+  const s = Q.init({ reviewed: 3, auto: true }); Q.add(s, items(1), { now: T0 });
+  const it = Q.next(s, T0); Q.report(s, it.id, { ev: "filling" }, T0);
+  Q.report(s, it.id, { ev: "progress" }, T0 + 100e3);
+  assert.equal(it.deadline, T0 + 220e3);
+  Q.tick(s, T0 + 150e3); assert.equal(it.st, "filling", "não venceu: o formulário avisou que segue preenchendo");
+  for (let t = 200e3; t <= 500e3; t += 60e3) Q.report(s, it.id, { ev: "progress" }, T0 + t);
+  assert.equal(it.deadline, T0 + Q.OPEN_MAX, "teto de 6 min");
+  Q.tick(s, T0 + Q.OPEN_MAX + 1); assert.equal(it.st, "needs_you");
+});
+
+test("plataforma nova começa conferida pela pessoa; SmartRecruiters sempre a pessoa clica em Enviar", () => {
+  const s = Q.init({ reviewed: 5, auto: true, gapMs: 0 });
+  Q.add(s, [...co(1, "A", 1, "workable"), ...co(1, "B", 2), ...co(1, "C", 3, "sr")], { now: T0 });
+  const w = Q.next(s, T0); assert.equal(w.ats, "workable"); assert.equal(w.mode, "review", "Workable: 0 conferidas");
+  Q.report(s, w.id, { ev: "filled", missing: [] }, T0); assert.ok(!w.rel, "aprendizado do Workable: um de cada vez");
+  Q.report(s, w.id, { ev: "submitting" }, T0); Q.report(s, w.id, { ev: "sent", proof: {} }, T0);
+  assert.equal(s.rev.workable, 1); assert.equal(s.reviewed, 5);
+  const g = Q.next(s, T0 + 1); assert.equal(g.ats, "greenhouse"); assert.equal(g.mode, "auto");
+  Q.report(s, g.id, { ev: "filled", missing: [] }, T0 + 1); Q.report(s, g.id, { ev: "submitting" }, T0 + 1); Q.report(s, g.id, { ev: "sent", proof: {} }, T0 + 1);
+  const sr = Q.next(s, T0 + 2); assert.equal(sr.ats, "smartrecruiters"); assert.ok(sr.assist); assert.equal(sr.mode, "review");
+  Q.report(s, sr.id, { ev: "filled", missing: [] }, T0 + 2); assert.ok(sr.rel, "SmartRecruiters não segura a fila");
+  const s2 = Q.init({ reviewed: 0, rev: { smartrecruiters: 50 }, auto: true }); Q.add(s2, co(1, "C", 1, "sr"), { now: T0 });
+  assert.equal(Q.next(s2, T0).mode, "review", "nunca automático");
+});

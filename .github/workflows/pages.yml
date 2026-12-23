@@ -35,7 +35,7 @@ jobs:
             echo "Busca falhou: reaproveitando o feed publicado ontem."
             mkdir -p feed-out
             base="https://lizebio.github.io/jobpilot-ireland/feed"
-            curl -sf "$base/index.json" -o feed-out/index.json || true; curl -sf "$base/meta.json" -o feed-out/meta.json || true; for i in $(seq 0 15); do curl -sf "$base/d-$i.json" -o "feed-out/d-$i.json"; done || true
+            curl -sf "$base/index.json" -o feed-out/index.json || true; curl -sf "$base/meta.json" -o feed-out/meta.json || true; for i in $(seq 0 15); do curl -sf "$base/d-$i.json" -o "feed-out/d-$i.json"; curl -sf "$base/f-$i.json" -o "feed-out/f-$i.json" || true; done || true
           fi
       - run: FEED_SRC=feed-out bash scripts/build-pages.sh _site
       - uses: actions/configure-pages@v5

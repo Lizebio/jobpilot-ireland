@@ -2,7 +2,9 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { startServer, sampleProfile } from "./helpers.js";
 import { makeFeedProvider } from "../src/providers/index.js";
-import { searchFeed, sectorOf, inIreland, pickApplyEmail } from "../src/feed.js";
+import { searchFeed, sectorOf, inIreland, pickApplyEmail, PLATFORMS, buildFeed, addForms, splitFeed, shardOf } from "../src/feed.js";
+import { wkSpec, classifySpec } from "../src/oneclick.js";
+import fs from "node:fs";
 
 const uniq = () => `a${Date.now()}${Math.random().toString(36).slice(2, 7)}@test.ie`;
 // Abre o link de confirmação que chegou no e-mail (quando o envio de e-mails está ligado).
@@ -207,5 +209,46 @@ describe("envio automático por e-mail", () => {
       assert.equal((await req("GET", `/api/applications/${id}`)).json.send.code, "nomail");
       assert.equal((await req("POST", `/api/applications/${id}/send`)).status, 400);
     } finally { srv.stop(); }
+  });
+});
+
+describe("feed: Irlanda de verdade e Workable", () => {
+  test("Irlanda: aceita cidades irlandesas; recusa Irlanda do Norte e as Dublins dos EUA", () => {
+    for (const l of ["Dublin, Ireland", "Cork, Co. Cork", "Remote, Ireland", "Dublin 2, IE", "Clonee / County Meath / Ireland", "London, UK; Dublin, Ireland", "Belfast or Dublin", "Lismore, Co. Waterford", "Ireland - Letterkenny | Hybrid"])
+      assert.ok(inIreland(l), l);
+    for (const l of ["New York", "Dublin, OH", "Dublin, Ohio", "Dublin, CA (HQ)", "US-CA-Dublin", "Dublin, GA, United States", "Waterford, MI", "Belfast, Northern Ireland", "Newry, Northern Ireland, United Kingdom",
+      "Derry, UK", "Banbridge / Northern Ireland / United Kingdom / Banbridge, United Kingdom", "Remote (i.e. anywhere)", "Waterford, New Jersey, United States"])
+      assert.ok(!inIreland(l), l);
+  });
+  test("Workable: lista do widget público, só vagas na Irlanda, formulário guardado para o app", async () => {
+    const FORMS = JSON.parse(fs.readFileSync(new URL("./fixtures/workable/forms.json", import.meta.url)));
+    const form = FORMS["wk-yugo-0CDA6985AD"];
+    const widget = { name: "Yugo", jobs: [
+      { title: "Night Service Assistant", shortcode: "0CDA6985AD", city: "Cork", state: "County Cork", country: "Ireland", locations: [{ city: "Cork", region: "County Cork", country: "Ireland", countryCode: "IE", hidden: false }], description: "<p>Nights in Cork</p>", published_on: "2026-12-20" },
+      { title: "Cashier - Dublin", shortcode: "1111111111", city: "Dublin", state: "California", country: "United States", locations: [{ city: "Dublin", region: "California", country: "United States", countryCode: "US" }], description: "x" },
+      { title: "Housekeeper", shortcode: "2222222222", city: "Belfast", state: "Northern Ireland", country: "United Kingdom", locations: [], description: "x" },
+    ] };
+    const calls = [];
+    const get = async (u) => { calls.push(u); if (u.includes("/widget/accounts/yugo")) return widget; if (u.endsWith("/jobs/0CDA6985AD/form")) return form; throw new Error("404 " + u); };
+    const feed = await buildFeed(get, { companies: [["workable", "yugo", "Yugo"]], wkGapMs: 0 });
+    assert.deepEqual(feed.jobs.map((j) => j.id), ["wk-yugo-0CDA6985AD"]);
+    const j = feed.jobs[0];
+    assert.equal(j.url, "https://apply.workable.com/yugo/j/0CDA6985AD/"); assert.equal(j.ats, "workable"); assert.match(j.description, /Nights in Cork/);
+    await addForms(feed, get, { wkSpec, classifySpec, ghSpec: () => ({ q: [] }), wkGapMs: 0 });
+    assert.equal(j.oc, "form"); assert.ok(j.need.includes("work"));
+    const { forms, index } = splitFeed(feed);
+    const spec = forms[shardOf(j.id)][j.id];
+    assert.equal(spec.ats, "workable"); assert.equal(spec.url, "https://apply.workable.com/yugo/j/0CDA6985AD/apply/");
+    assert.ok(spec.q.some((q) => q.k === "resume") && spec.q.some((q) => q.k === "how_heard"));
+    assert.equal(index.jobs[0].oc, "form");
+    assert.ok(typeof PLATFORMS.workable.list === "function");
+  });
+  test("lista de boards: só plataformas conhecidas, sem repetidos, com a atribuição da fonte aberta", () => {
+    const d = JSON.parse(fs.readFileSync(new URL("../scripts/boards-ie.json", import.meta.url)));
+    assert.match(d._source, /CC BY 4\.0/);
+    assert.ok(d.boards.length > 100);
+    const seen = new Set();
+    for (const [p, s, n] of d.boards) { assert.ok(PLATFORMS[p], p); assert.ok(s && n && !/function/.test(n)); const k = `${p}:${s.toLowerCase()}`; assert.ok(!seen.has(k), k); seen.add(k); }
+    for (const bad of ["workable:aureol-global-connections", "workable:toloka-ai", "lever:jobgether", "workable:next-job-abroad"]) assert.ok(!seen.has(bad), bad);
   });
 });

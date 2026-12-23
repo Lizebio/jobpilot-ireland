@@ -2,6 +2,7 @@
 // e cuida da fila de envio automático (regras em queue.js; o formulário em runner.js).
 importScripts("queue.js");
 const Q = globalThis.SWQ;
+const QUEUE_URL = /^https:\/\/(([a-z0-9-]+\.)*greenhouse\.io|apply\.workable\.com|jobs\.smartrecruiters\.com)\//;
 const APP_DEFAULT = "https://lizebio.github.io/jobpilot-ireland/";
 const appUrl = async () => (await chrome.storage.local.get("appUrl")).appUrl || APP_DEFAULT;
 
@@ -111,11 +112,11 @@ async function onRunner(m, tab) {
     Q.report(s, id, m);
     if (!it) return { ok: false };
     if (m.ev === "submitting") return { ok: it.st === "submitting" && (!before.sub || before.st === "needs_code") };
-    if (m.ev === "filled") return { go: it.st === "armed" ? "submit" : it.st === "review" ? "review" : null };
+    if (m.ev === "filled") return { go: it.st === "armed" ? "submit" : it.st === "review" ? "review" : null, rel: !!it.rel, assist: !!it.assist, ats: it.ats };
     return { ok: true, st: it.st };
   });
   if (m.ev === "sent") setTimeout(() => closeTab(id), 4000);
-  if (["sent", "code", "error"].includes(m.ev) || r.go === null) pump();
+  if (["sent", "code", "error"].includes(m.ev) || r.go === null || r.rel) pump();
   if (m.ev === "filled" && r.go === null || m.ev === "code" || m.ev === "error") focusTab(tab);
   return r;
 }
@@ -126,9 +127,10 @@ async function focusTab(tab) {
 
 async function onApp(m) {
   if (m.type === "q-add") {
-    const items = (m.items || []).filter((x) => x?.id && x.key && /^https:\/\/([a-z0-9-]+\.)*greenhouse\.io\//.test(x.url || ""));
+    // Só formulários que a extensão sabe preencher: Greenhouse e Workable (envio) e SmartRecruiters (a pessoa clica em Enviar).
+    const items = (m.items || []).filter((x) => x?.id && x.key && QUEUE_URL.test(x.url || ""));
     for (const x of items) if (x.files) await chrome.storage.local.set({ [fileKey(x.id)]: x.files });
-    const r = await withQ((s) => Q.add(s, items.map(({ files, ...x }) => ({ ...x, hasFiles: !!files })), { cap: m.cap, auto: m.auto }));
+    const r = await withQ((s) => Q.add(s, items.map(({ files, ...x }) => ({ ...x, hasFiles: !!files })), { cap: m.cap, auto: m.auto, tzo: m.tzo ?? new Date().getTimezoneOffset() }));
     for (const x of r.refused) if (!r.added.includes(x.id)) chrome.storage.local.remove(fileKey(x.id));
     pump();
     return { ok: true, ...r };

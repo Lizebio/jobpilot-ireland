@@ -3,12 +3,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ghSpec, classifySpec, resolveSpec, laneOf, hasAnswer, pickOption, classifyLabel, VISA_DEFAULTS } from "../src/oneclick.js";
+import { ghSpec, classifySpec, resolveSpec, laneOf, hasAnswer, pickOption, classifyLabel, VISA_DEFAULTS, wkSpec, queueKey, suggestAnswers, defaultAnswers, SUGGEST_NEVER, educationLevel, topEducation, GH_DEGREES } from "../src/oneclick.js";
 import { SAMPLE_PROFILE } from "../public/sample-profile.js";
 
 const FORMS = JSON.parse(fs.readFileSync(new URL("./fixtures/greenhouse-forms.json", import.meta.url)));
 const specs = Object.entries(FORMS).map(([id, j]) => { const [, board, jid] = id.match(/^gh-(.+)-(\d+)$/); return { id, board, spec: ghSpec(j, { board, id: jid }), title: j.title }; });
-const FULL = { notice: "1 month", salary_year: 45000, how_heard: "job_board", declarations: true, consent_privacy: true, consent_recording: false, criminal: "no", degree: "bachelor", driving: false, age_18: true, background_check: true, shifts_ok: true, job_travel: true, job_conditions: false, relocate: false, onsite_ok: true, remote_pref: "hybrid", ai_usage: "some", internship: false, postal_code: "D08 X1Y2" };
+const FULL = { notice: "1 month", salary_year: 45000, how_heard: "job_board", declarations: true, consent_privacy: true, consent_demographic: true, consent_recording: false, criminal: "no", degree: "bachelor", driving: false, age_18: true, background_check: true, shifts_ok: true, job_travel: true, job_conditions: false, relocate: false, onsite_ok: true, remote_pref: "hybrid", ai_usage: "some", internship: false, postal_code: "D08 X1Y2" };
 const persona = (visa) => ({ visa, ...VISA_DEFAULTS[visa], ...FULL });
 const profile = structuredClone(SAMPLE_PROFILE);
 const ctx = (answers, company = "Acme") => ({ profile, answers, job: { company, title: "Role" }, letter: "Dear Hiring Team,\n…" });
@@ -118,4 +118,102 @@ test("vaga no Turbo: precisa da extensão e de todas as respostas prontas que el
   assert.equal(hasAnswer("work", {}), false);
   assert.equal(classifyLabel("Will you now or in the future require visa sponsorship?").key, "needs_sponsorship");
   assert.equal(classifyLabel("Are you legally eligible to work in Ireland without sponsorship?").key, "work_auth");
+});
+
+// ---------- 1.2.0: escolaridade, consentimento de diversidade, sugestões, Workable ----------
+const base = Object.values(FORMS)[0];
+test("escolaridade do Greenhouse: escola do perfil (nunca inventada) e grau pelo nível confirmado", () => {
+  const spec = ghSpec({ ...base, education: "education_required" }, { board: "stripe", id: "1" });
+  const school = spec.q.find((q) => q.k === "school"), degree = spec.q.find((q) => q.k === "edu_degree");
+  assert.equal(school.f[0].n, "school--0"); assert.equal(school.r, 1);
+  assert.deepEqual(degree.f[0].o, GH_DEGREES);
+  assert.equal(classifySpec(spec).oc, "form"); assert.ok(classifySpec(spec).need.includes("degree"));
+  const r = resolveSpec(spec, ctx({ ...persona("stamp1g"), degree: "master" }));
+  assert.deepEqual(r.fills.find((f) => f.n === "school--0"), { n: "school--0", ty: "school", v: "Dublin Business School", l: "School", k: "school", src: "profile", r: 1 });
+  assert.equal(r.fills.find((f) => f.n === "degree--0").v, "Master's Degree");
+  const noEdu = { ...profile, education: [] };
+  const r2 = resolveSpec(spec, { ...ctx(persona("stamp1g")), profile: noEdu });
+  assert.ok(r2.missing.some((m) => m.need === "profile_education"), "sem formação no perfil: fica faltando");
+  assert.ok(!r2.fills.some((f) => f.k === "school"));
+  assert.equal(resolveSpec(spec, ctx({ ...persona("stamp1g"), degree: undefined })).missing.find((m) => m.l === "Degree")?.need, "degree");
+  assert.equal(pickOption("edu_degree", GH_DEGREES, { degree: "bachelor" }), "Bachelor's Degree");
+  assert.equal(pickOption("edu_degree", GH_DEGREES, { degree: "master" }, "", { eduText: "MBA Dublin Business School" }), "Master of Business Administration (M.B.A.)");
+  assert.equal(pickOption("edu_degree", GH_DEGREES, { degree: "phd" }), "Doctor of Philosophy (Ph.D.)");
+  assert.equal(pickOption("edu_degree", GH_DEGREES, { degree: "secondary" }), "High School");
+  assert.equal(pickOption("edu_degree", GH_DEGREES, { degree: "none" }), null);
+  assert.equal(educationLevel("Leaving Certificate"), "secondary"); assert.equal(educationLevel("QQI Level 6 Healthcare"), "vocational");
+  assert.equal(topEducation(profile).level, "master");
+  const opt = ghSpec({ ...base, education: "education_optional" });
+  assert.equal(opt.q.find((q) => q.k === "school").r, 0);
+  assert.equal(resolveSpec(opt, ctx(persona("stamp1g"))).fills.find((f) => f.k === "school").r, 0, "opcional: não segura o envio se falhar");
+});
+
+test("consentimento de dados de diversidade: chave própria, desligado até a pessoa ligar", () => {
+  const dem = specs.find((s) => s.spec.q.some((q) => q.k === "consent_demographic"));
+  assert.ok(dem, "MongoDB/Datadog/Twilio pedem");
+  const q = dem.spec.q.find((x) => x.k === "consent_demographic");
+  assert.equal(q.f[0].n, "gdpr_demographic_data_consent_given"); assert.equal(q.r, 1);
+  assert.ok(classifySpec(dem.spec).need.includes("consent_demographic"));
+  const off = resolveSpec(dem.spec, ctx({ ...persona("stamp4"), consent_demographic: undefined }));
+  assert.ok(off.missing.some((m) => m.need === "consent_demographic"));
+  assert.ok(!off.fills.some((f) => f.k === "consent_demographic"));
+  const on = resolveSpec(dem.spec, ctx({ ...persona("stamp4"), consent_demographic: true }));
+  assert.deepEqual(on.fills.filter((f) => f.k === "consent_demographic").map((f) => [f.n, f.v]), [["gdpr_demographic_data_consent_given", true]]);
+  const g = ghSpec({ ...base, data_compliance: [{ type: "gdpr", requires_consent: true, requires_retention_consent: true, demographic_data_consent_applies: true }], demographic_questions: { questions: [{ id: 1, label: "Gender", required: false, type: "multi_value_single_select", answer_options: [{ label: "I don't wish to answer", decline_to_answer: true }] }] } });
+  assert.deepEqual(g.q.find((x) => x.k === "consent_privacy").f.map((f) => f.n), ["gdpr_consent_given", "gdpr_retention_consent_given"], "o GDPR comum continua separado, uma caixa por consentimento");
+  assert.deepEqual(resolveSpec(g, ctx({ ...persona("stamp4"), consent_demographic: false })).missing.map((m) => m.need).filter((n) => /consent/.test(n)), ["consent_demographic"]);
+  assert.equal(hasAnswer("consent_demographic", { consent_privacy: true }), false, "o consentimento de privacidade não liga o de diversidade");
+});
+
+test("sugestões: só o que vem do perfil/visto, com motivo; consentimentos nunca são sugeridos", () => {
+  const sug = suggestAnswers(profile, {});
+  for (const k of SUGGEST_NEVER) { assert.ok(!(k in sug.values), k); assert.ok(!sug.items.some((i) => i.key === k), k); }
+  assert.ok(!("eeo" in sug.values));
+  assert.equal(sug.values.visa, profile.ireland?.visa || profile.visa || sug.values.visa);
+  assert.equal(sug.values.degree, "master");
+  for (const i of sug.items) { assert.ok(i.why.length > 3, i.key); assert.ok(Array.isArray(i.needs) && i.needs.length, i.key); }
+  assert.ok(sug.items.find((i) => i.key === "sponsor_future").needs.includes("work"));
+  const d = defaultAnswers(profile);
+  for (const k of SUGGEST_NEVER) assert.ok(!(k in d), `padrão sem ${k}`);
+  const answered = suggestAnswers(profile, { visa: "stamp4", how_heard: "linkedin" });
+  assert.ok(!("visa" in answered.values) && !("how_heard" in answered.values), "não sugere por cima do que a pessoa já respondeu");
+});
+
+test("Workable: formulários reais viram a mesma especificação; foto, grupos e anexos extras obrigatórios ficam manuais", () => {
+  const WK = JSON.parse(fs.readFileSync(new URL("./fixtures/workable/forms.json", import.meta.url)));
+  const all = Object.entries(WK).map(([id, f]) => { const [, acc, sc] = id.match(/^wk-(.+)-([A-Z0-9]{10})$/); return { id, spec: wkSpec(f, { account: acc, shortcode: sc }) }; });
+  const by = Object.fromEntries(all.map((x) => [x.id, x.spec]));
+  const y = by["wk-yugo-0CDA6985AD"];
+  assert.equal(y.url, "https://apply.workable.com/yugo/j/0CDA6985AD/apply/");
+  assert.deepEqual(y.q.find((q) => q.k === "first_name").f[0], { n: "firstname", ty: "input_text", o: [] });
+  assert.deepEqual(y.q.find((q) => q.k === "work_auth").f[0].o, ["Yes", "No"]);
+  assert.equal(y.q.find((q) => q.k === "resume").f[0].ty, "input_file");
+  assert.equal(classifySpec(by["wk-calor-careers-7E5F2535AC"]).oc, null, "foto obrigatória");
+  assert.equal(classifySpec(by["wk-sky-handling-partner-9EBF675046"]).oc, null, "passaporte e carteira de motorista obrigatórios");
+  const pp = by["wk-kepak-E2FB6E5CC5"].q.find((q) => q.f[0].n === "privacy_policy");
+  assert.deepEqual([pp.k, pp.t, pp.f[0].ty], ["consent_privacy", "C", "checkbox"]);
+  const gender = by["wk-davy-A93F1C1EFD"].q.find((q) => /gender/i.test(q.l));
+  assert.equal(gender.k, "eeo", "pergunta de gênero não é de gravação");
+  assert.ok(all.filter((x) => classifySpec(x.spec).oc === "form").length >= 12);
+  let ok = 0;
+  for (const { spec } of all) {
+    const r = resolveSpec(spec, ctx({ ...persona("stamp1g"), consent_privacy: true }));
+    for (const f of r.fills) {
+      const o = spec.q.flatMap((q) => q.f).find((x) => x.n === f.n)?.o || [];
+      if (f.ty === "select") assert.ok(o.includes(f.v), `${f.v} não é opção`);
+    }
+    if (classifySpec(spec).oc && r.missing.every((m) => m.need === "texts")) ok++;
+  }
+  assert.ok(ok >= 8, `${ok} prontos fora as respostas escritas`);
+  assert.equal(queueKey({ url: "https://apply.workable.com/yugo/j/0cda6985ad/" }), "wk:yugo:0CDA6985AD");
+  assert.equal(queueKey({ url: "https://job-boards.greenhouse.io/embed/job_app?for=stripe&token=123" }), "gh:stripe:123");
+  assert.equal(queueKey({ url: "https://boards.greenhouse.io/stripe/jobs/123" }), "gh:stripe:123");
+});
+
+test("chave de desligar por plataforma (index.auto do feed)", () => {
+  const job = { oc: "form", ats: "workable", need: [] };
+  assert.equal(laneOf(job, { ext: true, auto: { greenhouse: true, workable: true } }).ok, true);
+  const off = laneOf(job, { ext: true, auto: { greenhouse: true, workable: false } });
+  assert.equal(off.ok, false); assert.match(off.why, /pausado/);
+  assert.equal(laneOf({ ...job, ats: "greenhouse" }, { ext: true, auto: { greenhouse: true } }).ok, true);
 });

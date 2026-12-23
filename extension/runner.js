@@ -1,4 +1,5 @@
-// Envio automático no formulário do Greenhouse, numa janela aberta pela fila do StampWise.
+// Envio automático no formulário do Greenhouse e do Workable, numa janela aberta pela fila do StampWise.
+// SmartRecruiters: só preenche o que dá; quem clica em Enviar é sempre a pessoa.
 // Só age quando o service worker diz que esta aba é de um item da fila; fora disso não faz nada
 // (e o page.js continua com o botão "Preencher" de sempre).
 // Passos: preenche cada campo pelo nome que a API do Greenhouse dá (= id do campo na página),
@@ -6,23 +7,48 @@
 // Nada de truques contra captcha: captcha, código por e-mail ou campo desconhecido = a pessoa resolve.
 (() => {
   if (globalThis.__swRunner) return;
-  if (!/(^|\.)greenhouse\.io$/.test(location.hostname)) { globalThis.__swRunner = Promise.resolve(false); return; }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const SITE = /(^|\.)greenhouse\.io$/.test(location.hostname) ? "gh" : location.hostname === "apply.workable.com" ? "wk" : location.hostname === "jobs.smartrecruiters.com" ? "sr" : null;
+  if (!SITE) { globalThis.__swRunner = Promise.resolve(false); return; }
+  // A janela da fila costuma ficar atrás das outras: com a página escondida, o Chrome segura cada setTimeout em 1 s ou mais
+  // e um formulário longo passava dos 2 min. Esperas curtas usam MessageChannel (não é segurado) e as esperas por
+  // mudança na página usam MutationObserver. O formulário também avisa a fila que segue preenchendo ("progress").
+  const yieldTask = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+  async function sleep(ms) {
+    if (!document.hidden || ms >= 1000) return new Promise((r) => setTimeout(r, ms));
+    const end = performance.now() + Math.min(ms, 400);
+    while (performance.now() < end) await yieldTask();
+  }
   const norm = (s) => String(s || "").toLowerCase().replace(/\*/g, "").replace(/\s+/g, " ").trim();
+  const fold = (s) => norm(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   const alive = () => { try { return Boolean(chrome.runtime?.id); } catch { return false; } };
   const send = async (m) => { if (!alive()) throw new Error("ctx"); return chrome.runtime.sendMessage({ type: "runner", ...m }); };
-  async function waitFor(fn, ms = 3000, step = 150) {
-    const end = Date.now() + ms;
-    for (;;) { let v = null; try { v = fn(); } catch { /* DOM mudando */ } if (v) return v; if (Date.now() > end) return null; await sleep(step); }
+  function waitFor(fn, ms = 3000, step = 150) {
+    return new Promise((resolve) => {
+      let done = false, mo = null, iv = 0, to = 0;
+      const end = (v) => { if (done) return; done = true; mo?.disconnect(); clearInterval(iv); clearTimeout(to); resolve(v); };
+      const check = () => { if (done) return; let v = null; try { v = fn(); } catch { /* DOM mudando */ } if (v) end(v); };
+      check();
+      if (done) return;
+      mo = new MutationObserver(check);
+      mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      iv = setInterval(check, step); // para o que não muda o DOM (ex.: arquivo anexado)
+      to = setTimeout(() => { check(); end(null); }, ms);
+    });
   }
+  let lastBeat = 0;
+  const beat = () => { if (Date.now() - lastBeat < 8000) return; lastBeat = Date.now(); send({ ev: "progress" }).catch(() => {}); };
   const visible = (el) => el && (el.type === "file" || el.getClientRects().length > 0 || el.closest("[class*=select]"));
 
   // ---------- encontrar o campo ----------
-  const FORM = () => document.querySelector("#application-form, form#application_form, form[action*='applications'], form") || document.body;
+  const FORM = () => document.querySelector("#application-form, form#application_form, form[data-ui='application-form'], form[action*='applications'], form") || document.body;
+  const INPUT = "input:not([type=hidden]), textarea, select, [role=combobox]";
   function byId(n) {
     const base = String(n || "").replace(/\[\]$/, "");
     if (!base) return null;
-    return document.getElementById(base) || document.querySelector(`[name="${CSS.escape(n)}"], [name="${CSS.escape(base)}"], [name="job_application[${CSS.escape(base)}]"]`);
+    const el = document.getElementById(base) || document.querySelector(`[name="${CSS.escape(n)}"], [name="${CSS.escape(base)}"], [name="job_application[${CSS.escape(base)}]"], [data-ui="${CSS.escape(base)}"]`);
+    // Workable: data-ui pode estar no bloco do campo, não no input.
+    if (el && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.getAttribute("role") !== "combobox") return el.querySelector(INPUT) || el;
+    return el;
   }
   function labelEls() { return [...FORM().querySelectorAll("label, legend, [id$='-label'], .application-label, .label")]; }
   function byLabel(l) {
@@ -71,7 +97,9 @@
     opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     opt.click();
     await sleep(120);
-    return selected(el).includes(norm(opt.textContent)) || (el.tagName === "INPUT" && el.type !== "text" && norm(el.value) === norm(opt.textContent));
+    const picked = norm(opt.textContent);
+    return selected(el).includes(picked) || (el.tagName === "INPUT" && el.type !== "text" && norm(el.value) === picked)
+      || (SITE !== "gh" && el.tagName === "INPUT" && norm(el.value) === picked); // lista própria do Workable: o valor fica no campo
   }
   async function pickSelect(el, want) {
     if (el.tagName === "SELECT") {
@@ -89,7 +117,8 @@
     const textOf = (i) => norm((i.id && document.querySelector(`label[for="${CSS.escape(i.id)}"]`)?.textContent) || i.closest("label")?.textContent || i.value);
     let ok = true;
     for (const w of wants) {
-      const i = inputs.find((x) => textOf(x) === norm(w)) || inputs.find((x) => norm(x.value) === norm(w));
+      const tf = { yes: "true", no: "false" }[norm(w)];
+      const i = inputs.find((x) => textOf(x) === norm(w)) || inputs.find((x) => norm(x.value) === norm(w)) || (tf && inputs.find((x) => norm(x.value) === tf));
       if (!i) { ok = false; continue; }
       if (!i.checked) i.click();
       ok = ok && i.checked;
@@ -130,6 +159,29 @@
     return Boolean(shown);
   }
 
+  // Escola (Greenhouse): a lista é buscada enquanto se digita. Escolhe a que tem o mesmo nome do perfil;
+  // se não existir na lista, "Other" só quando o formulário oferece. Nunca outra escola parecida.
+  async function pickSchool(el, name) {
+    const want = fold(name);
+    const short = want.replace(/\(.*?\)/g, "").trim();
+    const same = (o) => { const t = fold(o.textContent).replace(/\(.*?\)/g, "").trim(); return t === want || t === short || fold(o.textContent) === want; };
+    if (await pickCombo(el, name, { type: String(name).replace(/\(.*?\)/g, "").trim().slice(0, 40), match: same })) return true;
+    return pickCombo(el, "Other", { type: "Other", match: (o) => /^other\b/i.test(norm(o.textContent)) });
+  }
+  // País do telefone pelo código de discagem (+353 Irlanda, +55 Brasil…). Número sem código = irlandês.
+  const DIAL = [["353", "Ireland"], ["55", "Brazil"], ["44", "United Kingdom"], ["351", "Portugal"], ["34", "Spain"], ["39", "Italy"], ["33", "France"], ["49", "Germany"],
+    ["48", "Poland"], ["40", "Romania"], ["31", "Netherlands"], ["32", "Belgium"], ["43", "Austria"], ["41", "Switzerland"], ["420", "Czech"], ["36", "Hungary"], ["30", "Greece"],
+    ["370", "Lithuania"], ["371", "Latvia"], ["372", "Estonia"], ["359", "Bulgaria"], ["385", "Croatia"], ["380", "Ukraine"], ["90", "Turkey"], ["45", "Denmark"], ["46", "Sweden"],
+    ["47", "Norway"], ["358", "Finland"], ["1", "United States"], ["52", "Mexico"], ["54", "Argentina"], ["56", "Chile"], ["57", "Colombia"], ["51", "Peru"], ["58", "Venezuela"],
+    ["598", "Uruguay"], ["595", "Paraguay"], ["591", "Bolivia"], ["593", "Ecuador"], ["91", "India"], ["92", "Pakistan"], ["880", "Bangladesh"], ["63", "Philippines"], ["86", "China"],
+    ["81", "Japan"], ["82", "Korea"], ["61", "Australia"], ["64", "New Zealand"], ["27", "South Africa"], ["234", "Nigeria"], ["20", "Egypt"], ["971", "United Arab Emirates"]];
+  function dialCountry(tel) {
+    const m = String(tel || "").replace(/[\s().-]/g, "").match(/^(?:\+|00)(\d{1,4})/);
+    if (!m) return "Ireland";
+    const hit = DIAL.filter(([c]) => m[1].startsWith(c)).sort((a, b) => b[0].length - a[0].length)[0];
+    return hit ? hit[1] : null;
+  }
+
   // ---------- conferir: nada obrigatório vazio ----------
   function emptyRequired() {
     const out = [];
@@ -155,17 +207,23 @@
   // Quase todo formulário do Greenhouse carrega o reCAPTCHA Enterprise invisível (selo no canto, nota em segundo plano).
   // Isso não é captcha. Captcha é um desafio aparecendo na tela: aí a pessoa resolve.
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 40 || r.height < 40 || r.bottom < 0 || r.top > innerHeight + 2000) return false; return el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : getComputedStyle(el).visibility !== "hidden"; };
-  function challenge() {
+  // Turnstile (Cloudflare, no Workable): costuma se resolver sozinho e entregar um token. Sem token e com o quadro
+  // na tela = desafio para a pessoa. Nada de clicar nele ou tentar contornar.
+  const turnstile = () => document.querySelector(".cf-turnstile, [class*=turnstile], iframe[src*='challenges.cloudflare.com'], input[name='cf-turnstile-response']");
+  const turnstileToken = () => [...document.querySelectorAll("input[name='cf-turnstile-response']")].some((i) => i.value);
+  // O quadro do Turnstile aparece enquanto ele se resolve sozinho: só conta como desafio na hora de enviar, depois de esperar o token.
+  const isCf = (f) => /challenges\.cloudflare|cloudflare/i.test(f.src + " " + f.title) || f.closest(".cf-turnstile, [class*=turnstile]");
+  function challenge({ cf = false } = {}) {
     const frames = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='challenges.cloudflare'], iframe[title*='captcha' i], iframe[title*='challenge' i]")]
-      .filter((f) => !/size=invisible/.test(f.src) && !f.closest(".grecaptcha-badge"));
+      .filter((f) => !/size=invisible/.test(f.src) && !f.closest(".grecaptcha-badge") && (cf ? !turnstileToken() : !isCf(f)));
     return frames.some(shown) || [...document.querySelectorAll(".g-recaptcha:not([data-size=invisible]), .h-captcha:not([data-size=invisible]), #captcha")].some(shown);
   }
 
   // ---------- resultado ----------
-  const SUBMIT = "button[type=submit], input[type=submit], #submit_app, button.application--submit";
-  const submitBtn = () => [...FORM().querySelectorAll(SUBMIT)].find(visible) || [...document.querySelectorAll("button")].find((b) => /^submit( application)?$/i.test(b.textContent.trim()) && visible(b));
+  const SUBMIT = "button[type=submit], input[type=submit], #submit_app, button.application--submit, button[data-ui='apply-button']";
+  const submitBtn = () => [...FORM().querySelectorAll(SUBMIT)].find(visible) || [...document.querySelectorAll("button")].find((b) => /^(submit|send)( (my |your )?application)?$/i.test(b.textContent.trim()) && visible(b));
   const codeInputs = () => [...document.querySelectorAll("input[id^=security-input-], #security_code, input[name=security_code], input[autocomplete=one-time-code]")].filter(visible);
-  const THANKS = /thank you for (applying|your application|your interest)|application (has been |was )?(received|submitted)|we('ve| have) received your application|successfully submitted/i;
+  const THANKS = /thank you for (applying|your application|your interest)|thanks for applying|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully submitted/i;
   function outcome() {
     if (codeInputs().length || /security code|verification code/i.test(document.body.innerText.slice(0, 20000)) && document.querySelector("input[maxlength='1'], #security_code")) return { ev: "code" };
     const text = document.body.innerText || "";
@@ -180,18 +238,13 @@
     return null;
   }
   async function watch(ms = 40000) {
-    const end = Date.now() + ms;
     await sleep(1200);
-    while (Date.now() < end) {
-      const r = outcome();
-      if (r && (r.ev !== "error" || Date.now() > end - ms + 4000)) {
-        await send(r);
-        if (r.ev === "code") return waitCode();
-        return;
-      }
-      await sleep(400);
-    }
-    await send({ ev: "error", why: "no_proof" });
+    const t0 = Date.now();
+    // Erro na página só conta depois de 4 s (o site às vezes mostra e some enquanto envia).
+    const r = await waitFor(() => { const o = outcome(); return o && (o.ev !== "error" || Date.now() - t0 > 4000) ? o : null; }, ms, 400);
+    if (!r) return send({ ev: "error", why: "no_proof" });
+    await send(r);
+    if (r.ev === "code") return waitCode();
   }
 
   // ---------- código de segurança (o Greenhouse manda por e-mail) ----------
@@ -225,22 +278,31 @@
   }
 
   // ---------- preencher ----------
+  // f.r = 0: campo opcional (carta, LinkedIn…). Se falhar, segue sem ele: não segura o envio.
+  const required = (f) => f.r !== 0 && f.req !== false;
+  const CONSENT = /consent|privacy|gdpr|data protection|acknowledge|agree|certify/i;
   async function fillAll(item, files) {
-    const done = [], bad = [];
-    // "Country" do telefone: o formulário novo exige e a API não lista. Quem mora na Irlanda com telefone irlandês = Ireland.
-    const cc = document.getElementById("country"), tel = item.fills.find((f) => f.n === "phone")?.v || "";
+    const done = [], bad = [], skipped = [];
+    // "Country" do telefone (Greenhouse): o formulário exige e a API não lista. Vem do código do número.
+    const cc = SITE === "gh" && document.getElementById("country"), tel = item.fills.find((f) => f.n === "phone" || f.k === "phone")?.v || "";
     if (cc && isCombo(cc) && !selected(cc).length) {
-      const irish = !/^\s*(\+|00)/.test(tel) || /^\s*(\+|00)\s*353/.test(tel);
-      if (irish && await pickCombo(cc, "Ireland", { match: (o) => /^ireland\b/i.test(norm(o.textContent)) })) done.push("Country");
+      const country = dialCountry(tel);
+      if (country && await pickCombo(cc, country, { match: (o) => fold(o.textContent).startsWith(fold(country)) })) done.push("Country");
     }
+    const used = new Set();
     for (const f of item.fills) {
+      beat();
       let el = findEl(f);
-      if (!el && f.ty === "checkbox") el = [...FORM().querySelectorAll("input[type=checkbox]")].find((c) => !c.checked && /consent|privacy|gdpr|data|acknowledge|agree|certify/i.test(boxOf(c).textContent));
-      if (!el) { if (f.req !== false) bad.push(f.l); continue; }
+      // Caixa de consentimento com nome diferente: procura pelo texto. Nunca pega a de dados de diversidade sem pedido.
+      if (!el && f.ty === "checkbox") el = [...FORM().querySelectorAll("input[type=checkbox]")].find((c) => !c.checked && !used.has(c)
+        && (f.k === "consent_demographic" ? /demographic/i.test(c.name + c.id) : !/demographic/i.test(c.name + c.id)) && CONSENT.test(boxOf(c).textContent));
+      if (!el) { (required(f) ? bad : skipped).push(f.l); continue; }
+      used.add(el);
       el.scrollIntoView?.({ block: "center" });
       let ok = false;
       try {
         if (f.ty === "file") ok = await attach(el, f.v === "letter" ? files?.coverPdf : files?.cv, f.v === "letter" ? files?.coverName : files?.cvName);
+        else if (f.ty === "school") ok = await pickSchool(el, f.v);
         else if (f.ty === "select") ok = await pickSelect(el, f.v);
         else if (f.ty === "multi") {
           if (el.type === "checkbox") ok = await pickChoice(el, f.v);
@@ -250,11 +312,12 @@
         else if (f.ty === "location") ok = isCombo(el) || el.getAttribute("aria-autocomplete") ? await setLocation(el, f.v) : await setText(el, f.v);
         else ok = isCombo(el) && el.tagName === "INPUT" ? await pickCombo(el, f.v) : await setText(el, f.v);
       } catch { ok = false; }
-      (ok ? done : bad).push(f.l);
-      if (!ok) mark(el);
+      if (ok) done.push(f.l);
+      else if (required(f)) { bad.push(f.l); mark(el); }
+      else skipped.push(f.l);
       await sleep(60);
     }
-    return { done, bad };
+    return { done, bad, skipped };
   }
 
   let watching = false;
@@ -276,24 +339,49 @@
     }
     if (mode === "code") { waitCode(); return; }
     await send({ ev: "filling" });
-    // O formulário do Greenhouse é montado por script: espera aparecer.
-    const ready = await waitFor(() => document.querySelector("#first_name, [name='job_application[first_name]'], input[autocomplete=given-name]") && submitBtn(), 25000, 300);
+    lastBeat = Date.now();
+    const hb = setInterval(beat, 10000);
+    try { return await fillAndGo(item, files); } finally { clearInterval(hb); }
+  }
+  // O formulário é montado por script: espera aparecer.
+  const FIRST = { gh: "#first_name, [name='job_application[first_name]'], input[autocomplete=given-name]", wk: "[name=firstname], #firstname, [data-ui=firstname] input, input[autocomplete=given-name]", sr: "input[autocomplete=given-name], [name=firstName], #first-name-input, input" }[SITE];
+  async function fillAndGo(item, files) {
+    const ready = await waitFor(() => document.querySelector(FIRST) && (SITE === "sr" || submitBtn()), 25000, 300);
     if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : challenge() ? "captcha" : "no_form" });
     if (challenge()) return send({ ev: "error", why: "captcha" });
-    const { done, bad } = await fillAll(item, files);
+    let done = [], bad = [];
+    if (SITE === "sr") {
+      // SmartRecruiters: sem a lista oficial de perguntas. Preenche pelo perfil (o mesmo do botão "Preencher") e a pessoa envia.
+      const rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null);
+      done = rep?.done || [];
+      const cvIn = [...document.querySelectorAll("input[type=file]")].find((i) => !i.files?.length);
+      if (cvIn && files?.cv && await attach(cvIn, files.cv, files.cvName)) done.push("CV");
+    } else ({ done, bad } = await fillAll(item, files));
     await sleep(500);
-    const empty = emptyRequired();
+    const empty = SITE === "sr" ? [] : emptyRequired();
     const missing = [...new Set([...bad, ...empty])];
     const res = await send({ ev: "filled", missing, sig: signature(), answers: done.length });
     watchUserSubmit();
+    const btn = SITE === "gh" ? "Submit" : SITE === "wk" ? "Submit application" : "Enviar";
     if (res?.go === "review") {
-      banner(missing.length ? `Preenchemos quase tudo. Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em Submit no fim do formulário.` : "Preenchemos tudo. Confira e clique em Submit no fim do formulário. É uma das suas primeiras candidaturas automáticas: depois disso o StampWise envia sozinho.");
+      banner(res.assist ? "Preenchemos o que deu. Confira tudo: aqui você clica em Enviar (Submit) no fim do formulário."
+        : missing.length ? `Preenchemos quase tudo. Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn} no fim do formulário.`
+          : res.rel ? `Preenchemos tudo. Confira e clique em ${btn} no fim do formulário.`
+            : `Preenchemos tudo. Confira e clique em ${btn} no fim do formulário. É uma das suas primeiras candidaturas automáticas: depois disso o StampWise envia sozinho.`);
       submitBtn()?.scrollIntoView({ block: "center" });
       return;
     }
-    if (res?.go !== "submit") { if (missing.length) banner(`Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em Submit.`); return; }
+    if (res?.go !== "submit" || SITE === "sr") { if (missing.length) banner(`Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn}.`); return; }
     await sleep(800 + Math.random() * 1200);
     if (emptyRequired().length) return send({ ev: "error", why: "form_changed", detail: emptyRequired().join(" | ") });
+    // Turnstile: espera o token que ele entrega sozinho. Sem token, a pessoa resolve (nunca mexemos no desafio).
+    if (turnstile() && !turnstileToken()) {
+      beat();
+      if (!await waitFor(() => turnstileToken(), 20000, 500)) {
+        banner(`O site pediu uma verificação de segurança. Resolva aqui e clique em ${btn}.`);
+        return send({ ev: "error", why: "captcha", detail: "turnstile" });
+      }
+    }
     const ok = await send({ ev: "submitting" });
     if (!ok?.ok) return;
     submitBtn().click();

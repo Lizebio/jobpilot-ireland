@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Apply - Acme - Workable</title>
+<style>body{font-family:sans-serif;max-width:720px;margin:20px auto}.field{margin:14px 0}label{display:block}.list{border:1px solid #333;background:#fff;margin:0;padding:0;list-style:none}.list li{padding:4px}.err{color:#b00}
+.cf-turnstile{width:300px;height:65px;border:1px solid #ccc}</style></head>
+<body>
+<!-- Imitação do formulário do Workable (apply.workable.com/<conta>/j/<código>/apply/), montado por script.
+     Campos com name/data-ui iguais aos ids da API pública (firstname, resume, QA_<n>, CA_<n>), endereço já preenchido
+     pela localização do visitante (como no site real), sim/não em botões de opção (value true/false), lista própria
+     com role=combobox, aviso de privacidade com nome diferente da API e Turnstile (Cloudflare).
+     ?stuck=1 (ou window.TURNSTILE_STUCK): o Turnstile não se resolve e mostra o desafio na tela. -->
+<div id="app">Loading…</div>
+<script>
+const STUCK = window.TURNSTILE_STUCK || new URLSearchParams(location.search).has("stuck");
+const txt = (n, label, req, type = "text", val = "") => `<div class="field" data-ui="${n}"><label for="${n}">${label}${req ? " *" : ""}</label><input id="${n}" name="${n}" type="${type}" ${req ? "required" : ""} value="${val}"></div>`;
+function mount() {
+  document.getElementById("app").innerHTML = `<h1>Account Manager</h1><form data-ui="application-form" novalidate>
+    <h2>Personal information</h2>
+    ${txt("firstname", "First name", 1)}${txt("lastname", "Last name", 1)}${txt("email", "Email", 1, "email")}${txt("phone", "Phone", 1, "tel")}
+    ${txt("address", "Address", 1, "text", "San Francisco, United States of America")}
+    <h2>Profile</h2>
+    <div class="field" data-ui="resume"><label>Resume *</label><input type="file" name="resume" required><span class="chip"></span></div>
+    <h2>Details</h2>
+    <div class="field" data-ui="cover_letter"><label for="cover_letter">Cover letter</label><textarea id="cover_letter" name="cover_letter"></textarea></div>
+    <fieldset class="field" data-ui="QA_1"><legend>Are you legally authorized to work in Ireland? *</legend>
+      <label><input type="radio" name="QA_1" value="true" required> Yes</label><label><input type="radio" name="QA_1" value="false" required> No</label></fieldset>
+    <div class="field" data-ui="CA_2"><label id="CA_2_label">How did you hear about us? *</label>
+      <input role="combobox" aria-labelledby="CA_2_label" aria-controls="CA_2_list" aria-required="true" autocomplete="off" name="CA_2"></div>
+    ${txt("QA_3", "What are your annual salary expectations in EUR?", 1)}
+    <div class="field"><label><input type="checkbox" name="gdpr" data-ui="privacy-policy" required> I agree to the processing of my data as described in the privacy policy</label></div>
+    <div class="cf-turnstile" data-sitekey="x"><input type="hidden" name="cf-turnstile-response" value=""></div>
+    <div class="err" role="alert"></div>
+    <button type="submit" data-ui="apply-button">Submit application</button></form>`;
+  // Lista própria (não é <select>)
+  const cb = document.querySelector("[name=CA_2]");
+  const opts = ["Indeed", "LinkedIn", "Job board", "Company Career Portal", "Other"];
+  const open = () => {
+    if (document.getElementById("CA_2_list")) return;
+    const ul = document.createElement("ul"); ul.id = "CA_2_list"; ul.className = "list"; ul.setAttribute("role", "listbox");
+    ul.innerHTML = opts.map((o) => `<li role="option">${o}</li>`).join("");
+    cb.after(ul);
+    ul.addEventListener("click", (e) => { const li = e.target.closest("[role=option]"); if (!li) return; cb.value = li.textContent; cb.dataset.picked = li.textContent; ul.remove(); });
+  };
+  cb.addEventListener("focus", open); cb.addEventListener("mousedown", open); cb.addEventListener("input", open);
+  document.querySelector("[name=resume]").addEventListener("change", (e) => { e.target.nextElementSibling.textContent = e.target.files[0]?.name || ""; });
+  // Turnstile: se resolve sozinho em 1,5 s (o comum) ou mostra o desafio.
+  const ts = document.querySelector(".cf-turnstile");
+  if (STUCK) ts.innerHTML += `<iframe title="Widget containing a Cloudflare security challenge" src="about:blank#https://challenges.cloudflare.com/x" style="width:300px;height:65px;border:0"></iframe>`;
+  else setTimeout(() => { ts.querySelector("input").value = "token-ok"; }, 1500);
+  document.querySelector("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, err = f.querySelector("[role=alert]");
+    const missing = [...f.querySelectorAll("[required], [aria-required=true]")].filter((el) => el.type === "radio" ? !f.querySelector(`[name=${el.name}]:checked`) : el.type === "checkbox" ? !el.checked : el.type === "file" ? !el.files.length : el.getAttribute("role") === "combobox" ? !el.dataset.picked : !el.value.trim());
+    if (missing.length) { err.textContent = "Please fill in all required fields"; return; }
+    if (!f.querySelector("[name=cf-turnstile-response]").value) { err.textContent = "Please complete the security check"; return; }
+    const data = { first: f.firstname.value, address: f.address.value, qa1: f.querySelector("[name=QA_1]:checked").value, ca2: f.CA_2.dataset.picked, salary: f.QA_3.value, cv: f.resume.files[0].name, letter: f.cover_letter.value.slice(0, 20) };
+    await fetch("/__wk_submit?" + new URLSearchParams(data));
+    document.getElementById("app").innerHTML = "<h1>Thanks for applying!</h1><p>Your application has been submitted. We will be in touch.</p>";
+  });
+}
+setTimeout(mount, 400);
+</script>
+</body></html>

@@ -38,3 +38,28 @@ test("PDF do navegador: CV e carta com texto de verdade, acentos e várias pági
   assert.equal(pdfName("Ana Lúcia Souza"), "Ana_Lucia_Souza_CV.pdf");
   assert.equal(pdfName("Ana", "Cover_Letter"), "Ana_Cover_Letter.pdf");
 });
+
+test("extensão 1.2.0: localhost só na extensão carregada da pasta (a da loja ignora)", async () => {
+  const vm = await import("node:vm");
+  const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
+  assert.equal(m.version, "1.2.0");
+  const code = fs.readFileSync("extension/bridge.js", "utf8");
+  const run = (host, manifest) => {
+    const ds = {};
+    const ctx = { globalThis: null, location: { hostname: host, origin: `http://${host}`, pathname: "/" }, window: { addEventListener() {}, postMessage() {} },
+      document: { title: "StampWise", documentElement: { dataset: ds }, querySelector: () => null },
+      chrome: { runtime: { getManifest: () => manifest, sendMessage: () => Promise.resolve() }, storage: { local: { get: async () => ({}) }, onChanged: { addListener() {} } } } };
+    ctx.globalThis = ctx;
+    vm.runInNewContext(code, ctx);
+    return ds.stampwiseExt;
+  };
+  assert.equal(run("localhost", { version: "1.2.0" }), "1.2.0", "pasta (desenvolvimento): conversa com localhost");
+  assert.equal(run("localhost", { version: "1.2.0", update_url: "https://clients2.google.com/service/update2/crx" }), undefined, "loja: ignora localhost");
+  assert.equal(run("127.0.0.1", { version: "1.2.0", update_url: "x" }), undefined);
+  assert.equal(run("lizebio.github.io", { version: "1.2.0", update_url: "x" }), "1.2.0");
+  // A fila só aceita formulários que sabe preencher.
+  const bg = fs.readFileSync("extension/background.js", "utf8");
+  const re = new RegExp(bg.match(/const QUEUE_URL = \/(.+)\/;/)[1]);
+  for (const u of ["https://job-boards.greenhouse.io/embed/job_app?for=a&token=1", "https://apply.workable.com/yugo/j/0CDA6985AD/apply/", "https://jobs.smartrecruiters.com/Acme/1"]) assert.ok(re.test(u), u);
+  for (const u of ["https://www.linkedin.com/jobs/view/1", "https://ie.indeed.com/viewjob?jk=1", "https://jobs.lever.co/x/1", "https://evil.com/apply.workable.com/"]) assert.ok(!re.test(u), u);
+});
