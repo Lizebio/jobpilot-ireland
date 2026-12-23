@@ -172,11 +172,16 @@ async function run(BASE, label) {
     await f1.waitForFunction(() => /Confira|Preenchemos/.test([...document.documentElement.children].find((e) => e.shadowRoot)?.shadowRoot.textContent || ""), null, { timeout: 30000 });
     const got = await f1.evaluate(() => ({ first: first_name.value, email: email.value, q2: document.querySelector("#question_2").closest(".select").querySelector(".select__single-value")?.textContent,
       q3: document.querySelector("#question_3").closest(".select").querySelector(".select__single-value")?.textContent, q4: document.querySelector("#question_4").closest(".select").querySelector(".select__single-value")?.textContent,
-      loc: document.querySelector("#candidate-location").value, lat: latitude.value, cv: resume.files[0]?.name, chip: resume.parentElement.textContent, gdpr: gdpr_consent.checked }));
+      loc: document.querySelector("#candidate-location").value, lat: latitude.value, cv: resume.files[0]?.name, chip: resume.parentElement.textContent, gdpr: gdpr_consent.checked,
+      country: document.querySelector("#country").closest(".select").querySelector(".select__single-value")?.textContent,
+      q5: [...document.querySelectorAll("[name='question_5[]']:checked")].map((c) => c.labels[0].textContent).join(","), banner: document.documentElement.lastElementChild?.shadowRoot?.textContent || "" }));
     ok(got.first === "Mariana" && got.email === email, "preenche nome e e-mail pelo nome do campo");
     ok(got.q2 === "Yes" && got.q3 === "Yes", "visto: autorizada a trabalhar e vai precisar de sponsorship no futuro (Stamp 1G)");
     ok(got.q4 === "Job board", "escolhe a opção da lista (estilo react-select)");
     ok(got.loc === "Dublin, County Dublin, Ireland" && got.lat === "53.35", "cidade: escolhe a sugestão da Irlanda (não Dublin, Ohio)");
+    ok(got.country === "Ireland", "país do telefone (obrigatório, fora da API): Ireland, não Iceland");
+    ok(got.q5 === "Ireland", "grupo de checkboxes: marca só a Irlanda");
+    ok(!/Falta/.test(got.banner), `nada obrigatório ficou vazio, nem com o reCAPTCHA invisível na página${got.banner ? ": " + got.banner.slice(0, 120) : ""}`);
     ok(got.cv === "Mariana_Costa_CV.pdf" && got.chip.includes("Mariana_Costa_CV.pdf") && got.gdpr, "anexa o CV e marca o consentimento autorizado");
     await f1.waitForTimeout(1500);
     ok(submits.length === 0, "primeiros envios: espera a pessoa conferir e clicar em Submit");

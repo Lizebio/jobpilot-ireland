@@ -5,10 +5,13 @@
 <body>
 <!-- Imitação do formulário novo do Greenhouse (job-boards.greenhouse.io): montado por script, listas no estilo react-select,
      cidade com sugestões que preenchem latitude escondida, anexos com o nome do arquivo, consentimento obrigatório,
-     código de segurança por e-mail (quando ?code=1) e página de confirmação. -->
+     código de segurança por e-mail (quando ?code=1) e página de confirmação. Como nos formulários reais (sonda de 23/12/2026):
+     reCAPTCHA Enterprise invisível (selo visível + desafio escondido), "Country" do telefone obrigatório que a API não lista,
+     e grupo de checkboxes num fieldset obrigatório. -->
 <div id="app">Loading…</div>
 <script>
 const P = new URLSearchParams(location.search);
+const C = ["country", "Country", ["Iceland", "Ireland", "United Kingdom"]]; // país do telefone: não está na API
 const Q = [
   ["question_2", "Are you legally authorized to work in Ireland?", ["Yes", "No"]],
   ["question_3", "Will you now or in the future require sponsorship for employment visa status?", ["Yes", "No"]],
@@ -22,13 +25,16 @@ function mount() {
     ${txt("first_name", "First Name", 1)}${txt("last_name", "Last Name", 1)}${txt("email", "Email", 1, "email")}${txt("phone", "Phone", 1, "tel")}
     ${file("resume", "Resume/CV", 1)}${file("cover_letter", "Cover Letter", 0)}
     ${txt("question_1", "LinkedIn Profile", 0)}
+    ${sel(C)}
     ${Q.map(sel).join("")}
+    <fieldset id="question_5[]" aria-required="true" class="checkbox"><legend>Please select the country or countries you anticipate working in for this role.*</legend>
+      ${[["51", "Germany"], ["52", "Ireland"], ["53", "Spain"]].map(([v, l]) => `<div class="checkbox__wrapper"><input type="checkbox" required id="question_5[]_${v}" name="question_5[]" value="${v}"><label for="question_5[]_${v}">${l}</label></div>`).join("")}</fieldset>
     <div class="field"><label for="candidate-location">Location (City)*</label><input id="candidate-location" role="combobox" aria-autocomplete="list" aria-required="true" autocomplete="off"><input type="hidden" id="latitude" name="latitude"><div class="loc-menu" role="listbox"></div></div>
     <div class="field"><input type="checkbox" id="gdpr_consent" aria-required="true"><label for="gdpr_consent">I have read the Candidate Privacy Notice and consent to the processing of my data*</label></div>
     <div id="errors"></div>
     <button type="submit">Submit application</button></form>`;
   // listas tipo react-select
-  for (const [id, , opts] of Q) {
+  for (const [id, , opts] of [C, ...Q]) {
     const input = document.getElementById(id), ctl = input.closest(".select__control"), shell = ctl.parentElement;
     const close = () => { document.getElementById(id + "-listbox")?.remove(); input.setAttribute("aria-expanded", "false"); };
     const open = () => {
@@ -70,7 +76,9 @@ function mount() {
   document.getElementById("application-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const bad = [];
+    if (![...document.querySelectorAll("[name='question_5[]']")].some((c) => c.checked)) bad.push("question_5");
     for (const el of document.querySelectorAll("[aria-required=true]")) {
+      if (el.tagName === "FIELDSET") continue;
       const ok = el.type === "file" ? el.files.length : el.type === "checkbox" ? el.checked : el.getAttribute("role") === "combobox" && el.id !== "candidate-location" ? el.dataset.v : el.id === "candidate-location" ? lat.value : el.value.trim();
       if (!ok) bad.push(el.id);
     }
@@ -94,6 +102,11 @@ function askCode() {
   });
 }
 if (/confirmation/.test(location.pathname)) document.getElementById("app").innerHTML = "<h1>Thank you for applying.</h1><p>Your application has been received. We will review it and be in touch.</p>";
-else setTimeout(mount, 600);
+else setTimeout(() => {
+  mount();
+  document.body.insertAdjacentHTML("beforeend", `<div class="grecaptcha-badge" style="width:256px;height:60px;position:fixed;bottom:14px;right:0"><iframe title="reCAPTCHA" width="256" height="60" src="https://www.recaptcha.net/recaptcha/enterprise/anchor?ar=1&k=test&size=invisible"></iframe></div>
+    <div style="visibility:hidden;position:absolute;width:100%;top:-10000px"><iframe title="recaptcha challenge expires in two minutes" width="400" height="580" src="https://www.recaptcha.net/recaptcha/enterprise/bframe?k=test"></iframe></div>`);
+  if (window.SHOW_CHALLENGE) document.body.insertAdjacentHTML("beforeend", `<div style="position:fixed;top:80px;left:80px"><iframe title="recaptcha challenge expires in two minutes" width="400" height="580" src="https://www.recaptcha.net/recaptcha/enterprise/bframe?k=test2"></iframe></div>`);
+}, 600);
 </script>
 </body></html>

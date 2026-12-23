@@ -17,7 +17,7 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
-**Versão atual:** 1.1.0 (envio automático pelo Modo Turbo). A permissão nova `alarms` precisa de justificativa (abaixo).
+**Versão atual:** 1.1.1 (envio automático pelo Modo Turbo). A permissão nova `alarms` precisa de justificativa (abaixo).
 
 **Resumo (até 132 caracteres):**
 Preenche e envia candidaturas com o seu perfil, CV e carta do StampWise, quando você manda. Salva vagas do LinkedIn e do Indeed.

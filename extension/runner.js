@@ -136,7 +136,8 @@
     for (const el of FORM().querySelectorAll("[aria-required=true], [required]")) {
       if (!visible(el) || el.disabled || el.type === "hidden" || el.type === "submit") continue;
       let filled;
-      if (el.type === "file") filled = el.files?.length > 0 || /\.pdf|\.docx?/i.test(boxOf(el).textContent);
+      if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) filled = Boolean(el.querySelector("input:checked")) || selected(el).length > 0 || Boolean([...el.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea")].some((x) => String(x.value || "").trim()));
+      else if (el.type === "file") filled = el.files?.length > 0 || /\.pdf|\.docx?/i.test(boxOf(el).textContent);
       else if (el.type === "checkbox" || el.type === "radio") filled = el.type === "checkbox" && !el.name ? el.checked : [...FORM().querySelectorAll(`[name="${CSS.escape(el.name)}"]`)].some((x) => x.checked);
       else if (isCombo(el) && el.tagName === "INPUT") filled = selected(el).length > 0 || Boolean(el.value && !el.closest("[class*=select]"));
       else filled = String(el.value || "").trim().length > 0;
@@ -149,6 +150,16 @@
   }
   const signature = () => [...FORM().querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden").map((e) => `${e.id || e.name}:${e.getAttribute("role") || e.type || e.tagName}`).join(",").slice(0, 3000);
   const mark = (el) => { const b = boxOf(el) || el; b.style.outline = "3px solid #e9b949"; b.style.outlineOffset = "4px"; b.style.borderRadius = "6px"; };
+
+  // ---------- captcha ----------
+  // Quase todo formulário do Greenhouse carrega o reCAPTCHA Enterprise invisível (selo no canto, nota em segundo plano).
+  // Isso não é captcha. Captcha é um desafio aparecendo na tela: aí a pessoa resolve.
+  const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 40 || r.height < 40 || r.bottom < 0 || r.top > innerHeight + 2000) return false; return el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : getComputedStyle(el).visibility !== "hidden"; };
+  function challenge() {
+    const frames = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='challenges.cloudflare'], iframe[title*='captcha' i], iframe[title*='challenge' i]")]
+      .filter((f) => !/size=invisible/.test(f.src) && !f.closest(".grecaptcha-badge"));
+    return frames.some(shown) || [...document.querySelectorAll(".g-recaptcha:not([data-size=invisible]), .h-captcha:not([data-size=invisible]), #captcha")].some(shown);
+  }
 
   // ---------- resultado ----------
   const SUBMIT = "button[type=submit], input[type=submit], #submit_app, button.application--submit";
@@ -164,8 +175,8 @@
       return { ev: "sent", proof: { url: location.href, text: m ? text.slice(Math.max(0, m.index - 60), m.index + 140).replace(/\s+/g, " ").trim() : "", at: Date.now() } };
     }
     const errs = [...document.querySelectorAll("[role=alert], .error, .field-error, .helper-text--error, [class*=error-message], #error_explanation")].filter((e) => visible(e) && e.textContent.trim());
-    if (errs.length && submitBtn()) return { ev: "error", why: "validation", detail: errs.map((e) => e.textContent.trim()).join(" | ").slice(0, 300) };
-    if (document.querySelector("iframe[src*='captcha'], iframe[title*='captcha' i], .g-recaptcha, .h-captcha, #captcha")) return { ev: "error", why: "captcha" };
+    if (challenge()) return { ev: "error", why: "captcha" };
+    if (errs.length && submitBtn()) { const detail = errs.map((e) => e.textContent.trim()).join(" | ").slice(0, 300); return { ev: "error", why: /captcha|robot|automated|bot\b/i.test(detail) ? "captcha" : "validation", detail }; }
     return null;
   }
   async function watch(ms = 40000) {
@@ -216,6 +227,12 @@
   // ---------- preencher ----------
   async function fillAll(item, files) {
     const done = [], bad = [];
+    // "Country" do telefone: o formulário novo exige e a API não lista. Quem mora na Irlanda com telefone irlandês = Ireland.
+    const cc = document.getElementById("country"), tel = item.fills.find((f) => f.n === "phone")?.v || "";
+    if (cc && isCombo(cc) && !selected(cc).length) {
+      const irish = !/^\s*(\+|00)/.test(tel) || /^\s*(\+|00)\s*353/.test(tel);
+      if (irish && await pickCombo(cc, "Ireland", { match: (o) => /^ireland\b/i.test(norm(o.textContent)) })) done.push("Country");
+    }
     for (const f of item.fills) {
       let el = findEl(f);
       if (!el && f.ty === "checkbox") el = [...FORM().querySelectorAll("input[type=checkbox]")].find((c) => !c.checked && /consent|privacy|gdpr|data|acknowledge|agree|certify/i.test(boxOf(c).textContent));
@@ -261,8 +278,8 @@
     await send({ ev: "filling" });
     // O formulário do Greenhouse é montado por script: espera aparecer.
     const ready = await waitFor(() => document.querySelector("#first_name, [name='job_application[first_name]'], input[autocomplete=given-name]") && submitBtn(), 25000, 300);
-    if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : /captcha/i.test(document.body.innerHTML.slice(0, 50000)) ? "captcha" : "no_form" });
-    if (outcome()?.why === "captcha") return send({ ev: "error", why: "captcha" });
+    if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : challenge() ? "captcha" : "no_form" });
+    if (challenge()) return send({ ev: "error", why: "captcha" });
     const { done, bad } = await fillAll(item, files);
     await sleep(500);
     const empty = emptyRequired();
