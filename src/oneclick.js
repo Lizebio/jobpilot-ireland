@@ -1,0 +1,400 @@
+// Envio em 1 clique: lê as perguntas do formulário de candidatura (API pública do Greenhouse),
+// diz se a vaga pode ser enviada sem a pessoa tocar no site da empresa e monta as respostas.
+//
+// Puro (sem dependências): roda no robô diário (scripts/fetch-jobs.mjs), no servidor e no navegador.
+// Regra de ouro: nenhuma resposta é inventada. Toda resposta vem do perfil, das "Respostas prontas"
+// que a pessoa salvou, do CV/carta dela, ou é "prefiro não informar" (diversidade). Se faltar algo,
+// a vaga não entra no 1 clique e a pessoa vê exatamente o que falta.
+
+export const norm = (s = "") => String(s).replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;|’/g, "'")
+  .replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+// Origem de cada chave: P = perfil, S = respostas prontas, C = consentimento, E = diversidade, L = texto do CV/carta.
+// A ordem importa (vale a primeira). Cuidado com a polaridade: "pode trabalhar sem sponsorship?" = autorização (Sim);
+// "vai precisar de sponsorship?" = sponsorship (Não para quem já pode trabalhar).
+export const RULES = [
+  [/^(legal )?first name|what is your legal first name|^given name/, "first_name", "P"],
+  [/^(legal )?last name|surname|family name/, "last_name", "P"],
+  [/preferred (first )?name|^nickname/, "preferred_name", "P"],
+  [/^full name$|^name$/, "full_name", "P"],
+  [/^e-?mail( address)?$/, "email", "P"],
+  [/^phone|phone number|mobile/, "phone", "P"],
+  [/^resume|^cv\b|resume\/cv/, "resume", "P"],
+  [/^cover letter/, "cover_letter", "P"],
+  [/linkedin/, "linkedin", "P"],
+  [/^(website|portfolio|github)|professional profile|personal website/, "website", "P"],
+  [/pronoun/, "pronouns", "E"],
+  [/^by agreeing here|certify|true and correct|true and complete/, "certify_true", "C"],
+  [/accommodat|not the best solution for you/, "accommodation", "S"],
+  [/please state your current right to work|if you currently hold a visa/, "work_auth_type", "S"],
+  [/export control|us person|(belarus|cuba|iran|north korea|syria|crimea)/, "export_control", "S"],
+  [/^(are|do) you (currently |now |presently )?(legally )?(authori[sz]ed|authorised|eligible|have (the )?(legal )?(unrestricted )?right)|^(do you have|do you currently have) (legal )?work authori[sz]ation|^work authori[sz]ation$/, "work_auth", "S"],
+  [/sponsor|immigration permission|employment permit|work permit|visa to (remain|work)|sponsored visa|require the support of .* to maintain/, "needs_sponsorship", "S"],
+  [/(source of|status of|type of|current|confirm your) (your )?(right to work|visa|work authori[sz]ation|immigration)|visa status|what type do you hold|right to work status/, "work_auth_type", "S"],
+  [/until when is your (current )?visa valid/, "visa_expiry", "S"],
+  [/(authori[sz]ed|authorised|eligible|legally|right) to work|unrestricted right to work|eligible to work/, "work_auth", "S"],
+  [/countries .*anticipate working|country .*(intend|anticipate) to work|from where do you intend to work/, "work_country", "S"],
+  [/in what cities are you available|which .*hubs? is within|which office location/, "work_city", "S"],
+  [/country (where you currently reside|of residence|in which you are located)|current country|country you reside|your country of residence|choose the country in which you are located/, "country_residence", "P"],
+  [/postal code|post ?code|zip code|eircode/, "postal_code", "P"],
+  [/^location( \(city\))?$|current location|where (do you|are you) currently (live|based)|where do you currently live|precise location|town or (area|city)|which town or city|city, timezone|your city and country/, "city", "P"],
+  [/(currently|are you) (based|located|living|residing) in|do you live in|based\/living in|located in (greece|spain|ireland)|currently based in the country|commutable distance|within a commutable|confirm you'?re based in/, "based_in_ireland", "S"],
+  [/move out of the state\/country|plan to move|relocat/, "relocate", "S"],
+  [/time ?zone/, "timezone", "S"],
+  [/able to travel|willing to travel/, "job_travel", "S"],
+  [/remote location.*work remotely|plan to work remotely/, "remote_pref", "S"],
+  [/hybrid|in-office|in office|office (location|first|environment)|days (per|a) week|from our office|commute to our office|working days|attendance|available to work from/, "onsite_ok", "S"],
+  [/weekends|nights|holidays|open availability/, "shifts_ok", "S"],
+  [/commission|self[- ]employed|fixed-term|maternity cover|travel to customer|1-year fixed/, "job_conditions", "S"],
+  [/full[- ]time for \d+ weeks|availability for the internship|cohort|length of internship|second cohort/, "internship", "S"],
+  [/^if (you answered|yes|you selected|applicable)|\(n\/a if not applicable\)|if not applicable, type/, "conditional_followup", "S"],
+  [/non-compete|non-solicitation|post-employment restriction|contractual obligations|employment agreements/, "restrictive_covenants", "S"],
+  [/(current|previous|most recent).{0,20}(employer|company)|^current company|^most recent employer|name of your current|where have you most recently worked/, "current_employer", "P"],
+  [/(current|previous|most recent).{0,20}(job )?title|^current title/, "current_title", "P"],
+  [/currently still employed/, "currently_employed", "P"],
+  [/(ever|previously|past|currently).{0,40}(employed|worked|working|work for|consulted|engaged).{0,40}(by|for|at|with)|have you (ever )?worked (at|for) [a-z0-9&. ]+ (before|in the past)|have you ever worked at|been employed(, or otherwise engaged,)? by/, "prev_employed_here", "P"],
+  [/relative|family members|close relative|personal relationships at/, "relatives", "S"],
+  [/government official|government entity|u\.s\. government/, "gov_official", "S"],
+  [/referred (by|to this position)|were you referred/, "referred", "S"],
+  [/outside business|side business/, "outside_business", "S"],
+  [/offer deadline|recruiting-process deadline|another recruitment process|other (interview|recruitment) process/, "other_deadlines", "S"],
+  [/how did you (hear|learn|initially hear)|where did you hear|where have you seen|how did you find/, "how_heard", "S"],
+  [/salary|compensation|pay expectation/, "salary", "S"],
+  [/notice period/, "notice", "S"],
+  [/start(ing)? date|available to start|when can you start/, "start_date", "S"],
+  [/\b18\b|legal age/, "age_18", "S"],
+  [/background check/, "background_check", "S"],
+  [/driv(ing|er'?s) licen[cs]e|access to a (car|vehicle)|\bhave (a )?car\b/, "driving", "S"],
+  [/criminal conviction|convicted/, "criminal", "S"],
+  [/how should we communicate/, "comm_pref", "S"],
+  [/whatsapp|email me about future|future job opp|keep your details on file|talent pool|talent community/, "marketing", "S"],
+  [/^school\b|college\/university|university do you attend|most recently attended school|^college or university|^university$|university do you currently attend/, "school", "P"],
+  [/field of study|^major|discipline/, "field_of_study", "P"],
+  [/^education history$/, "education_history", "P"],
+  [/^degree( type)?$|(most advanced|highest) (degree|level of education)|bachelor'?s degree or international|completed a bachelor/, "degree", "P"],
+  [/graduat/, "graduation", "P"],
+  [/currently (enrolled|pursuing)|enrolled in a (school|degree)/, "student_status", "P"],
+  [/languages? you speak|fluent (in|to a professional level)|proficien(t|cy) in .*(english|polish|french|german|spanish|italian|dutch|portuguese)|language skills|speak any of the following languages|native level/, "languages", "P"],
+  [/record|brighthire|notetaker|transcri/, "consent_recording", "C"],
+  [/privacy|personal data|data transfer|gdpr|processed in accordance|candidate data/, "consent_privacy", "C"],
+  [/best describes how you use ai/, "ai_usage", "S"],
+  [/\bai\b.*(tools|usage|interview)|use ai|attestation|guidelines for using ai/, "ai_ack", "C"],
+  [/^before submitting|acknowledge|confirm receipt|please review the points|by checking this box|i confirm i have read|policy/, "generic_ack", "C"],
+  [/gender|\bsex\b|sexual orientation|transgender|ethnic|\brace\b|hispanic|latino|veteran|disab|neurodiver|nationality as|equal opportunity/, "eeo", "E"],
+  [/^(do|have) you (have|hold|led|independently|actively|specialize)|comfortable with\??$|hands-on .* experience|how many years|rank your (fluency|proficiency)|how experienced are you|proficiency in a professional|years? (of )?(experience|industry)|\d\+? years|experience (with|in|working|building|leading|selling|creating)|proficiency level|are you proficient|comfortable working in|have you been selling/, "screening", "L"],
+  [/why|what excites|interests you|tell us|describe|share an example|summari[sz]e|elaborate|please (share|provide|enter|list)|what (is|are) (your|the)|which|how do you|who are your|can you (tell|share)|what territories|what type of engineering|preference|let us know/, "free_text", "L"],
+];
+
+export function classifyLabel(label) {
+  const l = norm(label);
+  for (const [re, key, tier] of RULES) if (re.test(l)) return { key, tier };
+  return { key: null, tier: "U" };
+}
+
+// Lugares de fora: "pode trabalhar no Reino Unido?", "mora em Toronto?" → a vaga não é para quem está na Irlanda.
+const FOREIGN = /\b(uk|united kingdom|england|london|united states|u\.s\.|usa|canada|toronto|gta|australia|india|singapore|germany|berlin|france|paris|netherlands|amsterdam|spain|madrid|barcelona|poland|portugal|lisbon|greece|athens|italy|sweden|denmark|switzerland|austria|belgium|brazil|mexico|japan)\b/;
+const IRISH = /ireland|irish|dublin|cork|galway|limerick|eire|éire/;
+const foreignOnly = (label) => FOREIGN.test(norm(label)) && !IRISH.test(norm(label));
+
+// ---------- Respostas prontas: chaves, rótulos e padrões ----------
+// Quem pode trabalhar e quem precisa de sponsorship, por situação de visto (ponto de partida; a pessoa confirma).
+export const VISA_DEFAULTS = {
+  irish: { work_auth: true, sponsor_now: false, sponsor_future: false },
+  eu: { work_auth: true, sponsor_now: false, sponsor_future: false },
+  stamp4: { work_auth: true, sponsor_now: false, sponsor_future: false },
+  stamp1g: { work_auth: true, sponsor_now: false, sponsor_future: true },
+  stamp2: { work_auth: true, sponsor_now: true, sponsor_future: true },
+  stamp1: { work_auth: true, sponsor_now: true, sponsor_future: true },
+  stamp3: { work_auth: false, sponsor_now: true, sponsor_future: true },
+  needs_sponsorship: { work_auth: false, sponsor_now: true, sponsor_future: true },
+};
+const VISA_NAME = { irish: "Irish citizen", eu: "EU citizen", stamp4: "Stamp 4", stamp1g: "Stamp 1G", stamp2: "Stamp 2", stamp1: "Stamp 1", stamp3: "Stamp 3", needs_sponsorship: "Requires sponsorship" };
+
+// Chave → resposta pronta que ela usa (para dizer "Falta: …" e liberar vagas parecidas).
+export const NEED_LABEL = {
+  work: "Direito de trabalhar e sponsorship", salary: "Pretensão salarial", notice: "Aviso prévio", start_date: "Quando pode começar",
+  how_heard: "Como soube da vaga", relocate: "Mudar de cidade", onsite_ok: "Trabalhar no escritório", shifts_ok: "Fins de semana e noites",
+  remote_pref: "Trabalho remoto", job_travel: "Viagens a trabalho", job_conditions: "Condições especiais da vaga (comissão, contrato temporário)",
+  declarations: "Declarações (parentes na empresa, cargo público, cláusula de não concorrência…)", consent_privacy: "Autorizar os avisos de privacidade",
+  consent_recording: "Gravação de entrevista", criminal: "Antecedentes criminais", driving: "Carteira de motorista", age_18: "Maior de 18 anos",
+  background_check: "Checagem de antecedentes", degree: "Escolaridade", languages: "Idiomas", ai_usage: "Uso de IA no trabalho",
+  marketing: "Receber novidades da empresa", postal_code: "Eircode (código postal)", internship: "Disponibilidade para estágio", texts: "Respostas escritas",
+};
+// Qual resposta pronta cada chave do formulário usa (null = vem do perfil ou é automática).
+const NEED_OF = {
+  work_auth: "work", needs_sponsorship: "work", work_auth_type: "work", visa_expiry: "work", export_control: "declarations",
+  postal_code: "postal_code", based_in_ireland: null, country_residence: null, work_country: null, work_city: null, timezone: null, conditional_followup: null,
+  relocate: "relocate", remote_pref: "remote_pref", onsite_ok: "onsite_ok", shifts_ok: "shifts_ok", job_travel: "job_travel", job_conditions: "job_conditions",
+  internship: "internship", restrictive_covenants: "declarations", relatives: "declarations", gov_official: "declarations", referred: null,
+  outside_business: "declarations", other_deadlines: "declarations", accommodation: null, how_heard: "how_heard", salary: "salary", notice: "notice",
+  start_date: "start_date", age_18: "age_18", background_check: "background_check", driving: "driving", criminal: "criminal", comm_pref: null,
+  marketing: null, consent_privacy: "consent_privacy", certify_true: "consent_privacy", generic_ack: "consent_privacy", ai_ack: "consent_privacy",
+  consent_recording: "consent_recording", ai_usage: "ai_usage", eeo: null, degree: "degree", languages: "languages",
+};
+export const needOf = (key) => NEED_OF[key] ?? null;
+
+// Padrões sensatos das respostas prontas (a pessoa revisa uma vez).
+export function defaultAnswers(profile = {}) {
+  const visa = profile.ireland?.visaStatus || "";
+  const v = VISA_DEFAULTS[visa] || {};
+  return {
+    visa, ...v, how_heard: "job_board", marketing: false, consent_recording: false, relocate: false, onsite_ok: true,
+    remote_pref: "hybrid", eeo: "decline", notice: profile.ireland?.availableFrom && /immediat/i.test(profile.ireland.availableFrom) ? "immediately" : "",
+  };
+}
+
+// Tem resposta pronta para esta necessidade?
+export function hasAnswer(need, A = {}) {
+  switch (need) {
+    case "work": return typeof A.work_auth === "boolean" && typeof A.sponsor_now === "boolean" && typeof A.sponsor_future === "boolean" && Boolean(A.visa);
+    case "salary": return Number(A.salary_year) > 0 || Number(A.salary_hour) > 0;
+    case "notice": return Boolean(A.notice);
+    case "start_date": return Boolean(A.notice || A.start_date);
+    case "how_heard": return Boolean(A.how_heard);
+    case "declarations": return A.declarations === true;
+    case "consent_privacy": return A.consent_privacy === true;
+    case "consent_recording": return typeof A.consent_recording === "boolean";
+    case "criminal": return A.criminal === "no";
+    case "degree": return Boolean(A.degree);
+    case "languages": return true; // vem do perfil
+    case "texts": return true;
+    default: return typeof A[need] === "boolean" || Boolean(A[need]);
+  }
+}
+
+// ---------- Leitura do formulário (Greenhouse, API pública ?questions=true) ----------
+// Especificação compacta: q = [{ l: rótulo, r: obrigatória, k: chave, t: origem, f: [{ n: nome do campo, ty: tipo, o: [opções] }] }]
+export function ghSpec(job, { board, id } = {}) {
+  const q = [];
+  const add = (label, required, fields, eeo = false) => {
+    const { key, tier } = eeo ? { key: "eeo", tier: "E" } : classifyLabel(label);
+    q.push({ l: String(label || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300), r: required ? 1 : 0, k: key, t: tier,
+      f: (fields || []).filter((f) => f.type !== "input_hidden").map((f) => ({ n: f.name, ty: f.type, o: (f.values || []).map((v) => String(v.label ?? v).trim()).slice(0, 300) })) });
+  };
+  for (const x of job.questions || []) add(x.label, x.required, x.fields);
+  for (const x of job.location_questions || []) if (x.fields?.some((f) => f.type !== "input_hidden")) add("Location", x.required, x.fields);
+  for (const c of job.compliance || []) for (const x of c.questions || []) add(x.label, x.required, x.fields, true);
+  const dq = job.demographic_questions;
+  for (const x of dq?.questions || []) {
+    add(x.label, x.required, [{ name: `demographic_${x.id}`, type: x.type, values: x.answer_options }], true);
+    const dec = (x.answer_options || []).find((o) => o.decline_to_answer);
+    if (dec) q[q.length - 1].dec = String(dec.label).trim();
+  }
+  for (const x of job.data_compliance || []) if (x.requires_consent || x.requires_processing_consent || x.requires_retention_consent) q.push({ l: "GDPR consent", r: 1, k: "consent_privacy", t: "C", f: [{ n: "gdpr", ty: "checkbox", o: [] }] });
+  // Só interessa o que é obrigatório ou que o perfil preenche bem (LinkedIn, site, carta...).
+  return {
+    v: 1, ats: "greenhouse",
+    url: board && id ? `https://job-boards.greenhouse.io/embed/job_app?for=${encodeURIComponent(board)}&token=${encodeURIComponent(id)}` : null,
+    q: q.filter((x) => x.r || x.t === "P"),
+  };
+}
+
+// ---------- Classificação (no robô diário, sem conhecer a pessoa) ----------
+// oc: "form" (sai em 1 clique pela extensão) | null; need: respostas prontas que a vaga usa; mm: a vaga pede algo de fora da Irlanda.
+export function classifySpec(spec) {
+  const need = new Set(), unm = [];
+  let mm = false, llm = 0;
+  for (const q of spec.q || []) {
+    if (!q.r) continue;
+    const f = q.f[0] || {};
+    const opts = q.f.flatMap((x) => x.o || []);
+    if (q.k === "resume" || q.k === "cover_letter") continue;
+    if (!q.k) {
+      if (/^(textarea|input_text)$/.test(f.ty || "")) { llm++; need.add("texts"); continue; }
+      if (opts.length === 2 && opts.every((o) => /^(yes|no)\b/i.test(o))) { llm++; need.add("texts"); continue; }
+      unm.push(q.l.slice(0, 140)); continue;
+    }
+    if (q.t === "L") { llm++; need.add("texts"); continue; }
+    if (["work_auth", "based_in_ireland"].includes(q.k) && foreignOnly(q.l)) mm = true;
+    if (q.k === "city" && opts.length && !opts.some((o) => IRISH.test(norm(o)) || /other|not listed/i.test(o))) mm = true;
+    if (opts.length && q.t !== "L") {
+      // Teste de viabilidade: existe alguma opção que algum perfil irlandês possa escolher?
+      const cx = { workedHere: false, languages: ["english"] };
+      if (pickOption(q.k, opts, PROBE, q.l, cx) == null && pickOption(q.k, opts, PROBE_ALT, q.l, { ...cx, workedHere: true }) == null) { unm.push(q.l.slice(0, 140)); continue; }
+    }
+    const n = needOf(q.k);
+    if (n) need.add(n);
+  }
+  const oc = unm.length || mm ? null : "form";
+  return { oc, lvl: oc ? (llm ? "llm" : "panel") : "manual", need: [...need].sort(), llm, unm, mm };
+}
+const PROBE = { visa: "stamp4", work_auth: true, sponsor_now: false, sponsor_future: false, notice: "1 month", how_heard: "job_board", relocate: false, onsite_ok: true, shifts_ok: true, job_travel: true, job_conditions: true, remote_pref: "hybrid", declarations: true, consent_privacy: true, consent_recording: true, criminal: "no", driving: true, age_18: true, background_check: true, degree: "bachelor", ai_usage: "regular", internship: true, salary_year: 40000 };
+const PROBE_ALT = { ...PROBE, salary_year: 80000, consent_recording: false, onsite_ok: false, driving: false, job_conditions: false, relocate: true };
+
+// ---------- Escolha de opção (listas suspensas, rádios, caixas) ----------
+const YES = /^(yes|y\b|sim|i agree|agree|i acknowledge|acknowledge|confirm(ed)?|i('| ha)ve read|i consent|i understand|i accept|accept)/i;
+const NO = /^(no\b|n\/a|none|not applicable|i have not|no,|no -|i do not)/i;
+const DECLINE = /(don'?t|do not|prefer not|decline|not) (wish|to (answer|disclose|say|self[- ]identify))|prefer not|decline|not to disclose|rather not/i;
+const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NOTICE_RE = { immediately: /immediate|now|0 (weeks?|days?)|none/i, "1 week": /1 week|one week|7 days/i, "2 weeks": /2 weeks|two weeks|14 days/i, "1 month": /1 month|one month|4 weeks|30 days/i, "2 months": /2 months|two months|8 weeks|60 days/i, "3 months": /3 months|three months|12 weeks|90 days/i };
+const DEGREE_RE = { none: /none|no (formal|degree)|other/i, secondary: /secondary|high school|leaving cert|a-?level/i, vocational: /vocational|diploma|certificate|qqi|level [56]/i, bachelor: /bachelor|undergrad|ba\b|bsc|level [78]/i, master: /master|msc|ma\b|mba|postgrad|level 9/i, phd: /phd|doctor|level 10/i };
+
+export function pickOption(key, options, A = {}, label = "", ctx = {}) {
+  const L = options.map((o) => String(o.label ?? o).trim()).filter(Boolean);
+  const find = (re) => L.find((x) => re.test(x)) ?? null;
+  const yes = () => find(YES), no = () => find(NO) ?? find(/^no/i);
+  const yn = (b) => (b === true ? yes() : b === false ? no() : null);
+  const lab = norm(label);
+  switch (key) {
+    case "eeo": case "pronouns": return (ctx.dec && L.includes(ctx.dec) ? ctx.dec : null) ?? find(DECLINE);
+    case "consent_privacy": case "certify_true": case "generic_ack": case "ai_ack":
+      if (!A.consent_privacy) return null;
+      return find(/(^yes|agree|acknowledge|confirm|consent to|i('| ha)ve read|^i understand|^i accept)/i) ?? (L.length === 1 ? L[0] : null);
+    case "consent_recording":
+      if (typeof A.consent_recording !== "boolean") return null;
+      return A.consent_recording ? find(/^(yes|i consent|i agree)/i) ?? yes() : find(/(do not|don'?t) consent|^no/i);
+    case "work_auth":
+      if (foreignOnly(label)) return typeof A.work_abroad === "boolean" ? yn(A.work_abroad) : null;
+      if (typeof A.work_auth !== "boolean") return null;
+      if (A.visa === "stamp2" && /full[- ]time|40 hours|without restriction|unrestricted/.test(lab)) return no();
+      return A.work_auth ? find(/^(yes|i am (currently )?(legally )?authori[sz]ed|i am authorised|citizen)/i) ?? yes() : no();
+    case "needs_sponsorship": {
+      const future = /future|at any (point|time)|now or|later|eventually|going forward/.test(lab);
+      const need = future ? A.sponsor_future || A.sponsor_now : A.sponsor_now;
+      if (typeof need !== "boolean") return null;
+      return need ? find(/ireland/i) ?? yes() : no();
+    }
+    case "work_auth_type": {
+      const name = VISA_NAME[A.visa];
+      if (!name) return null;
+      return find(new RegExp(esc(name), "i")) ?? (A.visa === "eu" || A.visa === "irish" ? find(/eu|eea|european|citizen/i) : null)
+        ?? (["irish", "eu", "stamp4"].includes(A.visa) ? find(/citizen or (have )?permanent|permanent (right|resident)|unlimited right|no restriction|any employer|^yes/i) : find(/temporary|valid visa|restricted|limited/i));
+    }
+    case "based_in_ireland": {
+      if (foreignOnly(label)) return no();
+      const cities = ["dublin", "cork", "galway", "limerick", "waterford", "kilkenny", "athlone", "sligo", "dundalk", "drogheda"].filter((c) => lab.includes(c));
+      if (!cities.length) return yes();
+      if (!ctx.city) return null;
+      return cities.some((c) => norm(ctx.city).includes(c)) ? yes() : no();
+    }
+    case "country_residence": case "work_country": return find(/^(republic of )?ireland\b|dublin, ireland|^ie$/i) ?? find(/emea - other|^other|not listed/i);
+    case "work_city": return find(/dublin/i) ?? find(/^other|not listed/i);
+    case "city": return find(/^(republic of )?ireland$|dublin/i) ?? find(/emea - other|^other|not listed/i);
+    case "timezone": return find(/gmt|utc ?\+?0|dublin|london|greenwich|europe|emea/i);
+    case "export_control": case "relatives": case "gov_official": case "restrictive_covenants": case "outside_business": case "other_deadlines":
+      return A.declarations ? find(/^no\b|^n\/a|i have not|not a (current|relative)|^none|i do not/i) : null;
+    case "referred": return find(/^no\b|^n\/a|^none/i);
+    case "prev_employed_here": return ctx.workedHere === true ? yes() : ctx.workedHere === false ? find(/^no\b|^n\/a|i have not|^none|never/i) : null;
+    case "criminal": return A.criminal === "no" ? no() : null;
+    case "accommodation": return find(/^no\b|n\/a|^none/i);
+    case "marketing": return A.marketing ? yes() : no();
+    case "comm_pref": return find(/^e-?mail/i);
+    case "onsite_ok": case "shifts_ok": case "job_travel": case "job_conditions": case "age_18": case "background_check": case "internship":
+      return yn(A[key]) ?? (A[key] === true && L.length === 1 ? L[0] : null);
+    case "driving": return yn(A.driving);
+    case "relocate": return find(/have no plans|not planning/i) ?? yn(A.relocate);
+    case "remote_pref": return !A.remote_pref ? null : A.remote_pref === "remote" ? yes() : no();
+    case "how_heard": {
+      if (!A.how_heard) return null;
+      const want = { job_board: /job board|job site|online job|indeed|irishjobs|^website$/i, company_site: /career(s)? (page|site|website)|company website|website/i, linkedin: /linkedin/i, friend: /friend|referral|word of mouth/i }[A.how_heard] || /^other/i;
+      return find(want) ?? find(/job board|career(s)? (page|site)|company website|website/i) ?? find(/^other/i);
+    }
+    case "notice": return A.notice ? find(NOTICE_RE[A.notice] || new RegExp(esc(A.notice), "i")) : null;
+    case "start_date": return A.notice ? find(NOTICE_RE[A.notice] || /immediate/i) ?? find(/asap|as soon as possible|immediate/i) : null;
+    case "degree":
+      if (!A.degree) return null;
+      if (yes() && no()) return ["bachelor", "master", "phd"].includes(A.degree) ? yes() : no();
+      return find(DEGREE_RE[A.degree] || /other/i) ?? find(/^other/i);
+    case "school": return find(/not listed|^other/i);
+    case "field_of_study": return find(/not listed|^other/i);
+    case "student_status": return yn(Boolean(A.student));
+    case "languages": {
+      const langs = (ctx.languages || ["English"]).map((x) => norm(x));
+      if (yes() && no()) {
+        const named = ["english", "german", "french", "dutch", "spanish", "italian", "portuguese", "polish", "irish", "swedish", "danish", "norwegian", "finnish"].filter((x) => lab.includes(x));
+        return named.length ? (named.every((x) => langs.some((y) => y.startsWith(x))) ? yes() : no()) : null;
+      }
+      return L.find((x) => langs.some((y) => norm(x).startsWith(y))) ?? find(/^none|not fluent|i am not/i);
+    }
+    case "ai_usage": return A.ai_usage === "regular" ? find(/regularly use/i) ?? find(/experiment/i) : A.ai_usage === "some" ? find(/experiment|occasional|sometimes/i) : A.ai_usage === "none" ? find(/(do not|don'?t|never) use|^no/i) : null;
+    case "conditional_followup": return find(/^(n\/a|none|no\b|not applicable)/i);
+    case "salary": {
+      // Faixas numéricas: escolhe a que contém a pretensão anual.
+      const want = Number(A.salary_year) || 0;
+      if (!want) return null;
+      for (const o of L) {
+        const nums = (o.replace(/[,.](?=\d{3})/g, "").match(/\d+(\.\d+)?\s*k?/gi) || []).map((x) => parseFloat(x) * (/k/i.test(x) ? 1000 : 1));
+        if (nums.length === 2 && want >= nums[0] && want <= nums[1]) return o;
+      }
+      return null;
+    }
+    default: return null;
+  }
+}
+
+// ---------- Resposta de cada campo (no navegador da pessoa, na hora de enviar) ----------
+// ctx = { profile, answers (respostas prontas), job: { company, title }, letter, texts: { [rótulo]: resposta salva }, answerQuestion? }
+// Devolve { fills: [{ n, ty, v, l, k, src }], missing: [{ need, l }], skipped: n }
+export function resolveSpec(spec, ctx = {}) {
+  const P = ctx.profile || {}, A = ctx.answers || {}, per = P.personal || P;
+  const [first, ...rest] = String(per.name || "").trim().split(/\s+/);
+  const exp = P.experience || [];
+  const langs = (P.languages || []).map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
+  const company = norm(ctx.job?.company || "").replace(/\(.*\)|\b(inc|ltd|limited|plc|group)\b/g, "").trim();
+  const workedHere = company ? exp.some((e) => norm(e.company).includes(company.split(" ")[0])) : false;
+  const loc = String(per.location || "").trim();
+  const city = loc.split(",")[0].replace(/\s+\d+$/, "").trim() || "Dublin";
+  const edu = (P.education || [])[0] || {};
+  const salaryText = A.salary_year ? `€${Number(A.salary_year).toLocaleString("en-IE")} per year` : A.salary_hour ? `€${A.salary_hour} per hour` : "";
+  const NOTICE_TXT = { immediately: "Immediately available", "1 week": "1 week", "2 weeks": "2 weeks", "1 month": "1 month", "2 months": "2 months", "3 months": "3 months" };
+  const text = {
+    first_name: first, last_name: rest.join(" "), preferred_name: first, full_name: per.name, email: per.email, phone: per.phone,
+    linkedin: per.linkedin, website: per.website || per.github, city: loc || "Dublin, Ireland", postal_code: A.postal_code || "",
+    country_residence: "Ireland", referred: "No", accommodation: "No", current_employer: exp[0]?.company, current_title: exp[0]?.role,
+    school: edu.school, field_of_study: edu.degree, graduation: edu.end, salary: salaryText, notice: NOTICE_TXT[A.notice] || "",
+    start_date: A.start_date || (A.notice === "immediately" ? "Immediately" : A.notice ? `After ${A.notice} notice` : ""),
+    work_auth_type: VISA_NAME[A.visa] || "", timezone: "GMT (Dublin)", conditional_followup: "N/A", how_heard: { job_board: "Job board", company_site: "Company website", linkedin: "LinkedIn", friend: "Friend" }[A.how_heard] || "",
+    languages: langs.join(", "), degree: edu.degree, visa_expiry: A.visa_expiry || "", pronouns: "Prefer not to say", eeo: "Prefer not to say",
+  };
+  const fills = [], missing = [];
+  let skipped = 0;
+  const miss = (q, need) => missing.push({ need: need || needOf(q.k) || "texts", l: q.l });
+  for (const q of spec.q || []) {
+    for (const f of q.f.length ? q.f : [{ n: null, ty: "input_text", o: [] }]) {
+      const opts = f.o || [];
+      // Arquivos (o campo de texto alternativo ao arquivo fica em branco)
+      if ((q.k === "resume" || q.k === "cover_letter") && f.ty !== "input_file") continue;
+      if (f.ty === "input_file") {
+        if (q.k === "resume" || /resume|cv/i.test(q.l)) fills.push({ n: f.n, ty: "file", v: "cv", l: q.l, k: "resume", src: "cv" });
+        else if (q.k === "cover_letter" || /cover/i.test(q.l)) fills.push({ n: f.n, ty: "file", v: "letter", l: q.l, k: "cover_letter", src: "letter" });
+        else if (q.r) miss(q, "texts");
+        continue;
+      }
+      if (f.ty === "textarea" && q.k === "cover_letter") { if (ctx.letter) fills.push({ n: f.n, ty: "textarea", v: ctx.letter, l: q.l, k: q.k, src: "letter" }); continue; }
+      let v = null, src = "answers";
+      if ((q.k === "pronouns" || q.k === "eeo") && !opts.length) { fills.push({ n: f.n, ty: "text", v: "Prefer not to say", l: q.l, k: q.k, src: "eeo" }); continue; }
+      if (q.t === "L" || !q.k) {
+        const saved = ctx.texts?.[norm(q.l)];
+        const r = saved ? { answer: saved, source: "saved" } : ctx.answerQuestion?.({ label: q.l, type: f.ty, options: opts }, P, ctx.job, ctx.letter);
+        if (r?.answer && (!opts.length || opts.includes(r.answer))) { v = r.answer; src = r.source || "cv"; }
+      } else if (opts.length) {
+        v = pickOption(q.k, opts, A, q.l, { workedHere, languages: langs, dec: q.dec, city });
+        src = q.t === "E" ? "eeo" : q.t === "P" ? "profile" : "answers";
+      } else if (q.k in text) {
+        v = text[q.k]; src = q.t === "P" ? "profile" : "answers";
+      } else if (q.t === "C" && f.ty === "checkbox") {
+        v = A.consent_privacy ? true : null;
+      } else if (["work_auth", "needs_sponsorship", "based_in_ireland", "relocate", "onsite_ok", "driving", "age_18", "criminal", "relatives", "gov_official", "restrictive_covenants", "outside_business", "export_control", "prev_employed_here", "background_check", "shifts_ok"].includes(q.k)) {
+        // pergunta sim/não em texto livre
+        const b = q.k === "work_auth" ? (foreignOnly(q.l) ? A.work_abroad : A.work_auth) : q.k === "needs_sponsorship" ? (/future|now or/.test(norm(q.l)) ? A.sponsor_future || A.sponsor_now : A.sponsor_now) : q.k === "based_in_ireland" ? !foreignOnly(q.l)
+          : q.k === "criminal" ? (A.criminal === "no" ? false : null) : q.k === "prev_employed_here" ? workedHere
+          : ["relatives", "gov_official", "restrictive_covenants", "outside_business", "export_control"].includes(q.k) ? (A.declarations ? false : null) : A[q.k];
+        v = typeof b === "boolean" ? (b ? "Yes" : "No") : null;
+      }
+      if (v == null || v === "") { if (q.r) miss(q); else skipped++; continue; }
+      const multi = /multi_select/.test(f.ty || "");
+      fills.push({ n: f.n, ty: opts.length ? (multi ? "multi" : "select") : f.ty === "checkbox" ? "checkbox" : f.ty === "textarea" ? "textarea" : q.k === "city" && q.l === "Location" ? "location" : "text", v: multi && typeof v === "string" ? [v] : v, l: q.l, k: q.k, src });
+    }
+  }
+  return { fills, missing, skipped };
+}
+
+// Situação da vaga para o Turbo (a partir do índice do feed, antes de baixar o formulário).
+// Devolve { ok, why, needs: [chaves que faltam] }.
+export function laneOf(job, { answers = {}, ext = false, server = false } = {}) {
+  if (job.apply_email && server) return { ok: true, lane: "email" };
+  if (job.oc !== "form") return { ok: false, why: job.mm ? "A vaga pede alguém de fora da Irlanda" : job.ats === "lever" ? "O site da vaga exige captcha" : job.ats === "smartrecruiters" ? "O formulário desta empresa ainda não foi analisado" : job.ats ? "Pergunta própria da empresa que só você pode responder" : "Candidatura pelo site da empresa (precisa de cadastro)" };
+  if (!ext) return { ok: false, why: "Instale a extensão do StampWise para enviar sozinho", needs: [] };
+  const needs = (job.need || []).filter((k) => !hasAnswer(k, answers));
+  return needs.length ? { ok: false, why: `Falta: ${needs.map((k) => NEED_LABEL[k] || k).join(", ")}`, needs } : { ok: true, lane: "form" };
+}

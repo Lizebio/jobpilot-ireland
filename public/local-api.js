@@ -26,9 +26,10 @@ async function feedSearch(keywords, location) {
   if (list.length < 5 && location) { list = searchFeed(ix.jobs, { keywords, limit: 40 }); wide = true; }
   const full = await withDescriptions(list);
   return { wide, jobs: full.map((j) => ({ source: "feed", external_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url,
-    apply_email: j.apply_email || null, description: j.description, remote: !!j.remote, posted_at: j.posted_at || null })) };
+    apply_email: j.apply_email || null, description: j.description, remote: !!j.remote, posted_at: j.posted_at || null,
+    apply: j.ats ? { ats: j.ats, oc: j.oc || null, lvl: j.lvl || null, need: j.need || [], mm: !!j.mm } : null })) };
 }
-export async function feedInfo() { try { const ix = await feedIndex(); return { count: ix.count, companies: ix.companies, updated_at: ix.updated_at }; } catch { return null; } }
+export async function feedInfo() { try { const ix = await feedIndex(); return { count: ix.count, companies: ix.companies, updated_at: ix.updated_at, oneclick: ix.oneclick || 0, auto: ix.auto || null }; } catch { return null; } }
 
 // As chaves antigas ficam como estão para não apagar os dados de quem já usa.
 const KEY = "jobpilot-data-v1";
@@ -132,14 +133,14 @@ const logEvent = (appId, type, detail) => db.events.push({ id: nextId(), applica
 function saveJob(kind, j) {
   let row = db.jobs.find((x) => x.source === j.source && x.external_id === j.external_id);
   const m = heuristicMatch(db.profile, j);
-  if (row) Object.assign(row, { title: j.title, description: j.description || row.description, salary: j.salary || null, url: j.url || row.url, location: j.location || row.location });
+  if (row) Object.assign(row, { title: j.title, description: j.description || row.description, salary: j.salary || null, url: j.url || row.url, location: j.location || row.location, apply: j.apply || row.apply || null });
   else {
     row = {
       id: nextId(), kind, source: j.source, external_id: j.external_id || crypto.randomUUID(), title: j.title || "Sem título",
       company: j.company || null, location: j.location || null, url: j.url || null,
       apply_email: j.apply_email || pickApplyEmail(j.description || "", j.url) || null,
       description: j.description || "", salary: j.salary || null, remote: !!j.remote, visa_sponsorship: detectVisa(j.description || ""),
-      posted_at: j.posted_at || null, match_score: m.match_score, match_data: { ...m, mode: "heuristic" }, created_at: now(),
+      posted_at: j.posted_at || null, match_score: m.match_score, match_data: { ...m, mode: "heuristic" }, created_at: now(), apply: j.apply || null,
     };
     db.jobs.push(row);
   }
@@ -331,6 +332,10 @@ const routes = [
       logEvent(a.id, "status", `${a.status} → ${b.status}`); a.status = b.status;
       if (b.status === "applied" && !a.applied_at) a.applied_at = now();
       if (RESPONDED.includes(b.status) && !a.responded_at) a.responded_at = now();
+    }
+    if (b.auto && typeof b.auto === "object") {
+      a.auto = { st: String(b.auto.st || ""), at: b.auto.at || null, url: String(b.auto.proof?.url || ""), text: String(b.auto.proof?.text || "").slice(0, 400), answers: Number(b.auto.answers) || 0, byUser: !!b.auto.byUser };
+      if (a.auto.st === "sent") logEvent(a.id, "auto_sent", a.auto.url ? `Enviada pelo StampWise · confirmação: ${a.auto.url}` : "Enviada pelo StampWise");
     }
     if (b.notes !== undefined) a.notes = b.notes;
     if (b.cv_data) a.cv_data = b.cv_data;

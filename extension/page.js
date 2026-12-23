@@ -28,7 +28,9 @@
     !el.disabled && !el.readOnly && !["hidden", "submit", "button", "image", "reset", "password", "search"].includes(el.type) && visible(el));
 
   // ---------- respostas a partir do perfil ----------
-  const CAN_WORK = ["eu", "stamp4"]; // direito pleno de trabalhar, sem patrocínio
+  // Pode trabalhar sem patrocínio hoje (o mesmo do app). Stamp 1G e Stamp 2 também, com regras: o app trata os detalhes.
+  const CAN_WORK = ["irish", "eu", "stamp4", "stamp1g", "stamp2"];
+  const NO_SPONSOR = ["irish", "eu", "stamp4"]; // nunca vai precisar de patrocínio
   function rules(P, pend) {
     const [first, ...rest] = String(P.name || "").trim().split(/\s+/);
     const exp = P.experience?.[0] || {};
@@ -47,7 +49,7 @@
       ["country", (d) => /\bcountry\b/.test(d) && !/code|phone|citizen|national/.test(d), "Ireland"],
       ["company", (d) => /current (company|employer)|most recent (company|employer)|present employer/.test(d), exp.company],
       ["title", (d) => /current (job )?title|current role|current position|most recent (job )?title/.test(d), exp.role],
-      ["sponsor", (d) => /(require|need).{0,40}(sponsor|visa|work permit)|sponsorship/.test(d), CAN_WORK.includes(P.visa) ? "no" : null],
+      ["sponsor", (d) => /(require|need).{0,40}(sponsor|visa|work permit)|sponsorship/.test(d), NO_SPONSOR.includes(P.visa) ? "no" : null],
       ["authorized", (d) => /(authori[sz]ed|right|eligible|legally (able|entitled|permitted)|permission).{0,40}work/.test(d), CAN_WORK.includes(P.visa) ? "yes" : null],
       ["letter", (d, el) => el.tagName === "TEXTAREA" && /cover.?letter|motivation|why (do )?you want|why .{0,30}(join|work here|interested|this role)|additional information|message to (the )?(hiring|recruit)/.test(d), pend?.letter],
     ];
@@ -182,19 +184,23 @@
     state.pending = fresh(pending) && sameSite(pending) ? pending : null;
   }
   async function start() {
+    // Aba aberta pela fila de envio: quem cuida é o runner.js.
+    if (await globalThis.__swRunner) return;
     await load();
     // Abriu pelo botão do StampWise: preenche sozinho.
     if (state.pending && state.profile && hasForm()) fill(); else render();
   }
   chrome.storage.onChanged.addListener(async (ch, area) => {
     if (area !== "local" || (!ch.pending && !ch.profile)) return;
+    if (await globalThis.__swRunner) return;
     const hadPending = Boolean(state.pending);
     await load();
     if (state.pending && !hadPending && state.profile && hasForm()) fill(); else render();
   });
   // Formulários de várias etapas (Workday, Ashby…) e páginas que mudam sem recarregar (LinkedIn).
   let t = null;
-  new MutationObserver(() => {
+  new MutationObserver(async () => {
+    if (await globalThis.__swRunner) return;
     clearTimeout(t);
     t = setTimeout(() => {
       if (location.href !== state.lastUrl) { state.lastUrl = location.href; state.report = null; state.dismissed = false; }

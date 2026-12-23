@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Job Application</title>
+<style>body{font-family:sans-serif;max-width:720px;margin:20px auto}.field{margin:14px 0}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.select__control{border:1px solid #999;padding:6px;min-height:20px;position:relative}.select__menu{border:1px solid #333;background:#fff}.select__option{padding:4px}.error{color:#b00}</style></head>
+<body>
+<!-- Imitação do formulário novo do Greenhouse (job-boards.greenhouse.io): montado por script, listas no estilo react-select,
+     cidade com sugestões que preenchem latitude escondida, anexos com o nome do arquivo, consentimento obrigatório,
+     código de segurança por e-mail (quando ?code=1) e página de confirmação. -->
+<div id="app">Loading…</div>
+<script>
+const P = new URLSearchParams(location.search);
+const Q = [
+  ["question_2", "Are you legally authorized to work in Ireland?", ["Yes", "No"]],
+  ["question_3", "Will you now or in the future require sponsorship for employment visa status?", ["Yes", "No"]],
+  ["question_4", "How did you hear about this job?", ["LinkedIn", "Job board", "Company website", "Other"]],
+];
+const txt = (id, label, req, type = "text") => `<div class="field"><label for="${id}">${label}${req ? "<span>*</span>" : ""}</label><input id="${id}" type="${type}" ${req ? 'aria-required="true"' : ""}></div>`;
+const file = (id, label, req) => `<div class="field"><label id="${id}-label">${label}${req ? "*" : ""}</label><div class="file-upload"><button type="button">Attach</button><input type="file" id="${id}" class="visually-hidden" ${req ? 'aria-required="true"' : ""}><span class="chip"></span></div></div>`;
+const sel = ([id, label]) => `<div class="field select"><label for="${id}" id="${id}-label">${label}*</label><div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div><input id="${id}" role="combobox" aria-required="true" aria-controls="${id}-listbox" aria-expanded="false" autocomplete="off"></div></div></div></div>`;
+function mount() {
+  document.getElementById("app").innerHTML = `<h1>Job Application</h1><form id="application-form" novalidate>
+    ${txt("first_name", "First Name", 1)}${txt("last_name", "Last Name", 1)}${txt("email", "Email", 1, "email")}${txt("phone", "Phone", 1, "tel")}
+    ${file("resume", "Resume/CV", 1)}${file("cover_letter", "Cover Letter", 0)}
+    ${txt("question_1", "LinkedIn Profile", 0)}
+    ${Q.map(sel).join("")}
+    <div class="field"><label for="candidate-location">Location (City)*</label><input id="candidate-location" role="combobox" aria-autocomplete="list" aria-required="true" autocomplete="off"><input type="hidden" id="latitude" name="latitude"><div class="loc-menu" role="listbox"></div></div>
+    <div class="field"><input type="checkbox" id="gdpr_consent" aria-required="true"><label for="gdpr_consent">I have read the Candidate Privacy Notice and consent to the processing of my data*</label></div>
+    <div id="errors"></div>
+    <button type="submit">Submit application</button></form>`;
+  // listas tipo react-select
+  for (const [id, , opts] of Q) {
+    const input = document.getElementById(id), ctl = input.closest(".select__control"), shell = ctl.parentElement;
+    const close = () => { document.getElementById(id + "-listbox")?.remove(); input.setAttribute("aria-expanded", "false"); };
+    const open = () => {
+      close();
+      const m = document.createElement("div"); m.className = "select__menu"; m.id = id + "-listbox"; m.setAttribute("role", "listbox");
+      const f = input.value.toLowerCase();
+      for (const o of opts.filter((o) => o.toLowerCase().includes(f))) {
+        const d = document.createElement("div"); d.className = "select__option"; d.setAttribute("role", "option"); d.textContent = o;
+        d.addEventListener("click", () => {
+          ctl.querySelector(".select__placeholder, .select__single-value").outerHTML = `<div class="select__single-value">${o}</div>`;
+          input.value = ""; input.dataset.v = o; close();
+        });
+        m.append(d);
+      }
+      shell.append(m); input.setAttribute("aria-expanded", "true");
+    };
+    ctl.addEventListener("mousedown", open);
+    input.addEventListener("input", open);
+  }
+  // cidade com sugestões que chegam depois de um tempo
+  const loc = document.getElementById("candidate-location"), menu = document.querySelector(".loc-menu"), lat = document.getElementById("latitude");
+  let t;
+  loc.addEventListener("input", () => {
+    lat.value = ""; clearTimeout(t);
+    t = setTimeout(() => {
+      menu.innerHTML = "";
+      if (!/dub/i.test(loc.value)) return;
+      for (const [o, la] of [["Dublin, Ohio, United States", "40.1"], ["Dublin, County Dublin, Ireland", "53.35"]]) {
+        const d = document.createElement("div"); d.setAttribute("role", "option"); d.textContent = o;
+        d.addEventListener("click", () => { loc.value = o; lat.value = la; menu.innerHTML = ""; });
+        menu.append(d);
+      }
+    }, 700);
+  });
+  for (const id of ["resume", "cover_letter"]) {
+    const f = document.getElementById(id);
+    f.addEventListener("change", () => { f.parentElement.querySelector(".chip").textContent = f.files[0]?.name || ""; });
+  }
+  document.getElementById("application-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const bad = [];
+    for (const el of document.querySelectorAll("[aria-required=true]")) {
+      const ok = el.type === "file" ? el.files.length : el.type === "checkbox" ? el.checked : el.getAttribute("role") === "combobox" && el.id !== "candidate-location" ? el.dataset.v : el.id === "candidate-location" ? lat.value : el.value.trim();
+      if (!ok) bad.push(el.id);
+    }
+    if (bad.length) { document.getElementById("errors").innerHTML = `<div class="error" role="alert">Please complete: ${bad.join(", ")}</div>`; return; }
+    const answers = Object.fromEntries([...document.querySelectorAll("input")].map((i) => [i.id, i.type === "file" ? i.files[0]?.name : i.type === "checkbox" ? i.checked : i.dataset.v || i.value]));
+    await fetch("/__submit?" + P.toString(), { method: "POST", body: JSON.stringify(answers) });
+    if (P.get("code") === "1" || window.NEED_CODE) return askCode();
+    setTimeout(() => (location.href = "/embed/job_app/confirmation?" + P.toString()), 300);
+  });
+}
+function askCode() {
+  document.getElementById("app").innerHTML = `<form id="code-form"><p>We sent a security code to your email. Enter it below.</p>
+    <div>${Array.from({ length: 8 }, (_, i) => `<input id="security-input-${i}" maxlength="1" size="1">`).join("")}</div>
+    <button type="submit">Submit application</button></form>`;
+  document.getElementById("code-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = [...document.querySelectorAll("[id^=security-input-]")].map((i) => i.value).join("");
+    if (code !== "AB12CD34") return void (document.getElementById("code-form").insertAdjacentHTML("beforeend", '<div class="error" role="alert">Invalid code</div>'));
+    await fetch("/__submit?code-ok&" + P.toString(), { method: "POST", body: code });
+    setTimeout(() => (location.href = "/embed/job_app/confirmation?" + P.toString()), 300);
+  });
+}
+if (/confirmation/.test(location.pathname)) document.getElementById("app").innerHTML = "<h1>Thank you for applying.</h1><p>Your application has been received. We will review it and be in touch.</p>";
+else setTimeout(mount, 600);
+</script>
+</body></html>

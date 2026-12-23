@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 OUT="${1:-_site}"
 mkdir -p "$OUT"
 cp -r public/. "$OUT"/
-cp src/heuristic.js src/render.js src/feed.js "$OUT"/
+cp src/heuristic.js src/render.js src/feed.js src/oneclick.js src/lexicon.js src/jobtext.js src/review.js src/answers.js "$OUT"/
 # Vagas reais: FEED_SRC aponta para a pasta gerada por scripts/fetch-jobs.mjs (o workflow faz isso todo dia).
 if [ -n "${FEED_SRC:-}" ] && [ -f "$FEED_SRC/index.json" ]; then mkdir -p "$OUT/feed" && cp "$FEED_SRC"/*.json "$OUT/feed/"; fi
 # Leitor de PDF no navegador (o mesmo do servidor), para enviar o CV em PDF também nesta versão.

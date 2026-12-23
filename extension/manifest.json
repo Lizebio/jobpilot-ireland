@@ -2,32 +2,69 @@
   "manifest_version": 3,
   "name": "StampWise: preencher candidaturas",
   "short_name": "StampWise",
-  "version": "1.0.0",
-  "description": "Preenche formulários de candidatura com o seu perfil, a carta e o CV em PDF do StampWise, e captura vagas de qualquer site.",
-  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
-  "action": { "default_popup": "popup.html", "default_title": "StampWise", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
-  "background": { "service_worker": "background.js" },
-  "permissions": ["storage", "activeTab", "scripting"],
+  "version": "1.1.0",
+  "description": "Preenche e envia candidaturas com o seu perfil, a carta e o CV em PDF do StampWise, quando você manda, e captura vagas de qualquer site.",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "StampWise",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "alarms"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://lizebio.github.io/jobpilot-ireland/*", "http://localhost/*", "http://127.0.0.1/*"],
-      "js": ["bridge.js"],
+      "matches": [
+        "https://lizebio.github.io/jobpilot-ireland/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_idle"
     },
     {
       "matches": [
-        "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*", "https://job-boards.eu.greenhouse.io/*",
-        "https://jobs.lever.co/*", "https://jobs.eu.lever.co/*",
+        "https://boards.greenhouse.io/*",
+        "https://job-boards.greenhouse.io/*",
+        "https://job-boards.eu.greenhouse.io/*",
+        "https://jobs.lever.co/*",
+        "https://jobs.eu.lever.co/*",
         "https://jobs.ashbyhq.com/*",
         "https://apply.workable.com/*",
         "https://jobs.smartrecruiters.com/*",
         "https://*.myworkdayjobs.com/*",
         "https://www.linkedin.com/jobs/*",
-        "https://ie.indeed.com/*", "https://www.indeed.com/*",
-        "https://www.irishjobs.ie/*", "https://www.jobs.ie/*", "https://www.publicjobs.ie/*",
-        "https://www.glassdoor.ie/*", "https://www.recruitireland.com/*", "https://jobsireland.ie/*"
+        "https://ie.indeed.com/*",
+        "https://www.indeed.com/*",
+        "https://www.irishjobs.ie/*",
+        "https://www.jobs.ie/*",
+        "https://www.publicjobs.ie/*",
+        "https://www.glassdoor.ie/*",
+        "https://www.recruitireland.com/*",
+        "https://jobsireland.ie/*"
       ],
-      "js": ["common.js", "page.js"],
+      "js": [
+        "common.js",
+        "runner.js",
+        "page.js"
+      ],
       "run_at": "document_idle"
     }
   ]

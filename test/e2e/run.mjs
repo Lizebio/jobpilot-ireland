@@ -55,6 +55,17 @@ async function run(BASE, label) {
   const errs = [];
   // Sites de vaga simulados (nada sai para a internet).
   await ctx.route("https://boards.greenhouse.io/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(FIX, "greenhouse.html"), "utf8") }));
+  // Formulário novo do Greenhouse (envio automático) e a API pública de perguntas.
+  const submits = [], tokens = [];
+  await ctx.route("https://boards-api.greenhouse.io/**", (r) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: fs.readFileSync(path.join(FIX, "gh-questions.json"), "utf8") }));
+  await ctx.route("https://job-boards.greenhouse.io/**", (r) => {
+    const u = new URL(r.request().url());
+    if (u.pathname === "/__submit") { submits.push(u.search); return r.fulfill({ status: 200, body: "ok" }); }
+    const tk = u.searchParams.get("token");
+    if (tk && !u.pathname.includes("confirmation") && !tokens.includes(tk)) tokens.push(tk);
+    const code = tokens.indexOf(tk) === 2; // a terceira vaga pede o código do e-mail
+    return r.fulfill({ contentType: "text/html; charset=utf-8", body: (code ? "<script>window.NEED_CODE=true</script>" : "") + fs.readFileSync(path.join(FIX, "gh-form.html"), "utf8") });
+  });
   await ctx.route("https://www.irishjobs.ie/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(FIX, "irishjobs.html"), "utf8") }));
   let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent("serviceworker");
   const pg = await ctx.newPage();
@@ -126,6 +137,56 @@ async function run(BASE, label) {
     await gh.fill("#phone", "+353 1 234 5678"); await shadowClick(gh, "fill"); await gh.waitForTimeout(300);
     ok((await v("#phone")) === "+353 1 234 5678", "não sobrescreve o que a pessoa digitou");
     ok(!(await gh.evaluate(() => window.submitted)), "nunca envia sozinho");
+    await gh.close();
+
+    // ---------- Modo Turbo: envio automático pela extensão ----------
+    // Sem esperar 25–60 s entre envios; 2 já "conferidas", então a 1ª é conferida pela pessoa e as outras vão sozinhas.
+    await sw.evaluate(() => chrome.storage.local.set({ q: { gapMs: 0, reviewed: 2 } }));
+    const runners = []; ctx.on("page", (p) => { p.on("pageerror", (e) => errs.push("form: " + e.message)); runners.push(p); });
+    await pg.goto(BASE + "#/turbo"); await pg.waitForSelector("#tf");
+    await pg.fill("#tf [name=roles]", "Recruiter"); await pg.selectOption("#tf [name=location]", "");
+    await pg.evaluate(() => { const r = document.querySelector("#tf [name=min]"); r.value = "0"; r.dispatchEvent(new Event("input")); });
+    await pg.click("#tgo"); await pg.waitForSelector(".tstat", { timeout: 20000 });
+    ok(/Responda uma vez/.test(await pg.textContent("#turbo")), "Turbo mostra as respostas que faltam para liberar vagas");
+    await pg.click('.tneeds .btn.primary[data-ans-need]'); await pg.waitForSelector("#ansf");
+    for (const [k, v] of [["consent_privacy", "true"], ["how_heard", "job_board"]]) if (await pg.$(`#ansf [data-ans=${k}]`)) await pg.selectOption(`#ansf [data-ans=${k}]`, v);
+    await pg.click("#ansf .btn.primary"); await pg.waitForSelector("#modal", { state: "hidden" });
+    const readyN = (await pg.$$(".tlist input[data-j]")).length;
+    ok(readyN >= 3, `vagas liberadas para envio em 1 clique (${readyN})`);
+    await pg.click("#tnone");
+    for (let i = 0; i < 3; i++) { await pg.locator(".tlist input[data-j]:not(:checked):not(:disabled)").first().click(); await pg.waitForTimeout(150); }
+    ok((await pg.textContent("#tn2")) === "3", "escolhe 3 vagas");
+    await pg.click("#tgen");
+    const formPage = async (n) => { for (let i = 0; i < 100; i++) { const p = runners.filter((x) => !x.isClosed() && /embed\/job_app\?/.test(x.url()))[n === undefined ? 0 : n]; if (p) return p; await pg.waitForTimeout(200); } return null; };
+    const f1 = await formPage();
+    ok(!!f1, "a extensão abre o formulário da vaga sozinha");
+    await f1.waitForFunction(() => /Confira|Preenchemos/.test([...document.documentElement.children].find((e) => e.shadowRoot)?.shadowRoot.textContent || ""), null, { timeout: 30000 });
+    const got = await f1.evaluate(() => ({ first: first_name.value, email: email.value, q2: document.querySelector("#question_2").closest(".select").querySelector(".select__single-value")?.textContent,
+      q3: document.querySelector("#question_3").closest(".select").querySelector(".select__single-value")?.textContent, q4: document.querySelector("#question_4").closest(".select").querySelector(".select__single-value")?.textContent,
+      loc: document.querySelector("#candidate-location").value, lat: latitude.value, cv: resume.files[0]?.name, chip: resume.parentElement.textContent, gdpr: gdpr_consent.checked }));
+    ok(got.first === "Mariana" && got.email === email, "preenche nome e e-mail pelo nome do campo");
+    ok(got.q2 === "Yes" && got.q3 === "Yes", "visto: autorizada a trabalhar e vai precisar de sponsorship no futuro (Stamp 1G)");
+    ok(got.q4 === "Job board", "escolhe a opção da lista (estilo react-select)");
+    ok(got.loc === "Dublin, County Dublin, Ireland" && got.lat === "53.35", "cidade: escolhe a sugestão da Irlanda (não Dublin, Ohio)");
+    ok(got.cv === "Mariana_Costa_CV.pdf" && got.chip.includes("Mariana_Costa_CV.pdf") && got.gdpr, "anexa o CV e marca o consentimento autorizado");
+    await f1.waitForTimeout(1500);
+    ok(submits.length === 0, "primeiros envios: espera a pessoa conferir e clicar em Submit");
+    await f1.click("button[type=submit]");
+    const sentN = (n) => pg.waitForFunction((n) => document.querySelectorAll(".tcard.sent").length >= n, n, { timeout: 45000 }).then(() => true, () => false);
+    ok(await sentN(1), "depois do Submit, a candidatura aparece como enviada (com a página de confirmação)");
+    ok(await sentN(2) && submits.length >= 2, "a próxima é enviada sozinha, sem clique");
+    await pg.waitForSelector("[data-code] input", { timeout: 45000 });
+    ok(true, "quando o site pede o código do e-mail, o app pede para a pessoa colar");
+    await pg.fill("[data-code] input", "AB12CD34"); await pg.click("[data-code] button");
+    ok(await sentN(3), "com o código, termina o envio");
+    ok(submits.length === 4 && submits.filter((x) => /code-ok/.test(x)).length === 1, `cada vaga enviada uma vez só (${submits.length} envios)`);
+    ok(/ver confirmação/.test(await pg.textContent("#turbo")), "mostra o link da confirmação como prova");
+    await pg.waitForTimeout(800);
+    const apps = local ? await pg.evaluate(async () => (await import("./local-api.js")).localApi("/api/applications", {})) : await pg.evaluate(async () => (await fetch("/api/applications")).json());
+    ok(apps.filter((a) => a.status === "applied").length === 3, "as 3 candidaturas ficam como enviadas no app");
+    await pg.goto(BASE + "#/turbo"); await pg.waitForSelector("#tf");
+    const qs = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
+    ok(Object.keys(qs.ledger).length === 3 && qs.items.every((x) => x.st === "sent"), "a extensão guarda o registro permanente das enviadas");
   } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }
   ok(!errs.length, `sem erros no navegador${errs.length ? ": " + errs.join(" · ") : ""}`);
   await ctx.close();

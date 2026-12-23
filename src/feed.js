@@ -173,6 +173,32 @@ export function searchFeed(jobs, { keywords = "", location = "", sector = "", li
     .map((x) => x.j);
 }
 
+// ---------- Formulários de candidatura (envio em 1 clique) ----------
+// Lê as perguntas de cada vaga Greenhouse pela API pública e marca o que sai em 1 clique.
+// Guarda no próprio job: oc ("form" | null), lvl, need (respostas prontas usadas), mm (vaga para quem está fora da Irlanda)
+// As perguntas em si o app lê ao vivo na hora de enviar (a API do Greenhouse aceita chamadas do navegador).
+export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghSpec, classifySpec } = {}) {
+  const gh = feed.jobs.filter((j) => j.ats === "greenhouse");
+  let i = 0, ok = 0, fail = 0;
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (i < gh.length) {
+      const j = gh[i++];
+      const m = j.id.match(/^gh-(.+)-(\d+)$/);
+      if (!m) continue;
+      try {
+        const data = await get(`https://boards-api.greenhouse.io/v1/boards/${m[1]}/jobs/${m[2]}?questions=true`);
+        const spec = ghSpec(data, { board: m[1], id: m[2] });
+        const c = classifySpec(spec);
+        Object.assign(j, { oc: c.oc, lvl: c.lvl, need: c.need, mm: c.mm || undefined });
+        ok++;
+      } catch { fail++; }
+    }
+  }));
+  for (const j of feed.jobs) if (j.apply_email) j.oc ??= "email";
+  log(`formulários lidos: ${ok} (falhas: ${fail}); 1 clique: ${feed.jobs.filter((j) => j.oc).length}`);
+  return feed;
+}
+
 // ---------- Montagem do feed (robô diário e servidor) ----------
 // get(url) -> JSON. Devolve { updated_at, jobs, failures }.
 export async function buildFeed(get, { companies = COMPANIES, details = true, concurrency = 8, log = () => {} } = {}) {
@@ -206,7 +232,7 @@ export function splitFeed(feed) {
     shards[shardOf(j.id)][j.id] = description;
     return { ...j, snippet: description.replace(/\s+/g, " ").slice(0, 320) };
   });
-  return { index: { updated_at: feed.updated_at, count: jobs.length, companies: [...new Set(jobs.map((j) => j.company))].length, jobs }, shards };
+  return { index: { updated_at: feed.updated_at, count: jobs.length, companies: [...new Set(jobs.map((j) => j.company))].length, oneclick: jobs.filter((j) => j.oc).length, jobs }, shards };
 }
 
 // ---------- E-mail de candidatura: só quando o anúncio pede o CV por e-mail ----------

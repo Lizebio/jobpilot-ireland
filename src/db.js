@@ -118,6 +118,8 @@ for (const sql of [
      keywords TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', verified_at TEXT, unsub_at TEXT, last_sent_at TEXT, sent_ids TEXT NOT NULL DEFAULT '[]',
      created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(email, keywords, location))`,
   "ALTER TABLE applications ADD COLUMN reply_count INTEGER NOT NULL DEFAULT 0", // respostas recebidas pelo endereço de resposta
+  "ALTER TABLE jobs ADD COLUMN apply_meta TEXT", // envio em 1 clique: { ats, oc, lvl, need, mm } (src/oneclick.js)
+  "ALTER TABLE applications ADD COLUMN auto TEXT", // envio automático pela extensão: { state, at, url, proof, answers }
 ]) {
   try { db.exec(sql); } catch { /* coluna já existe */ }
 }

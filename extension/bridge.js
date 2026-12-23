@@ -16,14 +16,25 @@
   window.addEventListener("message", async (e) => {
     if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-app") return;
     const d = e.data;
-    if (d.type === "ready") { post({ type: "hello", version: V }); sendCaptured(); }
+    if (d.type === "ready") { post({ type: "hello", version: V, queue: true }); sendCaptured(); pushQueue(); }
     else if (d.type === "profile" && d.profile) await chrome.storage.local.set({ profile: d.profile, appUrl: location.origin + location.pathname });
     else if (d.type === "apply" && d.data) { await chrome.storage.local.set({ pending: { ...d.data, at: Date.now() } }); post({ type: "apply-ok" }); }
     else if (d.type === "captured-ok") {
       const { captured } = await chrome.storage.local.get("captured");
       if (captured && captured.id === d.id) await chrome.storage.local.remove("captured");
     } else if (d.type === "forget") await chrome.storage.local.remove(["profile", "pending", "captured"]);
+    else if (/^q-/.test(d.type || "")) {
+      // Fila de envio automático: o app manda as candidaturas prontas e recebe o andamento.
+      const r = await chrome.runtime.sendMessage({ ...d, source: undefined }).catch((err) => ({ ok: false, error: err.message }));
+      post({ type: "q-reply", rid: d.rid, reply: r });
+      if (d.type !== "q-get") pushQueue();
+    }
   });
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.captured?.newValue) sendCaptured(); });
-  post({ type: "hello", version: V });
+  async function pushQueue() { const v = await chrome.runtime.sendMessage({ type: "q-get" }).catch(() => null); if (v) post({ type: "q-state", state: v }); }
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local") return;
+    if (ch.captured?.newValue) sendCaptured();
+    if (ch.q) pushQueue();
+  });
+  post({ type: "hello", version: V, queue: true });
 })();

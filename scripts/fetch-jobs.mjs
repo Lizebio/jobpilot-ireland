@@ -4,7 +4,8 @@
 // Uso: node scripts/fetch-jobs.mjs _site/feed
 // Roda todo dia no workflow do GitHub Pages. Se a busca falhar, mantém o feed anterior (--keep).
 import { mkdir, writeFile, readFile } from "node:fs/promises";
-import { buildFeed, splitFeed } from "../src/feed.js";
+import { buildFeed, splitFeed, addForms } from "../src/feed.js";
+import { ghSpec, classifySpec } from "../src/oneclick.js";
 
 const out = process.argv[2] || "_site/feed";
 const UA = "StampWiseIE/1.0 (job search assistant; +https://lizebio.github.io/jobpilot-ireland/)";
@@ -24,7 +25,10 @@ async function get(url, tries = 3) {
 
 const t0 = Date.now();
 const feed = await buildFeed(get, { log: (m) => console.log("  " + m) });
+await addForms(feed, get, { ghSpec, classifySpec, log: (m) => console.log("  " + m) });
 const { index, shards } = splitFeed(feed);
+// Chave de segurança: false aqui pausa o envio automático em todos os apps (lido antes de cada envio).
+index.auto = { greenhouse: true };
 console.log(`\n${index.count} vagas de ${index.companies} empresas em ${((Date.now() - t0) / 1000).toFixed(0)}s; falhas: ${feed.failures.length}`);
 feed.failures.forEach((f) => console.log("  ! " + f));
 
@@ -39,6 +43,14 @@ await writeFile(`${out}/index.json`, JSON.stringify(index));
 await Promise.all(shards.map((s, i) => writeFile(`${out}/d-${i}.json`, JSON.stringify(s))));
 const bySector = index.jobs.reduce((a, j) => ((a[j.sector] = (a[j.sector] || 0) + 1), a), {});
 // Resumo pequeno para a página inicial (contador de vagas sem baixar o índice inteiro).
-await writeFile(`${out}/meta.json`, JSON.stringify({ updated_at: index.updated_at, count: index.count, companies: index.companies, sectors: bySector }));
+await writeFile(`${out}/meta.json`, JSON.stringify({ updated_at: index.updated_at, count: index.count, companies: index.companies, oneclick: index.oneclick, auto: { greenhouse: true }, sectors: bySector }));
 console.log("Por área:", JSON.stringify(bySector));
 console.log(`Com e-mail de candidatura: ${index.jobs.filter((j) => j.apply_email).length}`);
+
+// Palavras mais pedidas por tipo de vaga (para a Avaliação do CV comparar com o mercado de verdade).
+try {
+  const { buildMarket } = await import("../src/jobtext.js");
+  const market = buildMarket(feed.jobs || [], { top: 24 });
+  await writeFile(`${out}/market.json`, JSON.stringify(market));
+  console.log(`market.json: ${Object.keys(market.families).length} famílias`);
+} catch (e) { console.log("  ! market.json: " + e.message); }

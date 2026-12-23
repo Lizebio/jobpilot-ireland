@@ -35,6 +35,8 @@ const PLACES = ["Dublin", "Cork", "Galway", "Limerick", "Remote"];
 const LOCAL = Boolean(window.JOBPILOT_LOCAL);
 const SITE = window.JOBPILOT_SITE || {};
 const local = LOCAL ? await import("./local-api.js") : null;
+// Leitura dos formulários e respostas do envio em 1 clique (o mesmo código do robô diário do feed).
+const OC = await import("./oneclick.js");
 const docUrl = (id, kind) => (LOCAL ? `cv.html?id=${id}&kind=${kind}` : `/${kind}/${id}`);
 const cfg = () => state.config || {};
 
@@ -351,7 +353,7 @@ function pilotCard(ap) {
   if (!ap) return "";
   if (!ap.enabled) return `<div class="card pilot off"><div class="pilot-ic">${icon("plane", "lg")}</div><div class="pilot-body"><span class="eyebrow">Piloto automático</span>
       <h3>Deixe o StampWise buscar vagas por você, todo dia.</h3>
-      <p class="muted" style="margin:0">Ele procura ${ap.roles.length ? `<b>${ap.roles.map(esc).join(", ")}</b>` : "os cargos que você quer"} em ${esc(ap.location || "toda a Irlanda")}, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe${ap.canSend ? ". Quando a vaga pede o CV por e-mail, ele <b>envia sozinho</b>" : ". O envio fica com você, em 1 clique"}.</p></div>
+      <p class="muted" style="margin:0">Ele procura ${ap.roles.length ? `<b>${ap.roles.map(esc).join(", ")}</b>` : "os cargos que você quer"} em ${esc(ap.location || "toda a Irlanda")}, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe${ap.canSend ? ". Quando a vaga pede o CV por e-mail, ele <b>envia sozinho</b>" : ". Para enviar, use o Modo Turbo"}.</p></div>
     <div class="pilot-act"><button class="btn primary lg" data-pilot="setup">${icon("sparkle")} Ligar piloto</button></div></div>`;
   const nextAt = ap.lastRun ? Math.max(0, ap.everyHours - (Date.now() - toDate(ap.lastRun)) / 36e5) : 0;
   return `<div class="card pilot on"><div class="pilot-ic live">${icon("plane", "lg")}</div><div class="pilot-body">
@@ -384,7 +386,7 @@ async function pilotSetup() {
       <input type="range" name="minScore" min="40" max="95" step="5" value="${ap.minScore}">
       <label class="check" style="margin-top:16px"><input type="checkbox" name="autoPrepare" ${ap.autoPrepare ? "checked" : ""}> <span>Preparar CV + carta automaticamente (até ${ap.maxPerRun} por dia)${billing ? ` <span class="muted small">— usa suas ${state.me.plan.creditsLeft} candidaturas grátis restantes</span>` : ""}</span></label>
       ${ap.canSend ? `<div class="pilot-send"><label class="check"><input type="checkbox" name="autoSend" ${ap.autoSend ? "checked" : ""}> <span><b>Enviar sozinho</b> quando a vaga pede o CV por e-mail</span></label>
-        <p class="tiny muted">Vai do nosso e-mail como <b>“${esc(state.profile?.personal?.name || "Seu nome")} via StampWise”</b>, com a carta no corpo e o CV em PDF anexado. As respostas chegam direto no seu e-mail. Para proteger seu nome: até ${ap.sendMax} por dia, 1 por empresa a cada 30 dias, nunca repete e só para vagas com o encaixe acima. Vagas que são pelo site da empresa ficam prontas para você enviar em 1 clique.</p></div>`
+        <p class="tiny muted">Vai do nosso e-mail como <b>“${esc(state.profile?.personal?.name || "Seu nome")} via StampWise”</b>, com a carta no corpo e o CV em PDF anexado. As respostas chegam direto no seu e-mail. Para proteger seu nome: até ${ap.sendMax} por dia, 1 por empresa a cada 30 dias, nunca repete e só para vagas com o encaixe acima. Vagas de formulário saem pelo Modo Turbo, com a extensão.</p></div>`
         : ap.local ? `<p class="tiny muted" style="margin-top:10px">${icon("mail")} Envio automático por e-mail: disponível na versão com servidor.</p>` : ""}
       ${ap.mail ? `<label class="check"><input type="checkbox" name="emailDigest" ${ap.emailDigest ? "checked" : ""}> <span>Me mandar um resumo por e-mail quando houver novidade</span></label>` : ""}
       <div class="row" style="margin-top:22px"><button class="btn primary lg" id="pgo">${icon("sparkle")} ${ap.enabled ? "Salvar" : "Ligar e buscar agora"}</button>
@@ -441,9 +443,10 @@ async function viewDashboard() {
   // Um próximo passo por vez.
   let next;
   if (st.score < 40) next = { k: "Primeiro passo", t: "Monte seu perfil", d: "Envie seu CV atual ou responda algumas perguntas. É a base de todos os currículos sob medida.", a: `<a class="btn gold lg" href="${wizardHref()}">Montar meu perfil ${icon("arrow")}</a>` };
-  else if (ready.length) next = { k: "Próximo passo", t: `Envie ${ready.length === 1 ? "a candidatura pronta" : `as ${ready.length} candidaturas prontas`}`, d: ready.length > 1 ? "O CV e a carta já estão feitos. No modo maratona você envia uma atrás da outra, menos de 1 minuto cada." : "O CV e a carta já estão feitos. Abra, baixe o PDF, envie e marque como enviada.", a: ready.length > 1 ? `<a class="btn gold lg" href="#/turbo/fila">${icon("bolt")} Modo maratona ${icon("arrow")}</a>` : `<a class="btn gold lg" href="#/pipeline/${ready[0].id}">Abrir ${icon("arrow")}</a>` };
+  else if (qWaiting().length) next = { k: "1 passo seu", t: `${qWaiting().length} candidatura${qWaiting().length > 1 ? "s precisam" : " precisa"} de você`, d: "O envio automático parou numa pergunta, num código do e-mail ou esperando você conferir. Resolva e a fila continua.", a: `<a class="btn gold lg" href="#/turbo/envios">Resolver ${icon("arrow")}</a>` };
+  else if (ready.length) next = { k: "Próximo passo", t: `Envie ${ready.length === 1 ? "a candidatura pronta" : `as ${ready.length} candidaturas prontas`}`, d: ready.length > 1 ? "O CV e a carta já estão feitos. São vagas pelo site da empresa: no modo manual você abre uma atrás da outra, e a extensão preenche." : "O CV e a carta já estão feitos. Abra, baixe o PDF, envie e marque como enviada.", a: ready.length > 1 ? `<a class="btn gold lg" href="#/turbo/fila">${icon("external")} Modo manual ${icon("arrow")}</a>` : `<a class="btn gold lg" href="#/pipeline/${ready[0].id}">Abrir ${icon("arrow")}</a>` };
   else if (due.length) next = { k: "Próximo passo", t: `Faça follow-up em ${due.length} vaga${due.length > 1 ? "s" : ""}`, d: `Enviadas há ${state.me.followupDays || 7}+ dias sem resposta. Um e-mail curto aumenta muito a chance de retorno.`, a: `<a class="btn gold lg" href="#/pipeline/${due[0].id}">Escrever follow-up ${icon("arrow")}</a>` };
-  else if (!s.applied) next = { k: "Próximo passo", t: "Aplique para 15 vagas de uma vez", d: "O Modo Turbo acha as vagas compatíveis, monta um CV para cada uma e envia. Leva poucos minutos.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Abrir o Modo Turbo ${icon("arrow")}</a>` };
+  else if (!s.applied) next = { k: "Próximo passo", t: "Envie candidaturas sem abrir site nenhum", d: "O Modo Turbo separa as vagas em que o StampWise preenche e envia o formulário sozinho, monta um CV para cada uma e envia.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Abrir o Modo Turbo ${icon("arrow")}</a>` };
   else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana. Bora para mais!` : "Prepare candidaturas para as melhores vagas", d: "Quem envia de 10 a 15 candidaturas sob medida por semana chega às entrevistas mais rápido.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Rodada Turbo ${icon("arrow")}</a>` };
 
   const checklist = [
@@ -653,7 +656,7 @@ async function viewProfile(tab = "base", reload = false) {
   const p = state.profile;
   p.languages_txt ??= (p.languages || []).map((l) => (typeof l === "string" ? l : [l.name, l.level].filter(Boolean).join(" – ")));
   const st = strength(p);
-  const tabs = [["base", "Dados e Irlanda"], ["exp", `Experiências (${p.experience.length})`], ["bank", `Fora do CV (${p.knowledgeBank.length})`], ["edu", "Formação e projetos"], ["import", "Importar CV"]];
+  const tabs = [["base", "Dados e Irlanda"], ["exp", `Experiências (${p.experience.length})`], ["bank", `Fora do CV (${p.knowledgeBank.length})`], ["edu", "Formação e projetos"], ["answers", `Respostas prontas (${ANS_KEYS.filter((k) => answersOf(p)[k] !== undefined && answersOf(p)[k] !== "").length}/${ANS_KEYS.length})`], ["import", "Importar CV"]];
   let body = "";
   if (tab === "base") body = `
     <div class="grid g3">${field("Nome completo", "personal.name")}${field("Título profissional", "personal.headline", "text", "Ex.: Customer Service Representative", "(como você se apresenta)")}${field("Cidade", "personal.location", "text", "Dublin, Ireland")}
@@ -686,6 +689,10 @@ async function viewProfile(tab = "base", reload = false) {
       ${chips("Palavras-chave", `knowledgeBank.${i}.tags`, "Ex.: logistics, events e Enter", null, "(ajudam a combinar com as vagas)")}<div class="row end"><button class="btn ghost sm danger" data-del="knowledgeBank.${i}">${icon("trash")} Remover</button></div></div>`).join("")}
     ${p.knowledgeBank.length ? "" : empty("brain", "Seu diferencial mora aqui", "Aquele curso, o trabalho voluntário, a planilha que você criou… Recrutador adora isso quando combina com a vaga.")}
     <button class="btn" data-add="knowledgeBank">${icon("plus")} Adicionar item</button>`;
+  if (tab === "answers") body = `<div class="callout">${icon("bolt")}<div>Responda uma vez. O StampWise usa estas respostas para <b>enviar sozinho</b> as candidaturas de formulário no Modo Turbo. Nada é inventado: se uma vaga perguntar algo que não está aqui, ela espera você.</div></div>
+    <p class="small" style="margin:14px 0 0">Visto: <b>${esc(VISA.find(([k]) => k === p.ireland?.visaStatus)?.[1] || "não informado")}</b> · <a href="#/profile/base">mudar</a></p>
+    ${ansForm()}
+    <p class="tiny muted" style="margin-top:18px">Sempre automáticos: perguntas de diversidade (gênero, etnia, deficiência…) = “prefiro não informar”; receber novidades ou marketing da empresa = “não”.</p>`;
   if (tab === "import") body = `<p style="margin-top:0">${state.me.aiEnabled ? "A IA lê seu CV e preenche o perfil inteiro." : "Lemos seu CV e preenchemos contato, resumo, experiências, formação e idiomas; depois é só revisar."} O que você já preencheu não é apagado.</p>
     <div class="row" style="margin-bottom:14px"><label class="btn primary" style="margin:0">${icon("upload")} Enviar CV (PDF ou .txt)<input type="file" id="cvfile" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
       <span class="muted small">ou arraste o arquivo para esta página, ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
@@ -705,7 +712,15 @@ async function viewProfile(tab = "base", reload = false) {
     if (t.dataset.bind) { setPath(p, t.dataset.bind, t.value); queueSave(); }
     if (t.dataset.lines) { setPath(p, t.dataset.lines, t.value.split("\n").map((x) => x.trim()).filter(Boolean)); queueSave(); }
   });
-  form.addEventListener("change", (e) => { if (e.target.dataset.bind === "ireland.visaStatus") { setPath(p, "ireland.visaStatus", e.target.value); queueSave(); viewProfile(tab); } });
+  form.addEventListener("change", (e) => {
+    if (e.target.dataset.bind === "ireland.visaStatus") {
+      // Visto novo: as respostas de trabalho voltam a seguir o visto.
+      setPath(p, "ireland.visaStatus", e.target.value);
+      if (p.answers) for (const k of ["work_auth", "sponsor_now", "sponsor_future"]) delete p.answers[k];
+      queueSave(); viewProfile(tab);
+    }
+    if (e.target.dataset.ans) { readAns(form); queueSave(); }
+  });
   const addChip = (box, input) => {
     const val = input.value.trim(); if (!val) return;
     input.value = ""; // evita adicionar de novo no "sair do campo" causado pelo redesenho
@@ -835,12 +850,96 @@ async function importCaptured(job) {
     location.hash = "#/jobs"; setTimeout(() => openJob(saved.id), 300);
   } catch (e) { capturedDone.delete(job.id); fail(e); }
 }
+// Fila de envio automático (mora na extensão): pedido com resposta e estado ao vivo.
+let qRid = 0;
+const qWait = new Map();
+function extQ(type, data = {}) {
+  if (!EXT.on) return Promise.reject(new Error("Instale a extensão do StampWise para enviar sozinho."));
+  if (!EXT.queue) return Promise.reject(new Error("Atualize a extensão do StampWise para a versão nova."));
+  return new Promise((ok, no) => {
+    const rid = ++qRid; qWait.set(rid, ok); extPost({ type, rid, ...data });
+    setTimeout(() => { if (qWait.delete(rid)) no(new Error("A extensão não respondeu. Recarregue a página e tente de novo.")); }, 20000);
+  });
+}
 window.addEventListener("message", (e) => {
   if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-ext") return;
   const d = e.data;
-  if (d.type === "hello" && !EXT.on) { EXT.on = true; EXT.version = d.version; extSync(); extPost({ type: "ready" }); }
+  if (d.type === "hello") { EXT.queue = !!d.queue; if (!EXT.on) { EXT.on = true; EXT.version = d.version; extSync(); extPost({ type: "ready" }); } }
   else if (d.type === "captured") importCaptured(d.job);
+  else if (d.type === "q-reply") { const ok = qWait.get(d.rid); if (ok) { qWait.delete(d.rid); ok(d.reply); } }
+  else if (d.type === "q-state") { EXT.q = d.state; onQueue(); }
 });
+
+// ---------- respostas prontas ----------
+// O que a pessoa respondeu uma vez e vale para todo formulário. Sem resposta aqui = a vaga espera por ela.
+function answersOf(p = state.profile || {}) {
+  const visa = p.ireland?.visaStatus || "";
+  return { ...(OC.VISA_DEFAULTS[visa] || {}), ...(p.answers || {}), visa, marketing: false, eeo: "decline" };
+}
+const YN = [["true", "Sim"], ["false", "Não"]];
+const ANS = [
+  ["Trabalho e visto", [
+    ["work_auth", YN, "Pode trabalhar na Irlanda hoje, sem nova permissão?", "Vem do seu visto; mude se for diferente."],
+    ["sponsor_now", YN, "Precisa que a empresa patrocine um visto ou permit agora?"],
+    ["sponsor_future", YN, "Vai precisar de patrocínio no futuro?", "Stamp 1G e Stamp 2: sim, em geral."],
+    ["work_abroad", YN, "Tem direito de trabalhar no Reino Unido ou nos EUA?", "Algumas vagas irlandesas perguntam isso."],
+    ["visa_expiry", "text", "Seu visto vale até", "Opcional. Ex.: 03/2027"],
+  ]],
+  ["Disponibilidade e salário", [
+    ["notice", [["immediately", "Posso começar já"], ["1 week", "1 semana"], ["2 weeks", "2 semanas"], ["1 month", "1 mês"], ["2 months", "2 meses"], ["3 months", "3 meses"]], "Aviso prévio / quando pode começar"],
+    ["salary_year", "num", "Pretensão salarial anual (€ bruto)", "Ex.: 32000. Só vai quando o formulário exige."],
+    ["salary_hour", "num", "Ou por hora (€)", "Para vagas pagas por hora. Ex.: 14"],
+    ["onsite_ok", YN, "Topa trabalhar no escritório (presencial ou híbrido)?"],
+    ["remote_pref", [["remote", "Remoto"], ["hybrid", "Híbrido"], ["onsite", "Presencial"]], "Modelo que prefere"],
+    ["relocate", YN, "Topa mudar de cidade pela vaga?"],
+    ["shifts_ok", YN, "Topa turnos, fins de semana ou noites?"],
+    ["job_travel", YN, "Topa viajar a trabalho?"],
+    ["job_conditions", YN, "Aceita condições que a vaga avisa (comissão, contrato temporário, autônomo)?"],
+    ["internship", YN, "Aceita estágio?"],
+  ]],
+  ["Perguntas comuns", [
+    ["how_heard", [["job_board", "Site de vagas"], ["company_site", "Site da empresa"], ["linkedin", "LinkedIn"], ["friend", "Indicação de amigo"]], "Como soube da vaga"],
+    ["degree", [["none", "Sem formação formal"], ["secondary", "Ensino médio"], ["vocational", "Técnico / QQI"], ["bachelor", "Graduação"], ["master", "Mestrado / pós"], ["phd", "Doutorado"]], "Escolaridade mais alta"],
+    ["driving", YN, "Tem carteira de motorista válida na Irlanda?"],
+    ["age_18", YN, "Tem 18 anos ou mais?"],
+    ["background_check", YN, "Aceita checagem de antecedentes (background check)?"],
+    ["criminal", [["no", "Não tenho condenações"], ["ask", "Prefiro responder vaga a vaga"]], "Condenação criminal"],
+    ["declarations", YN, "Não tenho parentes na empresa, não ocupo cargo público e não tenho cláusula de não concorrência", "Se algum for verdade, marque Não: essas vagas vão esperar você."],
+    ["ai_usage", [["regular", "Uso sempre"], ["some", "Uso às vezes"], ["none", "Não uso"]], "Usa ferramentas de IA no trabalho?"],
+    ["postal_code", "text", "Eircode", "Ex.: D08 X1Y2"],
+  ]],
+  ["Autorizações (desligadas até você ligar)", [
+    ["consent_privacy", YN, "Autorizo o StampWise a aceitar o aviso de privacidade da empresa e a confirmar que minhas informações são verdadeiras", "Quase todo formulário exige. Sem isso, essas vagas ficam fora do envio automático."],
+    ["consent_recording", YN, "Aceito que entrevistas sejam gravadas ou transcritas, quando a empresa perguntar", "Não = responde “não consinto”."],
+  ]],
+];
+const ANS_KEYS = ANS.flatMap(([, f]) => f.map((x) => x[0]));
+// Chave de "necessidade" (NEED_LABEL) → campos do painel.
+const NEED_FIELDS = { work: ["work_auth", "sponsor_now", "sponsor_future"], salary: ["salary_year", "salary_hour"], start_date: ["notice"] };
+function ansForm(needs = null) {
+  const A = answersOf();
+  const want = needs ? new Set(needs.flatMap((k) => NEED_FIELDS[k] || [k])) : null;
+  return ANS.map(([title, fields]) => {
+    const fs = fields.filter(([k]) => !want || want.has(k));
+    if (!fs.length) return "";
+    return `${needs ? "" : `<h3 style="margin:22px 0 8px">${title}</h3>`}<div class="grid g2">${fs.map(([k, kind, label, hint]) => {
+      const v = A[k];
+      const input = Array.isArray(kind)
+        ? `<select data-ans="${k}"><option value="">Escolha…</option>${kind.map(([val, l]) => `<option value="${val}" ${String(v) === val ? "selected" : ""}>${l}</option>`).join("")}</select>`
+        : `<input data-ans="${k}" type="${kind === "num" ? "number" : "text"}" ${kind === "num" ? 'min="0" step="any"' : ""} value="${esc(v ?? "")}">`;
+      return `<div><label>${label}</label>${input}${hint ? `<span class="tiny muted">${hint}</span>` : ""}</div>`;
+    }).join("")}</div>`;
+  }).join("");
+}
+function readAns(root) {
+  const p = state.profile; p.answers ??= {};
+  root.querySelectorAll("[data-ans]").forEach((el) => {
+    const k = el.dataset.ans, raw = el.value.trim();
+    if (raw === "") return void delete p.answers[k];
+    p.answers[k] = raw === "true" ? true : raw === "false" ? false : el.type === "number" ? Number(raw) : raw;
+  });
+  p.answers.updated_at = new Date().toISOString();
+}
 extPost({ type: "ready" });
 // CV e carta em PDF da candidatura, para a extensão anexar (no servidor, o mesmo PDF do envio por e-mail).
 async function applicationFiles(a, cv, letter) {
@@ -1253,7 +1352,7 @@ async function viewHelp() {
   ];
   layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 style="margin-top:6px">Como tirar o máximo do StampWise.</h1></div></div>
   <div class="card" id="extensao"><div class="row"><h3 style="margin:0">${icon("sparkle")} Extensão para Chrome e Edge</h3><span class="spacer"></span>${EXT.on ? `<span class="tag ok">${icon("check")} instalada</span>` : ""}</div>
-    <p class="muted">Preenche os formulários das empresas com o seu perfil e anexa o CV e a carta da vaga. E captura vagas do LinkedIn, Indeed e IrishJobs com 1 clique.</p>
+    <p class="muted">Envia sozinho as candidaturas do Modo Turbo (formulários Greenhouse), numa janela separada, com as suas respostas prontas. Em outros sites, preenche o formulário para você conferir e enviar. E captura vagas do LinkedIn, Indeed e IrishJobs.</p>
     ${EXT.on ? `<p class="small" style="margin:0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
       : SITE.extensionStoreUrl ? `<a class="btn primary" href="${esc(SITE.extensionStoreUrl)}" target="_blank" rel="noopener">${icon("download")} Instalar da Chrome Web Store</a>`
       : `<ol class="small" style="margin:0 0 12px;padding-left:20px"><li>Baixe o arquivo e descompacte (clique com o botão direito → Extrair tudo).</li><li>No Chrome, abra <b>chrome://extensions</b> e ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li><li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li><li>Volte aqui e recarregue a página.</li></ol>
@@ -1335,20 +1434,26 @@ async function boot() {
 }
 boot();
 
-// ---------- Modo Turbo ----------
-// Analisa vagas de vários cargos de uma vez, gera um CV + carta para cada uma em paralelo,
-// envia sozinho as que aceitam e-mail e põe o resto numa fila de 1 clique (modo maratona).
-const turbo = { jobs: [], sel: new Set(), apps: [], queue: [], sent: [] };
+// ---------- Modo Turbo: envio em 1 clique de verdade ----------
+// Só entram as vagas que o StampWise envia sozinho, sem abrir site nem criar conta:
+//  - formulário Greenhouse: a extensão preenche com o perfil e as respostas prontas, confere e envia;
+//  - vaga que pede CV por e-mail: o servidor envia (na versão com servidor).
+// O resto fica de fora, com o motivo. Nada é inventado: pergunta sem resposta pronta = a vaga espera você.
+const turbo = { jobs: [], sel: new Set(), apps: [], min: 40, batch: [] };
+const TSTEPS = ["Achar vagas", "Escolher", "Gerar CVs", "Enviar"];
 function turboSteps(n) {
-  const st = ["Analisar vagas", "Gerar CVs", "Aplicar", "Fila de 1 clique"];
-  return `<ol class="tsteps">${st.map((t, i) => `<li class="${i + 1 < n ? "done" : i + 1 === n ? "on" : ""}"><span>${i + 1 < n ? icon("check") : i + 1}</span>${t}</li>`).join("")}</ol>`;
+  return `<ol class="tsteps">${TSTEPS.map((t, i) => `<li class="${i + 1 < n ? "done" : i + 1 === n ? "on" : ""}"><span>${i + 1 < n ? icon("check") : i + 1}</span>${t}</li>`).join("")}</ol>`;
 }
+const normTitle = (s) => String(s || "").toLowerCase().replace(/\(.*?\)|[-–|,].*$/g, "").replace(/\b(senior|junior|sr|jr|ii|iii|i)\b/g, "").replace(/\s+/g, " ").trim();
+const companyKey = (s) => String(s || "").toLowerCase().replace(/\b(inc|ltd|limited|plc|group|ireland)\b|[^a-z0-9]/g, "");
 async function viewTurbo(arg) {
   if (!state.profile) state.profile = await api("/api/profile");
-  layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 style="margin-top:6px">Dezenas de candidaturas. Cada uma sob medida.</h1>
-      <p class="sub">Escolha os cargos, a gente acha as vagas compatíveis, monta um CV e uma carta para cada uma ao mesmo tempo e envia. O que não dá para enviar sozinho vira uma fila rápida de 1 clique.</p></div></div>
+  layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 style="margin-top:6px">Envio em 1 clique. De verdade.</h1>
+      <p class="sub">Só entram as vagas que o StampWise envia sozinho: o formulário é preenchido com o seu perfil e as suas respostas prontas, com um CV e uma carta para cada vaga, sem abrir site nem criar conta.</p></div>
+      <div class="row"><a class="btn" href="#/turbo/envios">${icon("clock")} Envios${qWaiting().length ? ` <span class="tag gold">${qWaiting().length}</span>` : ""}</a></div></div>
     <div class="turbo card" id="turbo"></div>`);
   if (arg === "fila") return turboQueue(null);
+  if (arg === "envios") return turboLive();
   turboAnalyze();
 }
 function turboAnalyze() {
@@ -1359,7 +1464,8 @@ function turboAnalyze() {
         <div class="chips" style="margin-top:8px">${ROLE_SUGGESTIONS.slice(0, 7).map((r) => `<button type="button" class="chip-add" data-r="${esc(r)}">+ ${esc(r)}</button>`).join("")}</div></div>
       <div class="row tf-row"><div style="flex:1;min-width:160px"><label>Onde</label><select name="location">${PLACES.map((p) => `<option>${p}</option>`).join("")}<option value="">Toda a Irlanda</option></select></div>
         <div style="flex:2;min-width:220px"><label>Encaixe mínimo: <b id="tmv">40%</b></label><input type="range" name="min" min="0" max="90" step="5" value="40"></div></div>
-      <button class="btn primary lg" id="tgo">${icon("search")} Analisar vagas compatíveis</button>
+      <button class="btn primary lg" id="tgo">${icon("search")} Achar vagas de envio em 1 clique</button>
+      <p class="tiny muted" style="margin:0">Hoje o envio automático funciona nas vagas com formulário Greenhouse (pela extensão)${LOCAL ? "" : " e nas que pedem o CV por e-mail"}. As outras aparecem separadas, com o motivo.</p>
     </form>`;
   const f = $("#tf");
   f.min.oninput = () => ($("#tmv").textContent = f.min.value + "%");
@@ -1369,42 +1475,111 @@ function turboAnalyze() {
     const roles = f.roles.value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 5), min = +f.min.value, location = f.location.value;
     if (!roles.length) return toast("Diga pelo menos um cargo", true);
     busy($("#tgo"), async () => {
-      $("#turbo").insertAdjacentHTML("beforeend", `<div class="tscan"><div class="radar"><i></i><i></i><i></i></div><p>Procurando <b>${roles.map(esc).join(", ")}</b> em todos os sites e páginas de carreira…</p></div>`);
-      const res = await Promise.allSettled(roles.map((keywords) => api("/api/search", { method: "POST", body: { keywords, location } })));
+      $("#turbo").insertAdjacentHTML("beforeend", `<div class="tscan"><div class="radar"><i></i><i></i><i></i></div><p>Procurando <b>${roles.map(esc).join(", ")}</b> e lendo o formulário de cada vaga…</p></div>`);
+      const [res, apps, info] = await Promise.all([
+        Promise.allSettled(roles.map((keywords) => api("/api/search", { method: "POST", body: { keywords, location } }))),
+        api("/api/applications").catch(() => []),
+        (LOCAL ? local.feedInfo() : api("/api/feed-info")).catch(() => null),
+      ]);
       const byId = new Map(), warn = new Set();
       res.forEach((r) => (r.status === "fulfilled" ? (r.value.jobs || []).forEach((j) => byId.set(j.id, j)) : warn.add(r.reason?.message || "Uma das buscas falhou.")));
       res.forEach((r) => r.status === "fulfilled" && (r.value.errors || []).filter((e) => !/^Nenhuma vaga/.test(e)).forEach((e) => warn.add(e)));
       turbo.warn = [...warn];
+      turbo.autoOn = info?.auto?.greenhouse !== false;
+      // Proteção do seu nome: nunca a mesma vaga, nem o mesmo cargo na mesma empresa em 90 dias; no máximo 2 por empresa em 30 dias.
+      const sent = apps.filter((a) => a.applied_at || !["draft", "ready"].includes(a.status));
+      const since = (a, d) => a.applied_at && Date.now() - toDate(a.applied_at) < d * 864e5;
+      turbo.recentTitle = new Set(sent.filter((a) => since(a, 90)).map((a) => companyKey(a.company) + "|" + normTitle(a.title)));
+      turbo.perCompany = {};
+      for (const a of sent.filter((x) => since(x, 30))) turbo.perCompany[companyKey(a.company)] = (turbo.perCompany[companyKey(a.company)] || 0) + 1;
       turbo.jobs = [...byId.values()].sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
       turbo.min = min;
-      turbo.sel = new Set(turbo.jobs.filter((j) => (j.match_score || 0) >= min && !(j.application && !["draft", "ready"].includes(j.application.status))).map((j) => j.id));
+      turboSelectDefault();
       turboPick();
     });
   };
 }
+function laneJob(j) {
+  const A = answersOf(), ap = j.apply || {};
+  if (j.application && !["draft", "ready"].includes(j.application.status)) return { lane: "done", why: "Você já se candidatou" };
+  if (turbo.recentTitle?.has(companyKey(j.company) + "|" + normTitle(j.title))) return { lane: "done", why: "Você já se candidatou a este cargo nesta empresa (últimos 90 dias)" };
+  if (!LOCAL && j.apply_email) return { lane: "ready", via: "email" };
+  if (ap.mm) return { lane: "out", why: "Pede alguém de fora da Irlanda ou outro idioma" };
+  if (ap.oc !== "form" || ap.ats !== "greenhouse") {
+    return { lane: "out", why: ap.ats === "lever" ? "O site da vaga exige captcha" : ap.ats === "greenhouse" ? "Pergunta própria da empresa que só você pode responder" : ap.ats ? "Formulário que o StampWise ainda não envia sozinho" : j.apply_email ? "Pede o CV por e-mail (envio automático só na versão com servidor)" : "Candidatura no site da empresa, com cadastro" };
+  }
+  if (turbo.autoOn === false) return { lane: "out", why: "Envio automático pausado pelo StampWise (manutenção)" };
+  const needs = (ap.need || []).filter((k) => !OC.hasAnswer(k, A));
+  if (needs.length) return { lane: "needs", needs };
+  if (!EXT.on || !EXT.queue) return { lane: "ext", via: "form" };
+  return { lane: "ready", via: "form" };
+}
+function turboSelectDefault() {
+  const per = { ...(turbo.perCompany || {}) };
+  turbo.sel = new Set();
+  for (const j of turbo.jobs) {
+    if (laneJob(j).lane !== "ready" || (j.match_score || 0) < turbo.min) continue;
+    const c = companyKey(j.company);
+    if ((per[c] || 0) >= 2) continue;
+    per[c] = (per[c] || 0) + 1; turbo.sel.add(j.id);
+  }
+}
 function turboPick() {
-  const J = turbo.jobs, fresh = (j) => !(j.application && !["draft", "ready"].includes(j.application.status));
-  const fit = J.filter((j) => (j.match_score || 0) >= turbo.min && fresh(j)).length;
-  $("#turbo").innerHTML = `${turboSteps(1)}${(turbo.warn || []).map((x) => `<div class="callout warn" style="margin-bottom:12px">${icon("bulb")}<div>${esc(x)}</div></div>`).join("")}
-    <div class="tstat"><div><b data-count="${J.length}">${J.length}</b><span>vagas analisadas</span></div><div class="hl"><b data-count="${fit}">${fit}</b><span>compatíveis com você</span></div><div><b data-count="${J.filter((j) => j.apply_email).length}">${J.filter((j) => j.apply_email).length}</b><span>aceitam e-mail</span></div></div>
-    <div class="row tbar"><button class="btn sm" id="tall">${icon("check")} Marcar compatíveis</button><button class="btn sm ghost" id="tnone">Desmarcar todas</button><span class="spacer"></span><span class="muted small"><b id="tn">${turbo.sel.size}</b> selecionadas</span></div>
-    <div class="tlist">${J.map((j) => `<label class="trow ${fresh(j) ? "" : "dim"}">${fresh(j) ? `<input type="checkbox" data-j="${j.id}" ${turbo.sel.has(j.id) ? "checked" : ""}>` : `<span class="tag ok">${icon("check")}</span>`}${ring(j.match_score, 40)}
+  const J = turbo.jobs.map((j) => ({ j, l: laneJob(j) }));
+  const ready = J.filter((x) => x.l.lane === "ready"), needs = J.filter((x) => x.l.lane === "needs"), ext = J.filter((x) => x.l.lane === "ext"), out = J.filter((x) => ["out", "done"].includes(x.l.lane));
+  const byNeed = {};
+  needs.forEach((x) => x.l.needs.forEach((k) => (byNeed[k] = (byNeed[k] || 0) + 1)));
+  const perSel = (j) => [...turbo.sel].map((id) => turbo.jobs.find((x) => x.id === id)).filter((x) => companyKey(x?.company) === companyKey(j.company)).length + (turbo.perCompany?.[companyKey(j.company)] || 0);
+  const row = ({ j, l }) => {
+    const on = turbo.sel.has(j.id), capped = !on && perSel(j) >= 2;
+    return `<label class="trow ${capped ? "dim" : ""}"><input type="checkbox" data-j="${j.id}" ${on ? "checked" : ""} ${capped ? "disabled" : ""}>${ring(j.match_score, 40)}
       <span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</small></span>
-      ${fresh(j) ? (j.apply_email ? `<span class="tag ok">${icon("mail")} e-mail</span>` : `<span class="tag">${icon("external")} site</span>`) : `<span class="tag">já enviada</span>`}</label>`).join("") || empty("search", "Nenhuma vaga encontrada", "Tente outros cargos ou toda a Irlanda.")}</div>
-    <div class="row tfoot"><button class="btn ghost" id="tback">${icon("back")} Mudar busca</button><span class="spacer"></span><button class="btn primary lg" id="tgen">${icon("sparkle")} Gerar <span id="tn2">${turbo.sel.size}</span> currículos</button></div>`;
+      ${capped ? `<span class="tag">2 por empresa/mês</span>` : l.via === "email" ? `<span class="tag ok">${icon("mail")} por e-mail</span>` : `<span class="tag ok">${icon("bolt")} formulário</span>`}</label>`;
+  };
+  $("#turbo").innerHTML = `${turboSteps(2)}${(turbo.warn || []).map((x) => `<div class="callout warn" style="margin-bottom:12px">${icon("bulb")}<div>${esc(x)}</div></div>`).join("")}
+    <div class="tstat"><div><b data-count="${J.length}">${J.length}</b><span>vagas encontradas</span></div><div class="hl"><b data-count="${ready.length}">${ready.length}</b><span>saem em 1 clique</span></div><div><b data-count="${needs.length}">${needs.length}</b><span>faltam respostas suas</span></div></div>
+    ${ext.length ? `<div class="callout gold" style="margin:12px 0">${icon("sparkle")}<div><b>${ext.length} vaga${ext.length > 1 ? "s" : ""} sai${ext.length > 1 ? "em" : ""} em 1 clique com a extensão.</b> ${EXT.on ? "Atualize a extensão do StampWise para a versão nova (envio automático)." : "Instale a extensão do StampWise (2 minutos) e volte aqui."} <a href="#/help">Como instalar</a></div></div>` : ""}
+    ${Object.keys(byNeed).length ? `<div class="tneeds"><h3 style="margin:14px 0 6px">Responda uma vez e libere mais vagas</h3>
+      ${Object.entries(byNeed).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="row tneed"><span style="flex:1"><b>${esc(OC.NEED_LABEL[k] || k)}</b> <span class="muted small">libera ${n} vaga${n > 1 ? "s" : ""}</span></span><button class="btn sm" data-ans-need="${k}">Responder</button></div>`).join("")}
+      ${Object.keys(byNeed).length > 1 ? `<div class="row" style="margin-top:6px"><button class="btn sm primary" data-ans-need="${Object.keys(byNeed).join(",")}">${icon("check")} Responder tudo e liberar ${needs.length}</button></div>` : ""}</div>` : ""}
+    <h3 style="margin:18px 0 6px">Prontas para enviar</h3>
+    <div class="row tbar"><button class="btn sm" id="tall">${icon("check")} Marcar compatíveis</button><button class="btn sm ghost" id="tnone">Desmarcar todas</button><span class="spacer"></span><span class="muted small"><b id="tn">${turbo.sel.size}</b> selecionadas</span></div>
+    <div class="tlist">${ready.map(row).join("") || `<p class="muted small" style="padding:10px 2px">${needs.length ? "Responda as perguntas acima para liberar vagas." : ext.length ? "Instale a extensão para liberar as vagas de formulário." : "Nenhuma vaga de envio em 1 clique nesta busca. Tente outros cargos ou toda a Irlanda."}</p>`}</div>
+    ${out.length ? `<details class="tout"><summary>${out.length} fora do Turbo (precisam de você no site da empresa)</summary><div class="tlist">${out.map(({ j, l }) => `<div class="trow dim">${ring(j.match_score, 34)}<span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")} · ${esc(l.why)}</small></span></div>`).join("")}</div>
+      <p class="tiny muted">Para estas, gere o CV pela lista de vagas e use “Abrir e preencher” da extensão: ela preenche o que der e você envia.</p></details>` : ""}
+    <div class="row tsettings"><label class="row small" style="gap:6px;margin:0">Até <select id="tcap">${[5, 10, 15, 20, 30].map((n) => `<option ${n === qCap() ? "selected" : ""}>${n}</option>`).join("")}</select> envios por dia</label>
+      <label class="row small" style="gap:6px;margin:0"><input type="checkbox" id="tauto" ${qAuto() ? "checked" : ""}> Depois das 3 primeiras conferidas, enviar sem eu conferir</label></div>
+    <div class="row tfoot"><button class="btn ghost" id="tback">${icon("back")} Mudar busca</button><span class="spacer"></span><button class="btn primary lg" id="tgen">${icon("send")} Gerar CVs e enviar <span id="tn2">${turbo.sel.size}</span></button></div>`;
   countUp($("#turbo"));
   const sync = () => { $("#tn").textContent = $("#tn2").textContent = turbo.sel.size; $("#tgen").disabled = !turbo.sel.size; };
-  $("#turbo").onchange = (e) => { const c = e.target.closest("[data-j]"); if (!c) return; c.checked ? turbo.sel.add(+c.dataset.j) : turbo.sel.delete(+c.dataset.j); sync(); };
-  $("#tall").onclick = () => { J.filter((j) => (j.match_score || 0) >= turbo.min && fresh(j)).forEach((j) => turbo.sel.add(j.id)); turboPick(); };
+  $("#turbo").onchange = (e) => {
+    const c = e.target.closest("[data-j]");
+    if (c) { c.checked ? turbo.sel.add(+c.dataset.j) : turbo.sel.delete(+c.dataset.j); return turboPick(); }
+    if (e.target.id === "tcap") localStorage.setItem("sw-cap", e.target.value);
+    if (e.target.id === "tauto") localStorage.setItem("sw-auto", e.target.checked ? "1" : "0");
+  };
+  $("#turbo").onclick = (e) => { const b = e.target.closest("[data-ans-need]"); if (b) answerModal(b.dataset.ansNeed); };
+  $("#tall").onclick = () => { turboSelectDefault(); turboPick(); };
   $("#tnone").onclick = () => { turbo.sel.clear(); turboPick(); };
   $("#tback").onclick = () => turboAnalyze();
   $("#tgen").onclick = () => turboGenerate();
   sync();
 }
+// Modal com só as perguntas que faltam; salvar libera as vagas na hora.
+function answerModal(keys) {
+  const list = String(keys).split(",").filter(Boolean);
+  openModal(`<h2>Respostas prontas</h2><p class="muted small">Você responde uma vez; o StampWise usa em todos os formulários que perguntarem isso. Dá para mudar quando quiser em Meu perfil › Respostas prontas.</p>
+    <form id="ansf">${ansForm(list)}<div class="row end" style="margin-top:14px"><button class="btn primary">${icon("check")} Salvar e liberar vagas</button></div></form>`, { refresh: false });
+  $("#ansf").onsubmit = async (e) => {
+    e.preventDefault();
+    readAns($("#ansf"));
+    await busy(e.submitter, async () => { await saveProfile(); closeModal(); toast("Respostas salvas ✓"); turboSelectDefault(); if ($("#turbo")) turboPick(); });
+  };
+}
 async function turboGenerate() {
   const list = turbo.jobs.filter((j) => turbo.sel.has(j.id));
   turbo.apps = [];
-  $("#turbo").innerHTML = `${turboSteps(2)}
+  $("#turbo").innerHTML = `${turboSteps(3)}
     <div class="tprog"><div class="row"><b>Gerando currículos sob medida</b><span class="spacer"></span><span class="muted small"><b id="tdone">0</b> de ${list.length}</span></div><div class="meter big"><i id="tbar" style="width:0%"></i></div></div>
     <div class="tgrid">${list.map((j) => `<div class="tcard wait" data-c="${j.id}"><div class="tc-top">${ring(j.match_score, 38)}<span class="tc-st">na fila</span></div><b>${esc(j.title)}</b><small>${esc(j.company || "")}</small><div class="tc-doc"><i></i><i></i><i></i><i></i></div></div>`).join("")}</div>
     <div class="row tfoot" id="tafter" hidden></div>`;
@@ -1417,8 +1592,7 @@ async function turboGenerate() {
       const j = queue.shift(); const c = card(j.id);
       c.className = "tcard gen"; c.querySelector(".tc-st").textContent = "escrevendo…";
       try {
-        // Ritmo mínimo por cartão só para a animação ser legível (o trabalho em si é mais rápido).
-        const [a] = await Promise.all([api(`/api/jobs/${j.id}/prepare`, { method: "POST" }), new Promise((r) => setTimeout(r, 380))]);
+        const [a] = await Promise.all([api(`/api/jobs/${j.id}/prepare`, { method: "POST" }), new Promise((r) => setTimeout(r, 300))]);
         turbo.apps.push(a);
         const kw = a.cv_data?.keywords_matched?.length || 0;
         c.className = "tcard ok"; c.querySelector(".tc-top").innerHTML = `${ring(a.job?.match_score ?? j.match_score, 38)}<span class="tc-st">${icon("check")} CV pronto</span>`;
@@ -1431,56 +1605,164 @@ async function turboGenerate() {
     }
   }));
   await refreshMe().catch(() => {});
-  const af = $("#tafter"); af.hidden = false;
-  af.innerHTML = `${stop ? `<div class="callout gold" style="flex:1;margin:0">${icon("star")}<div><b>${turbo.apps.length} CV${turbo.apps.length === 1 ? "" : "s"} pronto${turbo.apps.length === 1 ? "" : "s"}.</b> As candidaturas grátis acabaram: com o Pro o Turbo gera todas as outras. <a href="#" data-upgrade>Ver o Pro</a></div></div>` : `<span class="muted"><b>${turbo.apps.length}</b> currículos diferentes, cada um com as palavras da sua vaga.</span>`}
-    <span class="spacer"></span>${turbo.apps.length ? `<button class="btn primary lg" id="tapply">${icon("send")} Aplicar nas ${turbo.apps.length} agora</button>` : ""}`;
-  if ($("#tapply")) $("#tapply").onclick = () => turboApply();
+  if (stop && turbo.apps.length) toast("As candidaturas grátis acabaram: enviando as que ficaram prontas.");
+  if (stop && !turbo.apps.length) return showUpgrade("As candidaturas grátis acabaram. Com o Pro o Turbo gera e envia todas.");
+  if (turbo.apps.length) turboSend(turbo.apps);
 }
-async function turboApply() {
-  const apps = turbo.apps;
-  turbo.queue = []; turbo.sent = [];
-  $("#turbo").innerHTML = `${turboSteps(3)}
-    <div class="tstat"><div class="hl"><b id="tsent">0</b><span>enviadas por e-mail</span></div><div><b id="tq">0</b><span>na fila de 1 clique</span></div><div><b>${apps.length}</b><span>no total</span></div></div>
-    <div class="tgrid">${apps.map((a) => `<div class="tcard ok" data-a="${a.id}"><div class="tc-top">${ring(a.job?.match_score, 38)}<span class="tc-st">${icon("clock")} aplicando…</span></div><b>${esc(a.job?.title || "")}</b><small>${esc(a.job?.company || "")}</small><div class="tc-doc"></div></div>`).join("")}</div>
-    <div class="row tfoot" id="tafter" hidden></div>`;
+
+// Texto em português no CV ou na carta não sai sozinho (a vaga é em inglês).
+const PT_WORDS = /\b(não|você|experiência|trabalho|atendimento|empresa|equipe|também|clientes|vendas|responsável|através|além)\b/gi;
+const hasPortuguese = (s) => (String(s || "").match(PT_WORDS) || []).length >= 2;
+// Prepara o envio de uma candidatura: lê o formulário ao vivo e monta as respostas.
+async function formItem(a) {
+  const m = String(a.job?.external_id || "").match(/^gh-(.+)-(\d+)$/);
+  if (!m) return { error: "Não achamos o formulário desta vaga." };
+  const [, board, jid] = m;
+  const r = await fetch(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board)}/jobs/${jid}?questions=true`).catch(() => null);
+  if (!r?.ok) return { error: r?.status === 404 ? "A vaga saiu do ar." : "Não conseguimos ler o formulário agora." };
+  const spec = OC.ghSpec(await r.json(), { board, id: jid });
+  const A = answersOf();
+  const L = a.cover_letter || {};
+  // O mesmo contato que a extensão usa (e-mail de exemplo → e-mail da conta).
+  const ep = extProfile(), profile = { ...state.profile, personal: { ...state.profile.personal, email: ep.email, phone: ep.phone } };
+  const res = OC.resolveSpec(spec, { profile, answers: A, job: a.job, letter: L.body || "", texts: A.texts || {} });
+  if (res.missing.length) return { missing: res.missing };
+  if (hasPortuguese(JSON.stringify(a.cv_data || {})) || hasPortuguese(L.body)) return { error: "O CV ou a carta tem texto em português. Revise antes de enviar.", fix: true };
+  const files = await applicationFiles(a, a.cv_data, L);
+  return { item: { id: String(a.id), key: `gh:${board}:${jid}`, url: spec.url, title: a.job?.title || "", company: a.job?.company || "", fills: res.fills, files } };
+}
+async function turboSend(apps) {
+  turbo.batch = apps.map((a) => String(a.id));
+  $("#turbo").innerHTML = `${turboSteps(4)}<div class="tprog"><div class="row"><b>Lendo os formulários e montando as respostas</b><span class="spacer"></span><span class="spin"></span></div></div>
+    <div class="tgrid">${apps.map((a) => `<div class="tcard ok" data-a="${a.id}"><div class="tc-top">${ring(a.job?.match_score, 38)}<span class="tc-st">${icon("clock")} preparando…</span></div><b>${esc(a.job?.title || "")}</b><small>${esc(a.job?.company || "")}</small><div class="tc-doc"></div></div>`).join("")}</div>`;
+  const items = [], held = {};
   let capHit = false;
   for (const a of apps) {
-    const c = $(`[data-a="${a.id}"]`);
-    let sent = false;
-    if (!LOCAL && !capHit) {
-      try {
+    const c = $(`[data-a="${a.id}"]`), set = (cls, st, doc) => { c.className = "tcard " + cls; c.querySelector(".tc-st").innerHTML = st; c.querySelector(".tc-doc").innerHTML = doc || ""; };
+    try {
+      if (!LOCAL && a.job?.apply_email && !/^gh-/.test(a.job?.external_id || "")) {
         const d = await api(`/api/applications/${a.id}`);
-        if (d.send?.ok) { await api(`/api/applications/${a.id}/send`, { method: "POST" }); sent = true; }
-        else if (d.send?.code === "cap") capHit = true;
-        else if (d.send?.code === "profile") turbo.profileHint = d.send.reason;
-      } catch { /* vai para a fila */ }
-    }
-    if (sent) { turbo.sent.push(a); c.className = "tcard sent"; c.querySelector(".tc-st").innerHTML = `${icon("mail")} enviada`; c.querySelector(".tc-doc").innerHTML = `<span class="tiny">CV em PDF + carta, direto para a empresa</span>`; }
-    else { turbo.queue.push(a.id); c.className = "tcard q"; c.querySelector(".tc-st").innerHTML = `${icon("bolt")} 1 clique`; c.querySelector(".tc-doc").innerHTML = `<span class="tiny">${a.job?.apply_email ? "pronta para você enviar" : "a vaga é pelo site da empresa"}</span>`; }
-    $("#tsent").textContent = turbo.sent.length; $("#tq").textContent = turbo.queue.length;
-    await new Promise((r) => setTimeout(r, 120));
+        if (d.send?.ok && !capHit) { await api(`/api/applications/${a.id}/send`, { method: "POST" }); set("sent", `${icon("mail")} enviada`, `<span class="tiny">CV em PDF + carta, por e-mail</span>`); continue; }
+        if (d.send?.code === "cap") capHit = true;
+        held[a.id] = d.send?.reason || "Não deu para enviar por e-mail.";
+        set("q", `${icon("bulb")} 1 passo seu`, `<span class="tiny">${esc(held[a.id])}</span>`); continue;
+      }
+      const r = await formItem(a);
+      if (r.item) { items.push(r.item); set("ok", `${icon("check")} respostas prontas`); }
+      else if (r.missing) { held[a.id] = r.missing; set("q", `${icon("bulb")} falta resposta`, `<button class="btn sm" data-texts="${a.id}">Responder ${r.missing.length}</button>`); }
+      else set("err", r.error, r.fix ? `<a class="btn sm" href="#/pipeline/${a.id}">Revisar</a>` : "");
+    } catch (e) { set("err", "não deu", `<span class="tiny">${esc(e.message || "")}</span>`); }
   }
-  const af = $("#tafter"); af.hidden = false;
-  af.innerHTML = `<div style="flex:1;min-width:240px">${turbo.sent.length ? `<b>${turbo.sent.length} candidatura${turbo.sent.length > 1 ? "s" : ""} já ${turbo.sent.length > 1 ? "foram" : "foi"} para as empresas.</b> As respostas chegam no seu e-mail.` : ""}
-      ${LOCAL ? `<div class="tiny muted">Nesta versão do navegador o envio automático por e-mail fica desligado: todas vão para a fila rápida.</div>` : ""}
-      ${turbo.profileHint ? `<div class="tiny muted">${esc(turbo.profileHint)} <a href="#/profile">Abrir perfil</a></div>` : ""}
-      ${capHit ? `<div class="tiny muted">Limite diário de envios por e-mail atingido (protege seu nome). O resto foi para a fila.</div>` : ""}</div>
-    ${turbo.queue.length ? `<button class="btn primary lg" id="tqgo">${icon("bolt")} Começar a fila de 1 clique (${turbo.queue.length})</button>` : `<a class="btn primary lg" href="#/pipeline">Ver candidaturas ${icon("arrow")}</a>`}`;
-  if ($("#tqgo")) $("#tqgo").onclick = () => turboQueue(turbo.queue);
-  refreshMe().catch(() => {});
+  turbo.held = held;
+  $("#turbo").onclick = (e) => { const b = e.target.closest("[data-texts]"); if (b) textsModal(+b.dataset.texts); };
+  if (items.length) {
+    try {
+      const r = await extQ("q-add", { items, cap: qCap(), auto: qAuto() });
+      for (const x of r?.refused || []) { const c = $(`[data-a="${x.id}"]`); if (c) { c.className = "tcard err"; c.querySelector(".tc-st").textContent = x.why === "already_sent" ? "já enviada antes" : "já está na fila"; } }
+    } catch (e) { return fail(e); }
+    toast(`${items.length} candidatura${items.length > 1 ? "s" : ""} na fila de envio ✓`);
+    setTimeout(() => { if (location.hash.startsWith("#/turbo")) { history.replaceState(null, "", "#/turbo/envios"); turboLive(); } }, 900);
+  } else if ($(".tprog")) $(".tprog").innerHTML = `<b>Nada para enviar agora.</b> <span class="muted small">Veja o motivo em cada cartão.</span>`;
 }
-// Modo maratona: uma vaga por tela; abre o site, copia a carta, baixa o CV, marca e vai para a próxima.
+// Pergunta escrita da empresa (ex.: "Por que quer trabalhar aqui?"): a pessoa responde; fica guardada para a próxima vez.
+function textsModal(appId) {
+  const miss = turbo.held?.[appId];
+  if (!Array.isArray(miss)) return;
+  const a = turbo.apps.find((x) => x.id === appId);
+  const texts = miss.filter((m) => m.need === "texts"), keys = [...new Set(miss.filter((m) => m.need !== "texts").map((m) => m.need))];
+  openModal(`<h2>${esc(a?.job?.title || "Candidatura")}</h2><p class="muted small">${esc(a?.job?.company || "")}: o formulário pede o que está abaixo. Responda em inglês; o StampWise guarda e usa de novo quando outra vaga perguntar o mesmo.</p>
+    <form id="txf">${texts.map((m, i) => `<div style="margin-bottom:12px"><label>${esc(m.l)}</label><textarea rows="3" data-tx="${i}" required></textarea></div>`).join("")}${keys.length ? ansForm(keys) : ""}
+    <div class="row end"><button class="btn primary">${icon("send")} Salvar e enviar</button></div></form>`, { refresh: false });
+  $("#txf").onsubmit = async (e) => {
+    e.preventDefault();
+    const p = state.profile; p.answers ??= {}; p.answers.texts ??= {};
+    texts.forEach((m, i) => { const v = $(`[data-tx="${i}"]`).value.trim(); if (v) p.answers.texts[OC.norm(m.l)] = v; });
+    readAns($("#txf"));
+    await busy(e.submitter, async () => {
+      await saveProfile();
+      const r = await formItem(a);
+      if (!r.item) throw new Error(r.error || "Ainda falta: " + (r.missing || []).map((m) => m.l).join("; "));
+      await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
+      closeModal(); toast("Na fila de envio ✓");
+      history.replaceState(null, "", "#/turbo/envios"); turboLive();
+    });
+  };
+}
+
+// ---------- acompanhamento ao vivo (a fila mora na extensão) ----------
+const Q_ST = { queued: ["na fila", "clock", "wait"], opening: ["abrindo o formulário…", "clock", "gen"], filling: ["preenchendo…", "sparkle", "gen"], review: ["confira e clique em Submit", "eye", "q"],
+  armed: ["enviando…", "send", "gen"], submitting: ["enviando…", "send", "gen"], sent: ["enviada", "check", "sent"], needs_you: ["1 passo seu", "bulb", "q"], needs_code: ["código do e-mail", "mail", "q"],
+  unconfirmed: ["não confirmada", "bulb", "q"], skipped: ["pulada", "x", "wait"], failed: ["não deu", "x", "err"] };
+const Q_WHY = { form_changed: "O formulário tem pergunta que não conhecemos", captcha: "O site pediu um captcha", no_form: "Não achamos o formulário (a vaga pode ter fechado)", closed: "A aba foi fechada",
+  timeout: "O formulário demorou demais", review_timeout: "Esperando você conferir e enviar", validation: "O site recusou alguma resposta", no_proof: "Clicamos em Enviar, mas não vimos a página de confirmação",
+  interrupted: "O navegador fechou no meio do envio", security_code: "O site mandou um código para o seu e-mail", code_timeout: "O código não chegou a tempo", open: "Não deu para abrir a vaga", script: "Erro ao preencher", no_submit: "Sem envio" };
+const qCap = () => Math.min(30, Math.max(1, +localStorage.getItem("sw-cap") || 15));
+const qAuto = () => localStorage.getItem("sw-auto") !== "0";
+const qWaiting = () => (EXT.q?.items || []).filter((x) => ["needs_you", "needs_code", "unconfirmed", "review"].includes(x.st));
+function turboLive() {
+  const box = $("#turbo"); if (!box) return;
+  // Redesenho ao vivo sem apagar o código que a pessoa está digitando.
+  const typed = Object.fromEntries([...box.querySelectorAll("[data-code]")].map((f) => [f.dataset.code, f.c.value]));
+  const focusId = document.activeElement?.closest?.("[data-code]")?.dataset.code;
+  if (!EXT.on) { box.innerHTML = empty("sparkle", "A fila de envio mora na extensão", "Instale a extensão do StampWise para enviar candidaturas sozinho e acompanhar aqui.", `<a class="btn primary" href="#/help">Instalar a extensão</a>`); return; }
+  const q = EXT.q || { items: [] };
+  const items = [...q.items].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 60);
+  const n = (st) => items.filter((x) => st.includes(x.st)).length;
+  const card = (x) => {
+    const [t, ic, cls] = Q_ST[x.st] || [x.st, "clock", "wait"];
+    const why = x.why ? `<span class="tiny">${esc(Q_WHY[x.why] || x.why)}${x.missing?.length ? `: ${esc(x.missing.slice(0, 2).join("; "))}` : x.detail ? `: ${esc(x.detail.slice(0, 120))}` : ""}</span>` : "";
+    const acts = x.st === "sent" ? (x.proof?.url ? `<a class="tiny" href="${esc(x.proof.url)}" target="_blank" rel="noopener" title="${esc(x.proof.text || "")}">${icon("check")} ver confirmação</a>` : x.byUser ? `<span class="tiny">marcada por você</span>` : "")
+      : x.st === "needs_code" ? `<form class="row qcode" data-code="${esc(x.id)}" style="gap:6px"><input name="c" placeholder="Código do e-mail" autocomplete="one-time-code" style="max-width:150px" required><button class="btn sm primary">Enviar</button></form>`
+      : ["needs_you", "unconfirmed", "review"].includes(x.st) ? `<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-qshow="${esc(x.id)}">${icon("external")} Mostrar</button><button class="btn sm ghost" data-qdone="${esc(x.id)}">Já enviei</button>${!x.submittedAt && x.st === "needs_you" ? `<button class="btn sm ghost" data-qretry="${esc(x.id)}">Tentar de novo</button>` : ""}<button class="btn sm ghost" data-qskip="${esc(x.id)}">Pular</button></div>` : "";
+    return `<div class="tcard ${cls}"><div class="tc-top"><span class="tc-st">${icon(ic)} ${t}</span></div><b>${esc(x.title)}</b><small>${esc(x.company)}</small><div class="tc-doc">${why}${acts}</div></div>`;
+  };
+  box.innerHTML = `${turboSteps(4)}
+    <div class="tstat"><div class="hl"><b>${n(["sent"])}</b><span>enviadas</span></div><div><b>${n(["queued", "opening", "filling", "armed", "submitting"])}</b><span>na fila</span></div><div><b>${qWaiting().length}</b><span>esperando você</span></div></div>
+    <div class="row tbar"><span class="muted small">Hoje: ${q.sentToday || 0} de ${q.cap || qCap()} envios · ${q.reviewed >= 3 ? (q.auto ? "envio automático ligado" : "você confere cada envio") : `faltam ${3 - (q.reviewed || 0)} conferidas por você antes do automático`}</span><span class="spacer"></span>
+      ${q.paused ? `<button class="btn sm primary" id="qpause" data-p="0">${icon("send")} Continuar</button>` : `<button class="btn sm" id="qpause" data-p="1">Pausar</button>`}</div>
+    ${items.length ? `<div class="tgrid">${items.map(card).join("")}</div>` : empty("bolt", "Nada na fila", "Escolha vagas no Modo Turbo e clique em Gerar CVs e enviar.", `<a class="btn primary" href="#/turbo">${icon("bolt")} Começar</a>`)}
+    <p class="tiny muted">Os envios abrem numa janela separada do navegador; pode continuar usando o computador. Fechar essa janela pausa a fila. “Enviada” só aparece com a página de confirmação da empresa.</p>`;
+  for (const [id, v] of Object.entries(typed)) { const f = box.querySelector(`[data-code="${CSS.escape(id)}"]`); if (f) { f.c.value = v; if (id === focusId) f.c.focus(); } }
+  box.onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.id === "qpause") return extQ("q-pause", { paused: b.dataset.p === "1" }).catch(fail);
+    const id = b.dataset.qshow || b.dataset.qdone || b.dataset.qskip || b.dataset.qretry;
+    if (!id) return;
+    if (b.dataset.qshow) return extQ("q-show", { id }).catch(fail);
+    if (b.dataset.qdone && !confirm("Você enviou esta candidatura no site da empresa?")) return;
+    extQ("q-resolve", { id, how: b.dataset.qdone ? "sent" : b.dataset.qskip ? "skip" : "retry" }).catch(fail);
+  };
+  box.onsubmit = (e) => {
+    const f = e.target.closest("[data-code]"); if (!f) return;
+    e.preventDefault();
+    busy(f.querySelector("button"), async () => { const r = await extQ("q-code", { id: f.dataset.code, code: f.c.value.trim() }); if (!r?.ok) throw new Error(r?.error || "Não achamos os campos do código na página. Use Mostrar e cole lá."); toast("Código enviado ✓"); });
+  };
+}
+// Resultado da extensão → candidaturas: "enviada" só com prova, uma vez só.
+const qSynced = new Set(JSON.parse(localStorage.getItem("sw-qsynced") || "[]"));
+let qWaitN = -1;
+async function onQueue() {
+  for (const x of EXT.q?.items || []) {
+    if (x.st !== "sent" || qSynced.has(x.id) || !state.me) continue;
+    qSynced.add(x.id); localStorage.setItem("sw-qsynced", JSON.stringify([...qSynced].slice(-500)));
+    api(`/api/applications/${x.id}`, { method: "PATCH", body: { status: "applied", auto: { st: "sent", at: x.sentAt, proof: x.proof, answers: x.answers, byUser: !!x.byUser } } }).catch(() => {});
+  }
+  if (location.hash === "#/turbo/envios") turboLive();
+  const w = qWaiting().length;
+  if (w !== qWaitN) { const first = qWaitN < 0; qWaitN = w; if (!first && (location.hash === "#/" || location.hash === "#/dashboard" || location.hash === "")) route(); }
+}
+
+// Modo manual (vagas fora do Turbo): uma vaga por tela; abre o site, copia a carta, baixa o CV, marca e vai para a próxima.
 async function turboQueue(ids) {
   if (!ids) ids = (await api("/api/applications")).filter((a) => ["ready", "draft"].includes(a.status) && a.kind !== "freelance").map((a) => a.id);
   let i = 0, did = 0;
   const show = async () => {
     if (i >= ids.length) {
-      $("#turbo").innerHTML = `${turboSteps(5)}<div class="tdone">${icon("check", "lg")}<h2>Fila concluída!</h2><p class="muted">${did} candidatura${did === 1 ? "" : "s"} enviada${did === 1 ? "" : "s"} agora${turbo.sent.length ? ` + ${turbo.sent.length} por e-mail` : ""}. Agora é acompanhar: a gente avisa a hora do follow-up.</p><a class="btn primary lg" href="#/pipeline">Ver candidaturas ${icon("arrow")}</a></div>`;
+      $("#turbo").innerHTML = `<div class="tdone">${icon("check", "lg")}<h2>Fila concluída!</h2><p class="muted">${did} candidatura${did === 1 ? "" : "s"} enviada${did === 1 ? "" : "s"} agora${turbo.sent.length ? ` + ${turbo.sent.length} por e-mail` : ""}. Agora é acompanhar: a gente avisa a hora do follow-up.</p><a class="btn primary lg" href="#/pipeline">Ver candidaturas ${icon("arrow")}</a></div>`;
       return confetti();
     }
     const a = await api(`/api/applications/${ids[i]}`), j = a.job, L = a.cover_letter || {};
-    $("#turbo").innerHTML = `${turboSteps(4)}
-      <div class="tq-head"><span class="eyebrow">${i + 1} de ${ids.length}</span><div class="meter"><i style="width:${(i / ids.length) * 100}%"></i></div></div>
+    $("#turbo").innerHTML = `<div class="tq-head"><span class="eyebrow">${i + 1} de ${ids.length}</span><div class="meter"><i style="width:${(i / ids.length) * 100}%"></i></div></div>
       <div class="tq">${ring(j.match_score, 64)}<div style="flex:1;min-width:0"><h2>${esc(j.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</p></div></div>
       <div class="tq-steps">
         <button class="btn primary lg" id="qopen">${icon("external")} ${j.url ? "Abrir a vaga e copiar a carta" : j.apply_email ? "Abrir e-mail com a carta" : "Copiar a carta"}</button>
@@ -1496,7 +1778,7 @@ async function turboQueue(ids) {
     $("#qskip").onclick = () => { i++; show(); };
     $("#qok").onclick = (e) => busy(e.target, async () => { await api(`/api/applications/${a.id}`, { method: "PATCH", body: { status: "applied" } }); did++; i++; show(); });
   };
-  if (!ids.length) { $("#turbo").innerHTML = `${turboSteps(4)}${empty("bolt", "Nenhuma candidatura na fila", "Gere CVs no Modo Turbo e as que precisam do site da empresa aparecem aqui.", `<a class="btn primary" href="#/turbo">${icon("bolt")} Começar o Turbo</a>`)}`; return; }
+  if (!ids.length) { $("#turbo").innerHTML = `${empty("bolt", "Nenhuma candidatura pronta", "Gere CVs na lista de vagas e as que precisam do site da empresa aparecem aqui.", `<a class="btn primary" href="#/turbo">${icon("bolt")} Começar o Turbo</a>`)}`; return; }
   show();
 }
 // Comemoração (oferta/contratado/fila concluída). Respeita "reduzir movimento".

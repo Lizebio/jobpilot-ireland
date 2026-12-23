@@ -13,7 +13,7 @@ test("extensão: manifesto válido e todos os arquivos citados existem", () => {
   assert.equal(m.manifest_version, 3);
   const files = [m.background.service_worker, m.action.default_popup, ...Object.values(m.icons), ...m.content_scripts.flatMap((c) => c.js)];
   for (const f of files) assert.ok(fs.existsSync(`extension/${f}`), f);
-  assert.deepEqual(m.permissions.sort(), ["activeTab", "scripting", "storage"], "sem permissões além do necessário");
+  assert.deepEqual(m.permissions.sort(), ["activeTab", "alarms", "scripting", "storage"], "sem permissões além do necessário");
 });
 
 test("extensão: .zip para baixar tem todos os arquivos", () => {

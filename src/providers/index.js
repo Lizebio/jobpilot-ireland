@@ -96,7 +96,7 @@ async function loadFeed(get = getJSON) {
   feedLoading ||= (async () => {
     try {
       const ix = await get(`${FEED_URL()}/index.json`);
-      feedCache = { at: Date.now(), jobs: ix.jobs || [], updated_at: ix.updated_at, shards: new Map(), remote: true };
+      feedCache = { at: Date.now(), jobs: ix.jobs || [], updated_at: ix.updated_at, oneclick: ix.oneclick || 0, auto: ix.auto || null, shards: new Map(), remote: true };
     } catch {
       const f = await buildFeed(get, { details: false });
       feedCache = { at: Date.now(), jobs: f.jobs, updated_at: f.updated_at, shards: new Map(), remote: false };
@@ -123,12 +123,13 @@ export function makeFeedProvider(get = getJSON) {
         source: "feed", external_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url,
         apply_email: j.apply_email || pickApplyEmail(j.description || "", j.url), description: j.description || "",
         remote: !!j.remote, posted_at: j.posted_at || null,
+        apply: j.ats ? { ats: j.ats, oc: j.oc || null, lvl: j.lvl || null, need: j.need || [], mm: !!j.mm } : null,
       }));
     },
   };
 }
 export const feedJobs = async () => (await loadFeed()).jobs;
-export const feedInfo = async () => { try { const c = await loadFeed(); return { count: c.jobs.length, updated_at: c.updated_at }; } catch { return null; } };
+export const feedInfo = async () => { try { const c = await loadFeed(); return { count: c.jobs.length, updated_at: c.updated_at, oneclick: c.oneclick || 0, auto: c.auto || null }; } catch { return null; } };
 const feed = makeFeedProvider();
 
 // JOB_SOURCES: liga só as fontes listadas (ex.: "feed,jooble"). Vazio = todas.

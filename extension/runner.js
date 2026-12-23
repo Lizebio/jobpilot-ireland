@@ -1,0 +1,298 @@
+// Envio automático no formulário do Greenhouse, numa janela aberta pela fila do StampWise.
+// Só age quando o service worker diz que esta aba é de um item da fila; fora disso não faz nada
+// (e o page.js continua com o botão "Preencher" de sempre).
+// Passos: preenche cada campo pelo nome que a API do Greenhouse dá (= id do campo na página),
+// confere lendo de volta, confere que nenhum campo obrigatório ficou vazio, e só então envia.
+// Nada de truques contra captcha: captcha, código por e-mail ou campo desconhecido = a pessoa resolve.
+(() => {
+  if (globalThis.__swRunner) return;
+  if (!/(^|\.)greenhouse\.io$/.test(location.hostname)) { globalThis.__swRunner = Promise.resolve(false); return; }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => String(s || "").toLowerCase().replace(/\*/g, "").replace(/\s+/g, " ").trim();
+  const alive = () => { try { return Boolean(chrome.runtime?.id); } catch { return false; } };
+  const send = async (m) => { if (!alive()) throw new Error("ctx"); return chrome.runtime.sendMessage({ type: "runner", ...m }); };
+  async function waitFor(fn, ms = 3000, step = 150) {
+    const end = Date.now() + ms;
+    for (;;) { let v = null; try { v = fn(); } catch { /* DOM mudando */ } if (v) return v; if (Date.now() > end) return null; await sleep(step); }
+  }
+  const visible = (el) => el && (el.type === "file" || el.getClientRects().length > 0 || el.closest("[class*=select]"));
+
+  // ---------- encontrar o campo ----------
+  const FORM = () => document.querySelector("#application-form, form#application_form, form[action*='applications'], form") || document.body;
+  function byId(n) {
+    const base = String(n || "").replace(/\[\]$/, "");
+    if (!base) return null;
+    return document.getElementById(base) || document.querySelector(`[name="${CSS.escape(n)}"], [name="${CSS.escape(base)}"], [name="job_application[${CSS.escape(base)}]"]`);
+  }
+  function labelEls() { return [...FORM().querySelectorAll("label, legend, [id$='-label'], .application-label, .label")]; }
+  function byLabel(l) {
+    const want = norm(l).slice(0, 80);
+    if (!want) return null;
+    const lab = labelEls().find((x) => { const t = norm(x.textContent); return t === want || t.startsWith(want) || (want.length > 25 && t.includes(want.slice(0, 60))); });
+    if (!lab) return null;
+    if (lab.htmlFor) { const el = document.getElementById(lab.htmlFor); if (el) return el; }
+    const box = lab.closest(".field, .select, fieldset, .question, [class*=field], [class*=question]") || lab.parentElement;
+    return box?.querySelector("input:not([type=hidden]), textarea, select") || null;
+  }
+  const findEl = (f) => byId(f.n) || byLabel(f.l);
+  const boxOf = (el) => el.closest(".field, .select, fieldset, .question, [class*=field], [class*=question]") || el.parentElement;
+
+  // ---------- escrever como uma pessoa escreveria (React percebe) ----------
+  function setNative(el, v) {
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  async function setText(el, v) {
+    el.focus(); setNative(el, String(v)); el.dispatchEvent(new Event("blur", { bubbles: true }));
+    await sleep(30);
+    return el.value === String(v);
+  }
+  const isCombo = (el) => el.getAttribute("role") === "combobox" || el.closest(".select__control, [class*=select__control]") || el.getAttribute("aria-autocomplete") === "list";
+  const optionsNear = (el) => {
+    const lb = el.getAttribute("aria-controls") && document.getElementById(el.getAttribute("aria-controls"));
+    const box = lb || boxOf(el)?.querySelector(".select__menu, [role=listbox]") || document.querySelector(".select__menu, [role=listbox]");
+    return box ? [...box.querySelectorAll("[role=option], .select__option")] : [];
+  };
+  function selected(el) {
+    const b = el.closest(".select, .select-shell, [class*=select__container]") || boxOf(el);
+    return [...b.querySelectorAll(".select__single-value, .select__multi-value__label, [class*=singleValue], [class*=multiValue] [class*=label]")].map((x) => norm(x.textContent));
+  }
+  async function pickCombo(el, want, { type = want, match } = {}) {
+    const ctl = el.closest(".select__control, [class*=control]") || el.parentElement;
+    ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    el.focus();
+    setNative(el, String(type).slice(0, 40));
+    const ok = match || ((o) => norm(o.textContent) === norm(want));
+    let opt = await waitFor(() => optionsNear(el).find(ok), 2500);
+    if (!opt) { setNative(el, ""); ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); opt = await waitFor(() => optionsNear(el).find(ok), 1500); }
+    if (!opt) { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return false; }
+    opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    opt.click();
+    await sleep(120);
+    return selected(el).includes(norm(opt.textContent)) || (el.tagName === "INPUT" && el.type !== "text" && norm(el.value) === norm(opt.textContent));
+  }
+  async function pickSelect(el, want) {
+    if (el.tagName === "SELECT") {
+      const o = [...el.options].find((x) => norm(x.textContent) === norm(want) || norm(x.value) === norm(want));
+      if (!o) return false;
+      setNative(el, o.value); return el.value === o.value;
+    }
+    if (el.type === "radio" || el.type === "checkbox") return pickChoice(el, [want]);
+    return pickCombo(el, want);
+  }
+  // Grupo de opções (radio/checkbox): marca as que têm o texto pedido.
+  async function pickChoice(el, wants) {
+    const box = el.closest("fieldset") || boxOf(el);
+    const inputs = [...box.querySelectorAll("input[type=radio], input[type=checkbox]")];
+    const textOf = (i) => norm((i.id && document.querySelector(`label[for="${CSS.escape(i.id)}"]`)?.textContent) || i.closest("label")?.textContent || i.value);
+    let ok = true;
+    for (const w of wants) {
+      const i = inputs.find((x) => textOf(x) === norm(w)) || inputs.find((x) => norm(x.value) === norm(w));
+      if (!i) { ok = false; continue; }
+      if (!i.checked) i.click();
+      ok = ok && i.checked;
+    }
+    return ok;
+  }
+  async function setCheck(el, on) {
+    if (el.type !== "checkbox") return isCombo(el) ? pickCombo(el, "", { match: (o) => /confirm|yes|agree|accept|acknowledge/i.test(o.textContent) }) : false;
+    if (el.checked !== on) el.click();
+    return el.checked === on;
+  }
+  async function setLocation(el, v) {
+    const city = String(v).split(",")[0].replace(/\s+\d+\w?$/, "").trim() || "Dublin"; // "Dublin 8" → "Dublin"
+    el.focus(); setNative(el, city);
+    const want = (o) => /ireland/i.test(o.textContent) && norm(o.textContent).includes(norm(city));
+    const opt = await waitFor(() => optionsNear(el).find(want) || [...document.querySelectorAll("[role=option], .pac-item, [class*=option]")].find(want), 8000, 250);
+    if (!opt) return false;
+    opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); opt.click();
+    await sleep(400);
+    const lat = document.querySelector("#latitude, [name=latitude], [name*='[latitude]']");
+    return lat ? Boolean(lat.value) : norm(el.value).includes(norm(city)) || selected(el).some((s) => s.includes(norm(city)));
+  }
+  async function attach(el, b64, name) {
+    let input = el.type === "file" ? el : boxOf(el)?.querySelector("input[type=file]");
+    if (!input || !b64) return false;
+    const file = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type: "application/pdf" });
+    const dt = new DataTransfer(); dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    const box = boxOf(input);
+    const shown = await waitFor(() => box.textContent.includes(name) || (input.isConnected && input.files?.[0]?.name === name && !box.querySelector("[class*=error]")), 20000, 250);
+    if (!shown && !input.isConnected) { // o campo foi redesenhado: tenta soltar o arquivo na área de envio
+      const drop = box.querySelector("[class*=drop], [class*=upload]") || box;
+      drop.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
+      return Boolean(await waitFor(() => box.textContent.includes(name), 8000, 250));
+    }
+    return Boolean(shown);
+  }
+
+  // ---------- conferir: nada obrigatório vazio ----------
+  function emptyRequired() {
+    const out = [];
+    for (const el of FORM().querySelectorAll("[aria-required=true], [required]")) {
+      if (!visible(el) || el.disabled || el.type === "hidden" || el.type === "submit") continue;
+      let filled;
+      if (el.type === "file") filled = el.files?.length > 0 || /\.pdf|\.docx?/i.test(boxOf(el).textContent);
+      else if (el.type === "checkbox" || el.type === "radio") filled = el.type === "checkbox" && !el.name ? el.checked : [...FORM().querySelectorAll(`[name="${CSS.escape(el.name)}"]`)].some((x) => x.checked);
+      else if (isCombo(el) && el.tagName === "INPUT") filled = selected(el).length > 0 || Boolean(el.value && !el.closest("[class*=select]"));
+      else filled = String(el.value || "").trim().length > 0;
+      if (!filled) {
+        const lab = (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent) || el.getAttribute("aria-label") || boxOf(el).querySelector("label, legend")?.textContent || el.name || el.id;
+        out.push(String(lab || "").replace(/\s+/g, " ").replace(/\*/g, "").trim().slice(0, 140));
+      }
+    }
+    return [...new Set(out)];
+  }
+  const signature = () => [...FORM().querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden").map((e) => `${e.id || e.name}:${e.getAttribute("role") || e.type || e.tagName}`).join(",").slice(0, 3000);
+  const mark = (el) => { const b = boxOf(el) || el; b.style.outline = "3px solid #e9b949"; b.style.outlineOffset = "4px"; b.style.borderRadius = "6px"; };
+
+  // ---------- resultado ----------
+  const SUBMIT = "button[type=submit], input[type=submit], #submit_app, button.application--submit";
+  const submitBtn = () => [...FORM().querySelectorAll(SUBMIT)].find(visible) || [...document.querySelectorAll("button")].find((b) => /^submit( application)?$/i.test(b.textContent.trim()) && visible(b));
+  const codeInputs = () => [...document.querySelectorAll("input[id^=security-input-], #security_code, input[name=security_code], input[autocomplete=one-time-code]")].filter(visible);
+  const THANKS = /thank you for (applying|your application|your interest)|application (has been |was )?(received|submitted)|we('ve| have) received your application|successfully submitted/i;
+  function outcome() {
+    if (codeInputs().length || /security code|verification code/i.test(document.body.innerText.slice(0, 20000)) && document.querySelector("input[maxlength='1'], #security_code")) return { ev: "code" };
+    const text = document.body.innerText || "";
+    const formGone = !document.querySelector("#application-form, #application_form") && !submitBtn();
+    if ((/\/confirmation/.test(location.pathname) || THANKS.test(text)) && (formGone || /\/confirmation/.test(location.pathname))) {
+      const m = text.match(THANKS);
+      return { ev: "sent", proof: { url: location.href, text: m ? text.slice(Math.max(0, m.index - 60), m.index + 140).replace(/\s+/g, " ").trim() : "", at: Date.now() } };
+    }
+    const errs = [...document.querySelectorAll("[role=alert], .error, .field-error, .helper-text--error, [class*=error-message], #error_explanation")].filter((e) => visible(e) && e.textContent.trim());
+    if (errs.length && submitBtn()) return { ev: "error", why: "validation", detail: errs.map((e) => e.textContent.trim()).join(" | ").slice(0, 300) };
+    if (document.querySelector("iframe[src*='captcha'], iframe[title*='captcha' i], .g-recaptcha, .h-captcha, #captcha")) return { ev: "error", why: "captcha" };
+    return null;
+  }
+  async function watch(ms = 40000) {
+    const end = Date.now() + ms;
+    await sleep(1200);
+    while (Date.now() < end) {
+      const r = outcome();
+      if (r && (r.ev !== "error" || Date.now() > end - ms + 4000)) {
+        await send(r);
+        if (r.ev === "code") return waitCode();
+        return;
+      }
+      await sleep(400);
+    }
+    await send({ ev: "error", why: "no_proof" });
+  }
+
+  // ---------- código de segurança (o Greenhouse manda por e-mail) ----------
+  function waitCode() {
+    banner("O Greenhouse mandou um código para o seu e-mail. Cole o código no StampWise (ou aqui mesmo) para terminar o envio.");
+  }
+  async function typeCode(code) {
+    const boxes = codeInputs();
+    if (!boxes.length) return false;
+    const c = String(code).replace(/\s+/g, "");
+    if (boxes.length > 1) boxes.forEach((b, i) => { b.focus(); setNative(b, c[i] || ""); });
+    else setNative(boxes[0], c);
+    await sleep(200);
+    const r = await send({ ev: "submitting" });
+    if (!r?.ok) return false;
+    (submitBtn() || document.querySelector("button[type=submit]"))?.click();
+    watch();
+    return true;
+  }
+
+  // ---------- aviso na página ----------
+  let bannerEl;
+  function banner(msg) {
+    if (!bannerEl) {
+      bannerEl = document.createElement("div");
+      bannerEl.style.cssText = "all:initial;position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);max-width:620px;width:calc(100% - 32px)";
+      document.documentElement.appendChild(bannerEl);
+      bannerEl.attachShadow({ mode: "open" });
+    }
+    bannerEl.shadowRoot.innerHTML = `<div style="font:600 14px/1.45 Inter,system-ui,sans-serif;background:#123826;color:#f4f1ea;border-radius:14px;padding:12px 16px;box-shadow:0 14px 40px -10px rgba(0,0,0,.45)"><span style="color:#e9b949">✓ StampWise</span> · ${msg.replace(/[<>&]/g, "")}</div>`;
+  }
+
+  // ---------- preencher ----------
+  async function fillAll(item, files) {
+    const done = [], bad = [];
+    for (const f of item.fills) {
+      let el = findEl(f);
+      if (!el && f.ty === "checkbox") el = [...FORM().querySelectorAll("input[type=checkbox]")].find((c) => !c.checked && /consent|privacy|gdpr|data|acknowledge|agree|certify/i.test(boxOf(c).textContent));
+      if (!el) { if (f.req !== false) bad.push(f.l); continue; }
+      el.scrollIntoView?.({ block: "center" });
+      let ok = false;
+      try {
+        if (f.ty === "file") ok = await attach(el, f.v === "letter" ? files?.coverPdf : files?.cv, f.v === "letter" ? files?.coverName : files?.cvName);
+        else if (f.ty === "select") ok = await pickSelect(el, f.v);
+        else if (f.ty === "multi") {
+          if (el.type === "checkbox") ok = await pickChoice(el, f.v);
+          else { ok = true; for (const w of f.v) ok = (await pickCombo(el, w)) && ok; }
+        }
+        else if (f.ty === "checkbox") ok = await setCheck(el, f.v === true || f.v === "true");
+        else if (f.ty === "location") ok = isCombo(el) || el.getAttribute("aria-autocomplete") ? await setLocation(el, f.v) : await setText(el, f.v);
+        else ok = isCombo(el) && el.tagName === "INPUT" ? await pickCombo(el, f.v) : await setText(el, f.v);
+      } catch { ok = false; }
+      (ok ? done : bad).push(f.l);
+      if (!ok) mark(el);
+      await sleep(60);
+    }
+    return { done, bad };
+  }
+
+  let watching = false;
+  function watchUserSubmit() {
+    if (watching) return; watching = true;
+    document.addEventListener("click", (e) => {
+      if (!e.isTrusted || !e.target.closest?.(SUBMIT + ", button")) return;
+      const b = e.target.closest("button, input[type=submit]");
+      if (b !== submitBtn()) return;
+      send({ ev: "submitting", byUser: true }).then(() => watch(60000)).catch(() => {});
+    }, true);
+  }
+
+  async function run(r) {
+    const { mode, item, files } = r;
+    if (mode === "verify") {
+      const res = await waitFor(() => outcome(), 10000, 300);
+      return send(res || { ev: "error", why: "no_proof" });
+    }
+    if (mode === "code") { waitCode(); return; }
+    await send({ ev: "filling" });
+    // O formulário do Greenhouse é montado por script: espera aparecer.
+    const ready = await waitFor(() => document.querySelector("#first_name, [name='job_application[first_name]'], input[autocomplete=given-name]") && submitBtn(), 25000, 300);
+    if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : /captcha/i.test(document.body.innerHTML.slice(0, 50000)) ? "captcha" : "no_form" });
+    if (outcome()?.why === "captcha") return send({ ev: "error", why: "captcha" });
+    const { done, bad } = await fillAll(item, files);
+    await sleep(500);
+    const empty = emptyRequired();
+    const missing = [...new Set([...bad, ...empty])];
+    const res = await send({ ev: "filled", missing, sig: signature(), answers: done.length });
+    watchUserSubmit();
+    if (res?.go === "review") {
+      banner(missing.length ? `Preenchemos quase tudo. Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em Submit no fim do formulário.` : "Preenchemos tudo. Confira e clique em Submit no fim do formulário. É uma das suas primeiras candidaturas automáticas: depois disso o StampWise envia sozinho.");
+      submitBtn()?.scrollIntoView({ block: "center" });
+      return;
+    }
+    if (res?.go !== "submit") { if (missing.length) banner(`Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em Submit.`); return; }
+    await sleep(800 + Math.random() * 1200);
+    if (emptyRequired().length) return send({ ev: "error", why: "form_changed", detail: emptyRequired().join(" | ") });
+    const ok = await send({ ev: "submitting" });
+    if (!ok?.ok) return;
+    submitBtn().click();
+    await watch();
+  }
+
+  chrome.runtime.onMessage.addListener((m, _s, reply) => {
+    if (m?.type === "runner-code") { typeCode(m.code).then((ok) => reply({ ok }), () => reply({ ok: false })); return true; }
+    return false;
+  });
+
+  globalThis.__swRunner = (async () => {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: "runner-hello", url: location.href }); } catch { return false; }
+    if (!r?.mode) return false;
+    run(r).catch((e) => { if (alive()) send({ ev: "error", why: "script", detail: String(e?.message || e).slice(0, 200) }).catch(() => {}); });
+    return true;
+  })();
+})();

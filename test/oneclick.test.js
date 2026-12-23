@@ -1,0 +1,121 @@
+// Envio em 1 clique: classificação e respostas em formulários reais do Greenhouse (amostra de 22/12/2026).
+// Regra testada em todos: nenhuma resposta sai de um padrão cego. Sem resposta pronta, a pergunta fica "faltando".
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { ghSpec, classifySpec, resolveSpec, laneOf, hasAnswer, pickOption, classifyLabel, VISA_DEFAULTS } from "../src/oneclick.js";
+import { SAMPLE_PROFILE } from "../public/sample-profile.js";
+
+const FORMS = JSON.parse(fs.readFileSync(new URL("./fixtures/greenhouse-forms.json", import.meta.url)));
+const specs = Object.entries(FORMS).map(([id, j]) => { const [, board, jid] = id.match(/^gh-(.+)-(\d+)$/); return { id, board, spec: ghSpec(j, { board, id: jid }), title: j.title }; });
+const FULL = { notice: "1 month", salary_year: 45000, how_heard: "job_board", declarations: true, consent_privacy: true, consent_recording: false, criminal: "no", degree: "bachelor", driving: false, age_18: true, background_check: true, shifts_ok: true, job_travel: true, job_conditions: false, relocate: false, onsite_ok: true, remote_pref: "hybrid", ai_usage: "some", internship: false, postal_code: "D08 X1Y2" };
+const persona = (visa) => ({ visa, ...VISA_DEFAULTS[visa], ...FULL });
+const profile = structuredClone(SAMPLE_PROFILE);
+const ctx = (answers, company = "Acme") => ({ profile, answers, job: { company, title: "Role" }, letter: "Dear Hiring Team,\n…" });
+const find = (label) => specs.flatMap((s) => s.spec.q.map((q) => ({ ...q, s }))).find((q) => label.test(q.l) && q.f[0]?.o?.length);
+
+test("formulário: URL do formulário puro e perguntas com nome do campo", () => {
+  const s = specs[0].spec;
+  assert.match(s.url, /^https:\/\/job-boards\.greenhouse\.io\/embed\/job_app\?for=.+&token=\d+$/);
+  assert.ok(s.q.some((q) => q.k === "first_name" && q.f[0].n === "first_name"));
+  assert.ok(s.q.some((q) => q.k === "resume" && q.f.some((f) => f.ty === "input_file")));
+});
+
+test("classificação: a maioria dos formulários reais sai em 1 clique; vagas para fora da Irlanda ficam de fora", () => {
+  const c = specs.map((s) => classifySpec(s.spec));
+  assert.ok(c.filter((x) => x.oc === "form").length >= specs.length * 0.75, "pelo menos 3/4 da amostra");
+  for (const x of c) if (x.mm) assert.equal(x.oc, null);
+  assert.ok(c.every((x) => x.need.every((k) => typeof k === "string")));
+});
+
+test("polaridade: autorização x sponsorship, por situação de visto", () => {
+  const sp = find(/(now or in the future|in the future).*sponsor|sponsor.*(now or in the future|future)/i);
+  assert.ok(sp, "amostra tem pergunta de sponsorship futuro");
+  const opts = sp.f[0].o;
+  assert.match(pickOption("needs_sponsorship", opts, persona("stamp4"), sp.l), /^no/i);
+  assert.match(pickOption("needs_sponsorship", opts, persona("eu"), sp.l), /^no/i);
+  assert.match(pickOption("needs_sponsorship", opts, persona("stamp1g"), sp.l), /^yes/i, "Stamp 1G vai precisar no futuro");
+  assert.match(pickOption("needs_sponsorship", opts, persona("stamp2"), sp.l), /^yes/i);
+  const au = find(/^(are|do) you .*(authori[sz]ed|eligible|right) to work/i);
+  assert.match(pickOption("work_auth", au.f[0].o, persona("stamp4"), au.l), /^yes|authori/i);
+  assert.equal(pickOption("work_auth", ["Yes", "No"], persona("stamp2"), "Are you authorised to work full-time in Ireland?"), "No");
+  assert.equal(pickOption("work_auth", ["Yes", "No"], persona("eu"), "Are you legally authorized to work in the United Kingdom?"), null, "fora da Irlanda: só com resposta da pessoa");
+  assert.equal(pickOption("work_auth", ["Yes", "No"], { ...persona("eu"), work_abroad: false }, "Are you legally authorized to work in the United Kingdom?"), "No");
+});
+
+test("sem respostas prontas nada é preenchido por padrão: fica faltando", () => {
+  for (const { spec } of specs) {
+    const r = resolveSpec(spec, ctx({}));
+    for (const f of r.fills) assert.ok(["profile", "cv", "letter", "eeo"].includes(f.src) || f.k === "country_residence" || f.k === "referred" || f.k === "accommodation" || f.k === "conditional_followup" || f.k === "based_in_ireland" || f.k === "city" || f.k === "timezone" || f.k === "work_country" || f.k === "work_city" || f.k === "comm_pref" || f.k === "marketing",
+      `${f.k} (${f.l}) não pode vir de padrão: ${f.v}`);
+  }
+  const withWork = specs.find((s) => s.spec.q.some((q) => q.r && q.k === "needs_sponsorship"));
+  assert.ok(resolveSpec(withWork.spec, ctx({})).missing.some((m) => m.need === "work"));
+});
+
+test("consentimentos: desligados = faltando; ligados = aceita; gravação desligada = 'não consinto'", () => {
+  const priv = specs.find((s) => s.spec.q.some((q) => q.r && q.k === "consent_privacy"));
+  assert.ok(resolveSpec(priv.spec, ctx(persona("stamp4"))).fills.some((f) => f.k === "consent_privacy"));
+  assert.ok(resolveSpec(priv.spec, ctx({ ...persona("stamp4"), consent_privacy: false })).missing.some((m) => m.need === "consent_privacy"));
+  const rec = find(/record|brighthire|notetaker/i);
+  if (rec) assert.match(pickOption("consent_recording", rec.f[0].o, persona("stamp4"), rec.l) || "", /not|no/i);
+  assert.equal(pickOption("marketing", ["Yes", "No"], { marketing: false }), "No");
+});
+
+test("diversidade: sempre 'prefiro não informar'", () => {
+  const eeo = specs.flatMap((s) => s.spec.q).filter((q) => q.k === "eeo" && q.f[0]?.o?.length);
+  assert.ok(eeo.length);
+  for (const q of eeo) assert.match(pickOption("eeo", q.f[0].o, {}, q.l, { dec: q.dec }) || "", /decline|wish|prefer|not/i, q.l);
+});
+
+test("já trabalhou na empresa: vem do histórico do perfil", () => {
+  const q = find(/(employed by|worked (at|for)).*stripe|stripe.*(employed|worked)/i) || find(/have you (ever )?(been employed|worked)/i);
+  const spec = { q: [{ ...q, r: 1 }] };
+  const no = resolveSpec(spec, ctx(persona("stamp4"), "Stripe")).fills[0];
+  assert.match(no.v, /^no/i);
+  const p2 = structuredClone(profile); p2.experience = [{ company: "Stripe", role: "Support" }, ...p2.experience];
+  const yes = resolveSpec(spec, { ...ctx(persona("stamp4"), "Stripe"), profile: p2 }).fills[0];
+  assert.match(yes.v, /^yes/i);
+});
+
+test("cidade específica: 'perto de Dublin?' só é sim para quem mora em Dublin", () => {
+  assert.equal(pickOption("based_in_ireland", ["Yes", "No"], {}, "Are you based within a commutable distance of Dublin?", { city: "Dublin 8" }), "Yes");
+  assert.equal(pickOption("based_in_ireland", ["Yes", "No"], {}, "Are you based within a commutable distance of Dublin?", { city: "Cork" }), "No");
+  assert.equal(pickOption("based_in_ireland", ["Yes", "No"], {}, "Are you currently located in Toronto?", { city: "Dublin" }), "No");
+});
+
+test("respostas completas: CV anexado, nenhum texto inventado, só opções que existem", () => {
+  let ok = 0;
+  for (const { spec } of specs) {
+    const r = resolveSpec(spec, ctx(persona("stamp4")));
+    for (const f of r.fills) {
+      const q = spec.q.find((x) => x.f.some((y) => y.n === f.n));
+      const opts = q.f.find((y) => y.n === f.n)?.o || [];
+      if (f.ty === "select") assert.ok(opts.includes(f.v), `${f.v} não é opção de ${q.l}`);
+      if (f.ty === "multi") assert.ok(f.v.every((x) => opts.includes(x)));
+    }
+    if (spec.q.some((q) => q.r && q.k === "resume")) assert.ok(r.fills.some((f) => f.ty === "file" && f.v === "cv"));
+    if (r.missing.every((m) => m.need === "texts")) ok++;
+  }
+  // A amostra foi escolhida pelas perguntas difíceis; o que sobra são respostas escritas (CV/carta ou a pessoa).
+  assert.ok(ok >= specs.length * 0.8, `${ok} de ${specs.length} completos, fora as respostas escritas`);
+});
+
+test("faixa salarial: escolhe a faixa que contém a pretensão; sem pretensão, faltando", () => {
+  const opts = ["€65,000 - €70,000", "€70,001 - €75,000", "€75,001 - €80,000"];
+  assert.equal(pickOption("salary", opts, { salary_year: 72000 }), "€70,001 - €75,000");
+  assert.equal(pickOption("salary", opts, {}), null);
+});
+
+test("vaga no Turbo: precisa da extensão e de todas as respostas prontas que ela usa", () => {
+  const job = { oc: "form", ats: "greenhouse", need: ["work", "consent_privacy", "how_heard"] };
+  assert.equal(laneOf(job, { answers: persona("stamp4"), ext: true }).ok, true);
+  assert.equal(laneOf(job, { answers: persona("stamp4"), ext: false }).ok, false);
+  const r = laneOf(job, { answers: { ...persona("stamp4"), consent_privacy: false }, ext: true });
+  assert.equal(r.ok, false); assert.deepEqual(r.needs, ["consent_privacy"]);
+  assert.equal(laneOf({ oc: null, ats: "smartrecruiters" }, { ext: true }).ok, false);
+  assert.equal(laneOf({ apply_email: "jobs@x.ie" }, { server: true }).lane, "email");
+  assert.equal(hasAnswer("work", {}), false);
+  assert.equal(classifyLabel("Will you now or in the future require visa sponsorship?").key, "needs_sponsorship");
+  assert.equal(classifyLabel("Are you legally eligible to work in Ireland without sponsorship?").key, "work_auth");
+});

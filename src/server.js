@@ -573,17 +573,18 @@ app.post("/api/profile/import-file", auth, wrap(async (req, res) => {
 }));
 
 // ---------- Vagas ----------
-const jobRow = (j) => j && ({ ...j, remote: !!j.remote, match_data: j.match_data ? JSON.parse(j.match_data) : null });
+const jobRow = (j) => j && (({ apply_meta, ...x }) => ({ ...x, remote: !!x.remote, match_data: x.match_data ? JSON.parse(x.match_data) : null, apply: apply_meta ? JSON.parse(apply_meta) : null }))(j);
 
 function saveJob(uid, kind, j, profile) {
   const m = ai.heuristicMatch(profile, j);
   const visa = ai.detectVisa(j.description || "");
-  run(`INSERT INTO jobs(user_id,kind,source,external_id,title,company,location,url,apply_email,description,salary,remote,visa_sponsorship,posted_at,match_score,match_data)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(user_id,source,external_id) DO UPDATE SET title=excluded.title, description=excluded.description, salary=excluded.salary`,
+  run(`INSERT INTO jobs(user_id,kind,source,external_id,title,company,location,url,apply_email,description,salary,remote,visa_sponsorship,posted_at,match_score,match_data,apply_meta)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(user_id,source,external_id) DO UPDATE SET title=excluded.title, description=excluded.description, salary=excluded.salary, apply_meta=COALESCE(excluded.apply_meta, jobs.apply_meta)`,
     uid, kind, j.source, j.external_id || crypto.randomUUID(), j.title || "Sem título", j.company || null, j.location || null, j.url || null,
     j.apply_email || pickApplyEmail(j.description || "", j.url) || null,
-    j.description || "", j.salary || null, j.remote ? 1 : 0, visa, j.posted_at || null, m.match_score, JSON.stringify({ ...m, mode: "heuristic" }));
+    j.description || "", j.salary || null, j.remote ? 1 : 0, visa, j.posted_at || null, m.match_score, JSON.stringify({ ...m, mode: "heuristic" }),
+    j.apply ? JSON.stringify(j.apply) : null);
   return one("SELECT * FROM jobs WHERE user_id=? AND source=? AND external_id=?", uid, j.source, j.external_id);
 }
 
@@ -682,7 +683,7 @@ function appDetail(uid, id) {
   if (!a) return null;
   return {
     ...a, cv_data: a.cv_data ? JSON.parse(a.cv_data) : null, cover_letter: a.cover_letter ? JSON.parse(a.cover_letter) : null,
-    prep: a.prep ? JSON.parse(a.prep) : null,
+    prep: a.prep ? JSON.parse(a.prep) : null, auto: a.auto ? JSON.parse(a.auto) : null,
     followup_due: followupDue(a),
     job: jobRow(one("SELECT * FROM jobs WHERE id=?", a.job_id)),
     events: all("SELECT * FROM events WHERE application_id=? ORDER BY created_at DESC, id DESC", a.id),
@@ -834,7 +835,13 @@ app.get("/api/applications/:id", auth, (req, res) => {
 app.patch("/api/applications/:id", auth, wrap((req, res) => {
   const a = one("SELECT * FROM applications WHERE id=? AND user_id=?", req.params.id, req.uid);
   if (!a) throw bad("Candidatura não encontrada");
-  const { status, notes, cv_data, cover_letter } = req.body || {};
+  const { status, notes, cv_data, cover_letter, auto } = req.body || {};
+  // Envio automático pela extensão: guarda a prova (página de confirmação) com a candidatura.
+  if (auto && typeof auto === "object") {
+    const clean = { st: String(auto.st || "").slice(0, 20), at: auto.at || null, url: String(auto.proof?.url || "").slice(0, 500), text: String(auto.proof?.text || "").slice(0, 400), answers: Number(auto.answers) || 0, byUser: !!auto.byUser };
+    run("UPDATE applications SET auto=? WHERE id=?", JSON.stringify(clean), a.id);
+    if (clean.st === "sent") logEvent(a.id, "auto_sent", clean.url ? `Enviada pelo StampWise · confirmação: ${clean.url}` : "Enviada pelo StampWise");
+  }
   if (status && status !== a.status) {
     if (!STATUSES.includes(status)) throw bad("Status inválido");
     run("UPDATE applications SET status=? WHERE id=?", status, a.id);
@@ -1046,6 +1053,8 @@ app.get("/stampwise-extension.zip", (req, res) => {
   res.setHeader("Content-Disposition", 'attachment; filename="stampwise-extension.zip"');
   res.send(extZip);
 });
+// Módulos que o navegador também usa (na versão do GitHub Pages eles são copiados para junto do app).
+for (const f of ["oneclick.js"]) app.get(`/${f}`, (req, res) => res.type("text/javascript").sendFile(path.resolve("src", f)));
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, () => console.log(`StampWise IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));
