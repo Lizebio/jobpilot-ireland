@@ -54,28 +54,31 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 
 ## O que funciona para quem (hoje)
 
-O envio em 1 clique do Modo Turbo existe para formulários Greenhouse e Workable (e, no modo servidor, vagas que pedem o CV por e-mail). A maioria é de escritório e tecnologia; com o Workable entraram algumas de hotelaria, varejo, cuidados e indústria. Quem procura hotelaria, varejo ou limpeza ainda usa muito o caminho manual: CV e carta sob medida, abrir a vaga e enviar no site da empresa (SmartRecruiters, com cadastro).
+O envio em 1 clique do Modo Turbo existe para formulários Greenhouse e Workable (e, no modo servidor, vagas que pedem o CV por e-mail). Nas vagas do SmartRecruiters, onde estão quase todas as de hotelaria, varejo e limpeza, a extensão abre o formulário, preenche com o perfil e anexa o CV feito para a vaga; a pessoa confere e clica em Enviar ("preenchida para você"). Essas não contam como 1 clique e nunca saem sozinhas. O modo "preenchida para você" ainda não foi conferido num envio real: faça o piloto antes de divulgar (veja a lista do dono).
 
-Números do feed de 23/12/2026 (2.981 vagas de 399 empresas, muda todo dia):
+Números do feed montado em 23/12/2026 com o código atual (2.771 vagas de 393 empresas, muda todo dia; vagas de fora da Irlanda, de mais de 1 ano e de "banco de talentos" já saem do feed):
 
-| Área | Vagas no feed | Saem em 1 clique (Turbo) |
-|---|---|---|
-| Tecnologia | 868 | 315 |
-| Gestão | 382 | 140 |
-| Vendas | 317 | 168 |
-| Hotelaria (barista, cozinha, café) | 179 | 10 |
-| Finanças | 172 | 74 |
-| Cuidados e saúde | 134 | 44 |
-| Escritório | 128 | 53 |
-| Marketing | 119 | 31 |
-| Indústria | 99 | 41 |
-| Suporte ao cliente | 75 | 31 |
-| Logística | 72 | 19 |
-| Varejo | 69 | 24 |
-| Limpeza | 36 | 1 |
-| Outras | 331 | 114 |
+| Área | Vagas no feed | Saem em 1 clique (Turbo) | Preenchidas para você |
+|---|---|---|---|
+| Tecnologia | 723 | 312 | 132 |
+| Gestão | 362 | 128 | 146 |
+| Vendas | 299 | 138 | 32 |
+| Hotelaria (barista, cozinha, café, cabin crew) | 176 | 10 | 156 |
+| Finanças | 167 | 73 | 42 |
+| Cuidados e saúde | 142 | 44 | 36 |
+| Marketing | 99 | 31 | 19 |
+| Construção | 97 | 40 | 52 |
+| Escritório | 96 | 43 | 34 |
+| Indústria | 95 | 41 | 29 |
+| Suporte ao cliente | 74 | 28 | 7 |
+| Logística | 74 | 17 | 53 |
+| Varejo | 67 | 23 | 40 |
+| Limpeza | 36 | 1 | 32 |
+| Segurança | 10 | 5 | 5 |
+| Outras | 254 | 80 | 77 |
+| **Total** | **2.771** | **1.014 (37%)** | **892 (32%)** |
 
-Das 1.065 vagas de formulário, o perfil de exemplo (Stamp 1G, Dublin) deixa 431 prontas depois de 2 toques ("Confirmar todas" + autorizar o aviso de privacidade). Sem essas respostas, nenhuma vai.
+No feed de 23/12 antes da limpeza (1.065 vagas de formulário), o perfil de exemplo (Stamp 1G, Dublin) deixava 431 prontas depois de 2 toques ("Confirmar todas" + autorizar o aviso de privacidade). Sem essas respostas, nenhuma vai.
 
 | Onde a pessoa usa | O que dá para fazer |
 |---|---|
@@ -133,7 +136,7 @@ A cada push na `main`, o workflow `.github/workflows/pages.yml` roda `scripts/bu
 - CV e carta pelo modo heurístico, sem IA (uma chave de API num site estático ficaria exposta);
 - busca nas vagas reais do feed diário (as mesmas do servidor) e "Colar vaga". Importação por link, outras fontes (Jooble, Careerjet) e busca de freelas precisam do servidor.
 
-Serve para divulgar e para uso gratuito. Para vender, use a versão com servidor abaixo e ligue as duas: edite **`public/site-config.js`** direto no GitHub e coloque o endereço do site Pro em `appUrl`. A partir daí a versão do navegador passa a ter o limite do plano grátis, e o botão "Assinar o Pro" leva para o site com servidor; a pessoa baixa o backup e importa na conta (Conta → Trazer dados da versão gratuita). Ali também se ajustam `priceLabel`, `contactEmail` e `freeCredits`.
+Serve para divulgar e para uso gratuito. Para vender, use a versão com servidor abaixo e ligue as duas: edite **`public/site-config.js`** direto no GitHub e coloque o endereço do site Pro em `appUrl`. **Enquanto `appUrl`, `contactEmail` e `legalName` não estiverem todos preenchidos, a página inicial não mostra preço, Stripe, passe, reembolso nem garantia: diz "Grátis durante o lançamento", e privacidade e termos mostram um aviso de versão de demonstração.** Os preços voltam sozinhos quando os três estão preenchidos (no servidor: um passe com link em `PASSES`, mais `CONTACT_EMAIL` e `LEGAL_NAME`). A partir daí a versão do navegador passa a ter o limite do plano grátis, e o botão "Assinar o Pro" leva para o site com servidor; a pessoa baixa o backup e importa na conta (Conta → Trazer dados da versão gratuita). Ali também se ajustam `priceLabel`, `contactEmail` e `freeCredits`.
 
 O workflow tenta ativar o Pages sozinho. Se o primeiro deploy falhar, ative uma vez em **Settings → Pages → Source: GitHub Actions** e rode o workflow de novo (aba **Actions → Publicar no GitHub Pages → Run workflow**).
 
@@ -266,17 +269,20 @@ test/                   Testes (node:test)
 Em ordem de risco. Nada disso se resolve com código.
 
 1. **Extensão na Chrome Web Store.** Sem ela, o Turbo exige modo desenvolvedor, que quase ninguém consegue usar e que o Chrome fica pedindo para desligar. Conta de desenvolvedor (taxa única de US$ 5), formulário de privacidade e justificativa de cada permissão. Antes de enviar, tirar `http://localhost/*` e `http://127.0.0.1/*` do `manifest.json` do pacote da loja. Textos e imagens: [docs/chrome-web-store](docs/chrome-web-store/README.md). Depois, preencher `extensionStoreUrl` em `public/site-config.js`.
-2. **Quem opera o serviço.** `LEGAL_NAME`, `LEGAL_ADDRESS` e `CONTACT_EMAIL` estão vazios no site público e no servidor. A privacidade precisa dizer quem é o responsável pelos dados (GDPR, art. 13). Confirmar também a forma jurídica (sole trader ou empresa) e se o seu visto permite vender o serviço.
-3. **Advogado revisa termos e privacidade.** Pontos principais: o envio automático de candidaturas em nome da pessoa, a "garantia de resposta" com reembolso e o que acontece se uma empresa reclamar. Conferir a fonte dos números da página inicial (68%, 21%, pesquisa com 553 recrutadores) e tirar a comparação com a nota de um concorrente no Trustpilot.
+2. **Quem opera o serviço.** `LEGAL_NAME`, `LEGAL_ADDRESS` e `CONTACT_EMAIL` estão vazios no site público e no servidor. A privacidade precisa dizer quem é o responsável pelos dados (GDPR, art. 13). Enquanto estiverem vazios, a página inicial não mostra preço e as páginas legais avisam que é demonstração; sem contato, o botão "Pedir reembolso" também não aparece. Confirmar também a forma jurídica (sole trader ou empresa) e se o seu visto permite vender o serviço.
+3. **Advogado revisa termos e privacidade.** Pontos principais: o envio automático de candidaturas em nome da pessoa, a "garantia de resposta" com reembolso e o que acontece se uma empresa reclamar. Rever também o aviso de demonstração e a frase "Grátis durante o lançamento" antes de trocar para pago.
 4. **Piloto real antes de abrir.** De 10 a 20 pessoas que aceitem participar, metade de hotelaria e varejo, metade de escritório. Medir quantas respostas as empresas dão. O formulário do Greenhouse tem um reCAPTCHA invisível: a página de confirmação aparece, mas só o retorno das empresas mostra se a candidatura foi lida. Nunca publicar depoimento ou número que não venha desse piloto.
-5. **Decidir o que o Turbo promete.** Hoje ele serve para escritório e tecnologia (veja a tabela acima). Ou a página inicial diz isso, ou é preciso cobrir os sites de hotelaria e varejo (SmartRecruiters), o que exige ler os termos desses sites antes.
+5. **Piloto do SmartRecruiters assistido (hotelaria e varejo).** Hoje o envio automático cobre cerca de 1 em cada 3 vagas no geral, mas só 6% em hotelaria: 159 das 178 vagas de hotelaria são SmartRecruiters (Aramark, WSH, JYSK, Primark…). A página inicial já diz isso com os números do dia. Antes de ligar o modo assistido (a extensão preenche e a pessoa clica em Enviar), ler os termos do SmartRecruiters e testar com 3 a 5 vagas reais pedidas por participantes do piloto. Mesmo ligado, o texto diz "preenchido para você", nunca "enviado".
 6. **Stripe em modo live.** Os três Payment Links dos passes (`PASSES`), o webhook (`STRIPE_WEBHOOK_SECRET`) e um teste de compra e de reembolso com cartão real.
 7. **E-mail.** `SMTP_URL` e `MAIL_FROM` num domínio seu com SPF, DKIM e DMARC. Para ler as respostas das empresas: `INBOUND_DOMAIN` e `INBOUND_SECRET` no provedor (Postmark, Mailgun…).
 8. **Backup do banco.** O snapshot do disco do Render fica no mesmo lugar que o banco. Fazer uma cópia diária de `jobpilot.db` para outro lugar (outro provedor ou um bucket) e testar uma restauração pelo menos uma vez.
-9. **Hospedagem e domínio.** Servidor com disco persistente para `DATA_DIR`, `APP_URL` e domínio próprio (ex.: stampwise.ie). Ver se o nome "StampWise" está livre como marca na Irlanda e na UE.
+9. **Hospedagem e domínio.** Servidor com disco persistente para `DATA_DIR`, `APP_URL` e domínio próprio (ex.: stampwise.ie). O domínio próprio também vale para a versão do navegador: em `lizebio.github.io` os dados guardados no aparelho dividem a origem com qualquer outro site do GitHub Pages da mesma conta; num domínio só do StampWise eles ficam isolados (GitHub Pages aceita domínio próprio em Settings → Pages → Custom domain). Depois, trocar o endereço em `SITE_URL` de `scripts/build-pages.sh` (sitemap e robots) e em `public/index.html` (canonical e prévias de link). Ver se o nome "StampWise" está livre como marca na Irlanda e na UE.
 10. **Mais vagas.** Chaves do Jooble e do Careerjet (`JOOBLE_API_KEY`, `CAREERJET_AFFID`).
 
 ## Próximos passos sugeridos
 
 1. Leitura da caixa do Gmail (para quem envia candidaturas por fora do StampWise) para mover o status sozinho.
 2. Alertas também por WhatsApp; exportar DOCX; Postgres para escalar.
+3. E-mails da primeira semana de quem paga (servidor): confirmação do passe (até quando e como pedir reembolso), aviso 2 dias antes do fim e lembrete de follow-up 7 dias depois de um envio sem resposta, agrupado, com descadastro.
+4. Métricas do funil sem rastrear pessoas: só contagem por dia de poucos eventos (CV lido, primeiro CV, créditos grátis usados, passes vistos, pago), sem cookie, sem IP e sem identificador; painel admin com a semana.
+5. Levar os dados da versão do navegador para o Pro em 1 clique (hoje: baixar backup, criar conta, importar), com origem conferida e pedido explícito da pessoa.

@@ -5,6 +5,8 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
     if (c.legalName) document.querySelectorAll('[data-legal="name"]').forEach((el) => (el.textContent = c.legalName));
     if (c.legalAddress) document.querySelectorAll('[data-legal="address"]').forEach((el) => (el.textContent = `, ${c.legalAddress}`));
+    // Aviso de demonstração: some quando quem opera o serviço e o contato estão publicados.
+    if (c.legalName && c.contactEmail) document.querySelectorAll('[data-legal="demo"]').forEach((el) => (el.hidden = true));
     if (c.contactEmail) document.querySelectorAll('[data-legal="email"]').forEach((el) => (el.innerHTML = `<a href="mailto:${esc(c.contactEmail)}">${esc(c.contactEmail)}</a>`));
   };
   const site = window.JOBPILOT_SITE || {};

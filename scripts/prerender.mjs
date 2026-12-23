@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import vm from "node:vm";
 
 const [dir = "_site", base = "https://lizebio.github.io/jobpilot-ireland/"] = process.argv.slice(2);
-const { landingHtml } = await import(new URL("../public/landing.js", import.meta.url));
+const { landingHtml, fillFeedNumbers, canSell } = await import(new URL("../public/landing.js", import.meta.url));
 
 // Lê a configuração pública do site (site-config.js) do mesmo jeito que o navegador.
 const ctx = { window: {} };
@@ -16,8 +16,8 @@ const site = ctx.window.JOBPILOT_SITE || {};
 let meta = null;
 try { meta = JSON.parse(await readFile(`${dir}/feed/meta.json`, "utf8")); } catch { /* sem feed no build local */ }
 
-let html = landingHtml({ price: site.priceLabel, freeCredits: site.freeCredits ?? 3, local: true, appUrl: site.appUrl, contactEmail: site.contactEmail, passes: site.passes });
-if (meta?.count) html = html.replaceAll(/<b data-feed-count>[^<]*<\/b>/g, `<b data-feed-count>${meta.count.toLocaleString("pt-BR")}</b>`);
+const sell = canSell({ local: true, appUrl: site.appUrl, contactEmail: site.contactEmail, legalName: site.legalName });
+const html = fillFeedNumbers(landingHtml({ price: site.priceLabel, freeCredits: site.freeCredits ?? 3, local: true, appUrl: site.appUrl, contactEmail: site.contactEmail, legalName: site.legalName, passes: site.passes }), meta);
 
 const text = (s) => s.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const faq = [...html.matchAll(/<details[^>]*><summary>([\s\S]*?)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)]
@@ -28,7 +28,7 @@ const ld = [
   { "@context": "https://schema.org", "@type": "WebSite", name: "StampWise", url: base, inLanguage: "pt-BR" },
   { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "StampWise", url: base, applicationCategory: "BusinessApplication",
     operatingSystem: "Web", inLanguage: "pt-BR", description: "Vagas reais na Irlanda e um CV no padrão irlandês para cada uma, em português.",
-    offers: { "@type": "Offer", price: "0", priceCurrency: "EUR", description: "Grátis para começar" } },
+    offers: { "@type": "Offer", price: "0", priceCurrency: "EUR", description: sell ? "Grátis para começar" : "Grátis durante o lançamento" } },
   { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq },
 ];
 
@@ -50,4 +50,4 @@ await writeFile(`${dir}/sitemap.xml`, `<?xml version="1.0" encoding="UTF-8"?>
 ${["", "privacy.html", "terms.html"].map((p) => `  <url><loc>${base}${p}</loc><lastmod>${today}</lastmod></url>`).join("\n")}
 </urlset>
 `);
-console.log(`Página inicial pré-renderizada (${(html.length / 1024).toFixed(0)} KB, ${faq.length} perguntas no FAQ${meta?.count ? `, ${meta.count} vagas` : ""}).`);
+console.log(`Página inicial pré-renderizada (${(html.length / 1024).toFixed(0)} KB, ${faq.length} perguntas no FAQ${meta?.count ? `, ${meta.count} vagas` : ""}, ${sell ? "com preços" : "grátis no lançamento"}).`);
