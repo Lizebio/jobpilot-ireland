@@ -44,7 +44,7 @@ const inventory = () => {
   const sig = {
     recaptcha: !!document.querySelector("script[src*=recaptcha], iframe[src*=recaptcha], .g-recaptcha, [data-sitekey]"),
     hcaptcha: !!document.querySelector("script[src*=hcaptcha], iframe[src*=hcaptcha], .h-captcha"),
-    turnstile: !!document.querySelector("script[src*=turnstile], iframe[src*=challenges.cloudflare]"),
+    turnstile: !!document.querySelector("script[src*='turnstile'], iframe[src*='challenges.cloudflare']"),
     datadome: !!document.querySelector("script[src*=datadome]") || /datadome/i.test(document.documentElement.innerHTML.slice(0, 200000)),
     forms: document.forms.length, iframes: [...document.querySelectorAll("iframe")].map((f) => f.src).slice(0, 10),
     h1: (document.querySelector("h1")?.textContent || "").trim().slice(0, 120), bodyText: document.body?.innerText?.slice(0, 1500),
