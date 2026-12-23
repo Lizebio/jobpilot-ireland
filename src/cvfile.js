@@ -1,13 +1,10 @@
-// Extrai o texto de um CV enviado como arquivo (PDF ou TXT).
-import { extractText, getDocumentProxy } from "unpdf";
+// Extrai o texto de um CV enviado como arquivo: PDF (com colunas em ordem), Word (.docx), OpenDocument, RTF ou TXT.
+// O mesmo leitor do navegador (src/cvread.js). Foto e PDF escaneado são lidos no navegador (OCR); aqui viram erro claro.
+import * as unpdf from "unpdf";
+import { readCv, CvReadError } from "./cvread.js";
 
 export async function cvFileToText(buffer, filename = "") {
-  const isPdf = buffer.subarray(0, 5).toString("latin1") === "%PDF-";
-  if (isPdf) {
-    const pdf = await getDocumentProxy(new Uint8Array(buffer));
-    const { text } = await extractText(pdf, { mergePages: true });
-    return text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  }
-  if (/\.(txt|md)$/i.test(filename) || !buffer.includes(0)) return buffer.toString("utf8").trim();
-  throw Object.assign(new Error("Formato não suportado. Envie PDF ou TXT (ou cole o texto)."), { status: 415 });
+  const r = await readCv(new Uint8Array(buffer), { name: filename, pdfjs: unpdf });
+  return r.text;
 }
+export { readCv, CvReadError };

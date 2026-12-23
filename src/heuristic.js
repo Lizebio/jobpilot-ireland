@@ -10,6 +10,7 @@ export { detectVisa } from "./jobtext.js";
 
 // ---------- Dicionário antigo (usado na importação de CV) ----------
 export const SKILL_DICT = [
+  "opera pms","fidelio","micros","cloudbeds","mews",
   "javascript","typescript","react","angular","vue","node","node.js","express","next.js","python","django","flask","fastapi",
   "java","spring","kotlin","c#",".net","go","golang","rust","php","laravel","ruby","rails","swift","ios","android","flutter",
   "sql","postgresql","mysql","mongodb","redis","elasticsearch","graphql","rest","api","microservices","kafka","rabbitmq",
@@ -65,7 +66,9 @@ export function heuristicMatch(profile, job, ctx = {}) {
   const A = ctx.A || analyzeJob(job), P = ctx.P || indexProfile(profile);
   const terms = jobTerms(profile, A, P);
   const den = terms.reduce((n, t) => n + t.weight, 0), num = terms.reduce((n, t) => n + t.weight * t.has, 0);
-  const conf = Math.min(1, den / 4);
+  // Só o resumo da vaga (sem a descrição completa): as competências achadas valem menos.
+  const thin = ctx.thin ?? (!job?.description || Boolean(job.snippet && job.description === job.snippet));
+  const conf = Math.min(thin ? 0.5 : 1, den / 4);
   const coverage = den ? num / den : 0.5;
   const cov = coverage * conf + 0.5 * (1 - conf);
   // Cargo: família do título da vaga x famílias do perfil (cargos-alvo e experiências).
@@ -73,7 +76,9 @@ export function heuristicMatch(profile, job, ctx = {}) {
   for (const [f, w] of P.families) title = Math.max(title, titleSim(A.family, f) * w);
   if (!A.family || !P.families.size) {
     const roles = [...(profile.targetRoles || []), ...(profile.experience || []).map((e) => e.role)].map(lower);
-    const hit = roles.some((r) => r && r.split(/\s+/).filter((w) => w.length > 3).some((w) => hasTerm(lower(A.cleanTitle), w)));
+    // Palavras genéricas ("engineer", "assistant") não provam que o cargo é o mesmo.
+    const GENERIC = /^(senior|junior|engineer|engineering|manager|assistant|associate|specialist|operative|officer|executive|lead|staff|principal|consultant|analyst|technician|worker|member|team|general)$/;
+    const hit = roles.some((r) => r && r.split(/\s+/).filter((w) => w.length > 3 && !GENERIC.test(w)).some((w) => hasTerm(lower(A.cleanTitle), w)));
     title = Math.max(title, hit ? 0.8 : 0.15);
   }
   const yrs = yearsIn(P, { fam: A.family });
@@ -98,6 +103,9 @@ export function heuristicMatch(profile, job, ctx = {}) {
   let seniorityGap = false;
   if ((A.seniority === "senior" || A.seniority === "lead") && totalYears < 3 && !lead) { score -= student ? 22 : 15; seniorityGap = true; }
   else if (mgrTitle && !managedBefore && (student || totalYears < 3)) { score -= student ? 25 : 15; seniorityGap = true; }
+  // O contrário: vaga de início de carreira (estágio, graduate) para quem já tem 5 anos ou mais.
+  const overqualified = totalYears >= 5 && /\b(intern|internship|graduate|early career|entry[- ]level|trainee|apprentice|placement)\b/i.test(A.cleanTitle || A.title || "");
+  if (overqualified) score -= 15;
   // Inglês: vaga pede inglês fluente/profissional e o perfil mostra nível intermediário ou básico.
   const eng = P.languages.find((l) => /^(english|inglês|ingles)$/i.test(String(l.name).trim()));
   const weakEnglish = eng && eng.known && !eng.professional;
@@ -117,6 +125,7 @@ export function heuristicMatch(profile, job, ctx = {}) {
     languages_missing.length ? ` A vaga exige ${languages_missing.map(cap).join(", ")} fluente.` : "",
     otherArea ? " O cargo é de uma área diferente da sua." : "",
     seniorityGap ? " A vaga é para um nível acima da sua experiência atual." : "",
+    overqualified ? " A vaga é de início de carreira e você já tem mais experiência." : "",
     weakEnglish && needsEnglish ? " A vaga pede inglês fluente e seu perfil mostra nível intermediário." : "",
     stamp2Clash ? " A vaga parece ser de tempo integral: com Stamp 2, confirme se aceitam até 20h por semana nas aulas." : "",
     A.yearsMin && yrs.exact && yrs.years < A.yearsMin ? ` Pede ${A.yearsMin}+ anos; seu perfil mostra cerca de ${Math.floor(yrs.years)}.` : "",
@@ -905,6 +914,12 @@ const LABEL = /^(cargo|fun[çc][ãa]o|posi[çc][ãa]o|position|job title|title|r
 const isPlaceLine = (l) => /^city\s*:/i.test(l) || (!/:/.test(l) && l.length <= 45 && !/\d/.test(l) && PLACES_IE.test(l) && !ROLE_RE.test(l) && !ORG_RE.test(l) && l.split(/\s+/).length <= 6);
 const isDuration = (l) => /^(\(?\s*)?(less than a year|\d+\s*(years?|yrs?)(\s+\d+\s*(months?|mos?))?|\d+\s*(months?|mos?))\s*\)?$/i.test(l);
 const isNoise = (l) => /^page \d+ of \d+$/i.test(l) || /^-+$/.test(l);
+// Linha com cara de título ("Allied Irish Bank", "Kitchen Porter"), não de frase ("Cleaned 3 office floors").
+function titleLike(l) {
+  if (ROLE_RE.test(l) && l.split(/\s+/).length <= 3 || LABEL.test(l)) return true;
+  const w = l.replace(/[^\p{L}\s&'-]/gu, " ").split(/\s+/).filter((x) => x.length > 3 && !/^(and|with|para|from|como|pela|pelo|of|the|de|da|do|das|dos)$/i.test(x));
+  return w.length > 0 && w.length <= 7 && w.filter((x) => /^\p{Lu}/u.test(x)).length / w.length >= 0.6;
+}
 // Linha que pode ser cabeçalho (cargo, empresa): curta, sem ponto final, não começa com verbo de ação.
 function headerLike(l) {
   if (!l || BULLET.test(l) || l.length > 95 || /[.;!]$/.test(l) || l.split(/\s+/).length > 12) return false;
@@ -937,7 +952,14 @@ function parseHead(lines, { degree = false } = {}) {
     parts.push(l);
   }
   // Uma linha só: separa por " - ", " | ", " — ", " at ", " @ ", " na ", " em ".
-  if (parts.length === 1) parts = parts[0].split(/\s+[—–|]\s+|\s+-\s+|\s+@\s+|\s+at\s+(?=[A-Z])|\s+na\s+(?=[A-Z])|\s+em\s+(?=[A-Z])|\t+|\s{3,}/).map((x) => x.trim()).filter(Boolean);
+  // Separador forte primeiro; "at/na/em" só sem ele ("Técnico em Administração — SENAC" não parte no "em").
+  if (parts.length === 1) {
+    const strong = parts[0].split(/\s+[—–|]\s+|\s+-\s+|\s+@\s+|\t+|\s{3,}/).map((x) => x.trim()).filter(Boolean);
+    parts = strong.length > 1 ? strong : parts[0].split(/\s+at\s+(?=[A-Z])|\s+na\s+(?=[A-Z])|\s+em\s+(?=[A-Z])/).map((x) => x.trim()).filter(Boolean);
+  }
+  // Europass: "CHEF DE PARTIE The Shelbourne" (cargo em caixa alta, empresa normal).
+  const caps = parts.length === 1 && parts[0].match(/^((?:[A-ZÀ-Ú][A-ZÀ-Ú'&/.-]*\s+)*[A-ZÀ-Ú][A-ZÀ-Ú'&/.-]+)\s+(\p{Lu}\p{Ll}.*)$/u);
+  if (caps && caps[1].replace(/[^A-ZÀ-Ú]/g, "").length >= 3) parts = [caps[1].toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\s(De|Da|Do|Of|And|E)\b/g, (m) => m.toLowerCase()), caps[2]];
   if (parts.length === 1 && !degree && /,/.test(parts[0])) {
     // "Barista, Café do Ponto, São Paulo"
     const c = parts[0].split(/,\s*/);
@@ -949,12 +971,15 @@ function parseHead(lines, { degree = false } = {}) {
     if (i > 0) parts = [c.slice(0, i).join(", "), c.slice(i).join(", ")];
     else if (c.length === 2 && DEGREE_RE.test(c[0]) && !DEGREE_RE.test(c[1]) && c[1].split(/\s+/).length <= 6 && !PLACES_IE.test(c[1])) parts = [c[0], c[1]];
   }
-  parts = parts.map((p) => {
+  // Formação "Curso — SENAC Curitiba": a 2ª parte é a escola, mesmo com cidade no nome.
+  const schoolIdx = degree && parts.length === 2 && !parts[1].split(/,\s*/).every((x) => !x.replace(new RegExp(PLACES_IE.source, "gi"), "").replace(/[^\p{L}]/gu, "")) ? 1 : -1;
+  parts = parts.map((p, idx) => {
+    if (idx === schoolIdx) return p;
     if (isPlaceLine(p) && p.split(/,\s*/).every((x) => PLACES_IE.test(x))) { if (!out.location) out.location = p; return ""; }
     const c = p.split(/,\s*/);
     if (c.length > 1 && isPlaceLine(c.at(-1)) && !out.location) { out.location = c.slice(1).filter((x) => isPlaceLine(x)).join(", "); return c.filter((x) => !isPlaceLine(x)).join(", "); }
     return p;
-  }).filter((p) => p && !(isPlaceLine(p) && (out.location ||= p)));
+  }).filter((p, idx) => p && (idx === schoolIdx || !(isPlaceLine(p) && (out.location ||= p))));
   const score = degree ? (s) => (DEGREE_RE.test(s) ? 2 : 0) - (/universit|universid|college|school|escola|institut|faculdade|col[ée]gio/i.test(s) ? 1 : 0) : roleScore;
   if (parts.length) {
     let ri = 0;
@@ -980,11 +1005,14 @@ function parseBlocks(lines, { degree = false } = {}) {
     const dm = L[d].match(DATE_RANGE);
     const restLine = L[d].replace(dm[0], " ").replace(DURATION, " ").replace(/^[\s\[\](),|·–-]+|[\s\[\](),|·–-]+$/g, "").replace(/\s+/g, " ").trim();
     const head = [], headIdx = [];
+    const restLine0 = L[d].replace(dm[0], " ").replace(DURATION, " ").replace(/[^\p{L}]+/gu, " ").trim().length > 2;
     // Para trás: até 2 linhas de cabeçalho (pulando a duração total do LinkedIn).
     let j = d - 1, got = 0, grouped = false;
     while (j >= 0 && got < 2 && !used.has(j) && kind[j] !== "date" && kind[j] !== "bullet") {
       if (kind[j] === "dur") { used.add(j); grouped = true; j--; continue; }
       if (!headerLike(L[j])) break;
+      // Bullet sem marcador (PDF perde o "•"): com o cargo já na linha da data, ou na 2ª linha para trás, só vale linha com cara de título.
+      if ((restLine0 || got) && !titleLike(L[j])) break;
       head.unshift(L[j]); headIdx.unshift(j); got++; j--;
     }
     if (restLine && !(isPlaceLine(restLine) && head.length)) head.push(restLine);
@@ -999,9 +1027,20 @@ function parseBlocks(lines, { degree = false } = {}) {
       }
     }
     // Linhas de local, duração ou rótulo logo depois da data.
-    while (k < L.length && kind[k] !== "date" && (isPlaceLine(L[k]) || kind[k] === "dur" || (LABEL.test(L[k]) && !/^(per[íi]odo|period|dates?)\s*:/i.test(L[k]) && headerLike(L[k])))) { head.push(L[k]); used.add(k); k++; }
+    const locs = [], full = (() => { const t = parseHead(head, { degree }); return t.role && t.company; })();
+    while (k < L.length && kind[k] !== "date" && (isPlaceLine(L[k]) || kind[k] === "dur" || (LABEL.test(L[k]) && !/^(per[íi]odo|period|dates?)\s*:/i.test(L[k]) && headerLike(L[k])))) {
+      // Linha só de local depois da data (LinkedIn: "Campinas, São Paulo, Brazil") é o local, não parte da empresa.
+      if (isPlaceLine(L[k]) && !/^city\s*:/i.test(L[k]) && full) locs.push(L[k]); else head.push(L[k]);
+      used.add(k); k++;
+    }
     headIdx.forEach((i) => used.add(i)); used.add(d);
-    const h = parseHead(head, { degree });
+    let h = parseHead(head, { degree });
+    if (locs.length && !h.location) h.location = locs.join(", ");
+    // "Cargo ⇥ data" e a empresa (ou a escola) na linha de baixo: "Allied Irish Bank, Dublin".
+    if ((degree ? h.role && !h.company : h.role && !h.company) && k < L.length && kind[k] === "text" && headerLike(L[k]) && titleLike(L[k]) && !DATE_RANGE.test(L[k]) && !LABEL.test(L[k])) {
+      const h2 = parseHead([head.filter((x) => !isPlaceLine(x)).join(" ") || h.role, L[k]], { degree });
+      if (h2.company) { h = { ...h2, location: h2.location || h.location }; used.add(k); k++; }
+    }
     // Vários cargos na mesma empresa (PDF do LinkedIn): a empresa vem uma vez, com a duração total embaixo.
     if (grouped && h.company) group = h.company;
     else if (!h.company && group) h.company = group;
@@ -1016,12 +1055,30 @@ function parseBlocks(lines, { degree = false } = {}) {
       if (used.has(i)) continue;
       const l = L[i], b = BULLET.test(l);
       const prev = items.at(-1);
-      if (!b && prev && !/[.;!?:]$/.test(prev) && /^[a-zà-ú(]/.test(l)) items[items.length - 1] = `${prev} ${l}`;
+      // Continuação: minúscula, ou linha sem marcador logo depois de um "•" que não fechou a frase ("…following" / "HACCP standards.").
+      if (!b && prev && !/[.;!?:]$/.test(prev) && (/^[a-zà-ú(]/.test(l) || /^\s*•/.test(L[i - 1] || ""))) items[items.length - 1] = `${prev} ${l}`;
       else items.push(l.replace(BULLET, "").trim());
     }
     jb.items = items.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x.length > 2);
   });
   return jobs;
+}
+
+// Título do documento nunca é nome ("Curriculum Vitae" no topo de um CV sem contato).
+const DOC_TITLE = /^(curriculum( vitae)?|curr[íi]culo( vitae)?|c\.?v\.?|resum[eé]|r[ée]sum[ée]|cover letter|carta de apresenta[çc][ãa]o|europass( cv)?|personal information|informa[çc][õo]es pessoais|dados pessoais)$/i;
+const EU_LABEL = /^(mother tongue\(?s?\)?|other language\(?s?\)?|driving licen[cs]e|address|phone( number)?|telephone|mobile|e-?mail( address)?|website|linkedin|work authori[sz]ation|visa|right to work)$/i;
+// Dados que não entram no perfil nem no CV: nascimento, idade, nacionalidade, sexo, estado civil, religião, saúde, documentos, foto.
+const SENSITIVE = "date of birth|birth ?date|d\\.?o\\.?b\\.?|data de nascimento|nascimento|place of birth|local de nascimento|naturalidade|age|idade|nationality|nacionalidade|citizenship|gender|sex|sexo|marital status|estado civil|religion|religi[ãa]o|health|sa[úu]de|cpf|rg|pps ?(no|number)?|passport (no|number)|photo|foto|children|filhos|dependentes";
+const SENS_LABEL = new RegExp(`^(${SENSITIVE})\\s*:?$`, "i");
+const SENS_INLINE = new RegExp(`(^|[\\s|·•,;])(${SENSITIVE})\\s*:\\s*[^\\t|·•;]*?(?=\\s+[A-Z][\\w ()/-]{1,28}:|\\t|\\s[|·•]\\s|;|$)`, "gi");
+function dropSensitive(l) {
+  if (!new RegExp(`(^|[^\\p{L}])(${SENSITIVE})\\s*:?(\\t|\\s*:|$)`, "iu").test(l)) return l;
+  const seg = l.split("\t"), keep = [];
+  for (let i = 0; i < seg.length; i++) {
+    if (SENS_LABEL.test(seg[i].trim())) { i++; continue; } // "Nationality ⇥ Brazilian": rótulo e valor fora
+    keep.push(seg[i]);
+  }
+  return keep.join("\t").replace(SENS_INLINE, "$1").replace(/^[\s|·•,;\t]+|[\s|·•,;\t]+$/g, "").replace(/\s*([|·])\s*(?:[|·]\s*)+/g, " $1 ").trim();
 }
 
 export function heuristicImport(text) {
@@ -1030,12 +1087,22 @@ export function heuristicImport(text) {
     const esc = t.replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
     return text.match(new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i"))?.[0] || t;
   };
-  const lines = String(text || "").replace(/\u00a0/g, " ").split(/\n+/).map((l) => l.replace(/[ \u2009\u200b]+/g, " ").replace(/\s*\t\s*/g, "\t").trim()).filter(Boolean).filter((l) => !isNoise(l));
   const headKey = (l) => {
     const t = l.replace(/[:：]$/, "").trim().toLowerCase();
     if (t.length > 40) return null;
     return SECTION.find(([, re]) => re.test(t))?.[0] || null;
   };
+  const lines = String(text || "").replace(/\u00a0/g, " ").split(/\n+/).map((l) => l.replace(/[ \u2009\u200b]+/g, " ").replace(/\s*\t\s*/g, "\t").trim())
+    .map(dropSensitive).filter(Boolean).filter((l) => !isNoise(l))
+    .flatMap((l) => {
+      // Coluna de rótulos (Europass): "WORK EXPERIENCE ⇥ ..." vira seção + linha; "Mother tongue(s) ⇥ Portuguese" vira "Mother tongue(s): Portuguese".
+      const [a, ...r] = l.split("\t");
+      if (!r.length) return [l];
+      if (headKey(a)) return [a, r.join("\t")];
+      if (DOC_TITLE.test(a)) return [r.join("\t")]; // "PERSONAL INFORMATION ⇥ Paulo Lima"
+      if (EU_LABEL.test(a)) return [`${a}: ${r.join(" ")}`];
+      return [l];
+    });
   // Topo (antes da primeira seção) e as seções.
   const sections = {}; const top = [];
   let cur = null;
@@ -1047,7 +1114,10 @@ export function heuristicImport(text) {
     (cur ? sections[cur] : top).push(l);
   }
   const isContact = (l) => /@|\+\d|linkedin|github|https?:|\d{3}[\s.-]?\d{3}/i.test(l);
-  const nameLike = (l) => /^[\p{L}' .-]{3,50}$/u.test(l) && l.split(" ").length >= 2 && l.split(" ").length <= 5 && !headKey(l) && !ROLE_RE.test(l) && !PLACES_IE.test(l) && !/\(/.test(l);
+  // Nome em caixa alta partido em 2 linhas (Canva): "JULIANA" / "COSTA".
+  const oneWord = (l) => /^\p{Lu}[\p{L}'-]{1,20}$/u.test(l) && !headKey(l) && !DOC_TITLE.test(l) && !ROLE_RE.test(l) && !PLACES_IE.test(l);
+  for (let i = 0; i < Math.min(3, top.length - 1); i++) if (oneWord(top[i]) && oneWord(top[i + 1])) { top.splice(i, 2, `${top[i]} ${top[i + 1]}`); break; }
+  const nameLike = (l) => /^[\p{L}' .-]{3,50}$/u.test(l) && !DOC_TITLE.test(l) && l.split(" ").length >= 2 && l.split(" ").length <= 5 && !headKey(l) && !ROLE_RE.test(l) && !PLACES_IE.test(l) && !/\(/.test(l);
   // Contato.
   const email = text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/)?.[0] || "";
   const phone = (text.match(/(\(?\+\d{1,3}\)?[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}/g) || []).find((x) => x.replace(/\D/g, "").length >= 9 && !/^(19|20)\d{2}\s*[–-]/.test(x))?.trim().replace(/^\(?\+353\)?[\s.-]*0?(\d{2})[\s.-]*(\d{3})[\s.-]*(\d{4})$/, "+353 $1 $2 $3") || "";
@@ -1057,7 +1127,7 @@ export function heuristicImport(text) {
   let headline = "", location = "";
   if (name) {
     const afterName = top.slice(top.indexOf(name) + 1);
-    headline = afterName.find((l) => !isContact(l) && l.length < 110 && !/^work authori[sz]ation/i.test(l) && !/^(visa|stamp|nationality|address|phone|email)/i.test(l) && !isPlaceLine(l)) || "";
+    headline = afterName.find((l) => !isContact(l) && !/^\d+[a-z]?\s+\p{L}|\b(street|road|avenue|lane|rua|avenida|travessa)\b/iu.test(l) && l.length < 110 && !/^work authori[sz]ation/i.test(l) && !/^(visa|stamp|nationality|address|phone|email)/i.test(l) && !isPlaceLine(l)) || "";
   } else {
     // PDF do LinkedIn: a coluna lateral vem antes; nome, título e cidade ficam logo antes de "Summary"/"Experience".
     const hIdx = lines.findIndex((l) => ["summary", "experience"].includes(headKey(l)));
@@ -1071,10 +1141,12 @@ export function heuristicImport(text) {
       for (const k of Object.keys(sections)) sections[k] = sections[k].filter((l) => !before.slice(ni).includes(l));
     }
   }
-  const contactLines = [...top.filter(isContact), ...top.filter((l) => isPlaceLine(l) || /^address\s*:/i.test(l))];
+  const contactArea = [...top, ...(sections.contact || [])];
+  const addressLike = (l) => !/@/.test(l) && l.length < 80 && PLACES_IE.test(l) && (/^\d+[a-z]?\s+\p{L}|\b(street|road|avenue|lane|rua|avenida)\b/iu.test(l) || (sections.contact || []).includes(l));
+  const contactLines = [...contactArea.filter(isContact), ...contactArea.filter((l) => isPlaceLine(l) || /^address\s*:/i.test(l) || addressLike(l))];
   if (!location) location = contactLines.flatMap((l) => l.replace(/^address\s*:\s*/i, "").split(/\s*[·|•]\s*/)).map((x) => x.trim())
     .find((x) => PLACES_IE.test(x) && !/@/.test(x)) || "";
-  location = location.replace(/,?\s*(county|co\.)\s+dublin/i, "").replace(/\birlanda\b/i, "Ireland").trim();
+  location = location.replace(/^\d+[a-z]?\s+[^,]*,\s*(?=[^,])/i, "").replace(/,?\s*(county|co\.)\s+dublin/i, "").replace(/\birlanda\b/i, "Ireland").trim();
 
   // Resumo.
   const summary = (sections.summary?.join(" ") || lines.find((l) => l.length > 80 && !isContact(l)) || "").slice(0, 900);
@@ -1130,12 +1202,21 @@ export function heuristicImport(text) {
   const locWord = lower(location).split(/[\s,]+/).find((w) => IE_COUNTY[w]);
   const county = locWord && (/ireland|irlanda|\bie\b/i.test(location) || !/brasil|brazil|portugal/i.test(location)) ? IE_COUNTY[locWord] : "";
   const roleGuess = (headline.split(/[|·,&]| at /)[0] || experience[0]?.role || "").trim();
-  const tv = norm(text);
+  const tv = norm(lines.join("\n"));
   const visa = /stamp\s*4/.test(tv) ? "stamp4" : /stamp\s*1\s*g/.test(tv) ? "stamp1g" : /stamp\s*2/.test(tv) ? "stamp2" : /stamp\s*3/.test(tv) ? "stamp3" : /stamp\s*1\b/.test(tv) ? "stamp1"
     : /(eu|irish|eea) (citizen|passport)|cidadania (europeia|italiana|portuguesa)|passaporte europeu/.test(tv) ? "eu" : "";
+  const visaHint = visa ? (() => {
+    const re = visa === "eu" ? /(eu|irish|eea) (citizen|passport)|cidadania (europeia|italiana|portuguesa)|passaporte europeu/i : new RegExp(`stamp\\s*${visa.slice(5).replace("g", "\\s*g")}`, "i");
+    const line = lines.find((l) => re.test(norm(l))) || "";
+    const explicit = /^(work authori[sz]ation|right to work|work permit|visa|visa status|immigration status|visto|situa[çc][ãa]o migrat[óo]ria|autoriza[çc][ãa]o de trabalho)\s*[:\t]/i.test(line);
+    return { value: visa, evidence: line.slice(0, 160), confidence: explicit ? 0.9 : visa === "eu" ? 0.7 : 0.6, explicit };
+  })() : null;
   return {
     personal: { name: name === name.toUpperCase() ? name.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (c) => c.toUpperCase()) : name, headline, email, phone, location, linkedin, github },
-    ...(visa || county ? { ireland: { ...(visa ? { visaStatus: visa } : {}), ...(county ? { counties: [county] } : {}) } } : {}),
+    // Visto: só pista, com a prova. Gravado direto apenas com rótulo explícito ("Work authorisation: Stamp 1G"); a pessoa confirma.
+    ...(visaHint?.explicit || county ? { ireland: { ...(visaHint?.explicit ? { visaStatus: visa } : {}), ...(county ? { counties: [county] } : {}) } } : {}),
+    hints: { visa: visaHint && { value: visaHint.value, evidence: visaHint.evidence, confidence: visaHint.confidence } },
+    _rawText: String(text || ""),
     targetRoles: [...new Set([roleGuess, experience[0]?.role].filter((r) => r && r.length < 60).map((r) => roleEn(r) || r))].slice(0, 3),
     summary, skills: skills.slice(0, 30), experience, education, certifications, languages, projects,
   };

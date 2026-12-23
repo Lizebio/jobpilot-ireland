@@ -25,7 +25,8 @@ test("PDF exportado do LinkedIn: empresa, cargo e datas em linhas separadas; vá
   assert.equal(p.education[0].school, "Universidade de São Paulo");
   assert.ok(!p.experience.some((e) => e.bullets.some((b) => /Page \d+ of/.test(b))));
   assert.deepEqual(p.languages.map((l) => l.name), ["Portuguese", "English"]);
-  assert.equal(p.ireland.visaStatus, "stamp1g");
+  assert.equal(p.hints.visa.value, "stamp1g"); // "Moved to Dublin in 2024 on Stamp 1G": pista com prova, a pessoa confirma
+  assert.ok(!p.ireland?.visaStatus);
 });
 
 test("texto colado do LinkedIn: cargo, empresa e datas uma por linha", () => {

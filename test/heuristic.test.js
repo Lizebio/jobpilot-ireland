@@ -82,7 +82,9 @@ Portuguese (Native), English (B2)`;
   assert.equal(p.personal.email, "joana.p@mail.ie");
   assert.match(p.personal.phone, /87 765 4321/);
   assert.equal(p.personal.location, "Cork");
-  assert.equal(p.ireland.visaStatus, "stamp2");
+  assert.equal(p.ireland?.visaStatus, undefined); // "Stamp 2" no resumo é só pista, não fato
+  assert.equal(p.hints.visa.value, "stamp2");
+  assert.match(p.hints.visa.evidence, /Stamp 2/i);
   assert.match(p.summary, /3 anos/);
   assert.ok(p.skills.some((s) => s.name === "Latte art"));
   assert.equal(p.experience.length, 2);
