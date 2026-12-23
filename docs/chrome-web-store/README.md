@@ -17,7 +17,7 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
-**Versão atual:** 1.2.1 (envio automático pelo Modo Turbo no Greenhouse e no Workable; a 1.2.1 abre o próximo da fila na hora certa, sem esperar o alarme de 30 s). Nenhuma permissão nem site novo em relação à 1.1.x; a permissão `alarms` (desde a 1.1.0) tem justificativa abaixo.
+**Versão atual:** 1.3.0 (envio automático pelo Modo Turbo no Greenhouse e no Workable; no SmartRecruiters a extensão só preenche, inclusive campos dentro de componentes da página, e a pessoa confere e clica em Enviar; a 1.2.1 abre o próximo da fila na hora certa, sem esperar o alarme de 30 s). Nenhuma permissão nem site novo em relação à 1.1.x; a permissão `alarms` (desde a 1.1.0) tem justificativa abaixo.
 
 **Resumo (até 132 caracteres):**
 Preenche e envia candidaturas com o seu perfil, CV e carta do StampWise, quando você manda. Salva vagas do LinkedIn e do Indeed.

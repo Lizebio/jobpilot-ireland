@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Kitchen Porter - Aramark (simulado)</title></head>
+<body>
+<!-- Formulário simulado do SmartRecruiters (oneclick-ui): campos dentro de componentes com shadow DOM aberto, como no site. -->
+<h1>Kitchen Porter</h1>
+<oc-form>
+  <spl-input data-label="First name" data-ac="given-name" data-name="firstName"></spl-input>
+  <spl-input data-label="Last name" data-ac="family-name" data-name="lastName"></spl-input>
+  <spl-input data-label="Email" data-type="email" data-name="email"></spl-input>
+  <spl-input data-label="Phone number" data-type="tel" data-name="phoneNumber"></spl-input>
+  <spl-input data-label="City" data-name="location"></spl-input>
+  <spl-dropzone data-label="Photo (optional)" data-name="photo"></spl-dropzone>
+  <spl-dropzone data-label="Resume" data-name="resume"></spl-dropzone>
+  <spl-checkbox data-label="I agree to the privacy policy" data-name="consent"></spl-checkbox>
+  <spl-button data-label="Next"></spl-button>
+</oc-form>
+<script>
+  const mk = (tag, render) => customElements.define(tag, class extends HTMLElement { connectedCallback() { if (this.shadowRoot) return; render(this, this.attachShadow({ mode: "open" })); } });
+  mk("spl-input", (h, r) => { r.innerHTML = `<label for="i">${h.dataset.label} *</label><input id="i" required name="${h.dataset.name}" type="${h.dataset.type || "text"}" ${h.dataset.ac ? `autocomplete="${h.dataset.ac}"` : ""}>`; });
+  mk("spl-dropzone", (h, r) => { r.innerHTML = `<label for="f">${h.dataset.label}</label><input id="f" type="file" name="${h.dataset.name}">`; });
+  mk("spl-checkbox", (h, r) => { r.innerHTML = `<label><input type="checkbox" name="${h.dataset.name}"> ${h.dataset.label}</label>`; });
+  mk("spl-button", (h, r) => {
+    r.innerHTML = `<button type="button">${h.dataset.label}</button>`;
+    r.querySelector("button").onclick = () => {
+      const v = (sel) => [...document.querySelectorAll("spl-input, spl-dropzone, spl-checkbox")].map((e) => e.shadowRoot.querySelector("input")).find((i) => i.name === sel);
+      const q = new URLSearchParams({ first: v("firstName").value, email: v("email").value, cv: v("resume").files[0]?.name || "", consent: v("consent").checked });
+      fetch("/__sr_submit?" + q).then(() => { document.body.innerHTML = "<h1>Thank you for applying!</h1>"; });
+    };
+  });
+</script>
+</body></html>

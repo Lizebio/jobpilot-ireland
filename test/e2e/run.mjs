@@ -1,7 +1,7 @@
 // Testes de ponta a ponta num Chrome de verdade, com a extensão carregada.
 // Roda as duas versões: a do navegador (GitHub Pages, montada com um feed de vagas de exemplo) e a com servidor.
 // Uso: node test/e2e/run.mjs   (precisa do Playwright: npm i --no-save playwright && npx playwright install chromium)
-// Roda também test/e2e/workable.mjs, personas.mjs e dados.mjs (cada um roda sozinho: node test/e2e/personas.mjs). E2E_FULL=0 pula personas e dados.
+// Roda também test/e2e/workable.mjs, smartrecruiters.mjs, csp.mjs, personas.mjs e dados.mjs (cada um roda sozinho: node test/e2e/personas.mjs). E2E_FULL=0 pula personas e dados.
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -79,7 +79,9 @@ async function run(BASE, label) {
   pg.on("response", (r) => r.status() >= 400 && !/\/api\/me/.test(r.url()) && errs.push(`HTTP ${r.status()} ${r.url()}`));
   try {
     await pg.goto(BASE); await pg.waitForSelector(".hero");
-    ok((await pg.textContent("#precos")).includes("€4,90"), "página inicial mostra os passes");
+    // Sem link de pagamento, contato e responsável (o site de hoje), a página diz "grátis no lançamento" e não fala
+    // de Stripe nem de passe. Com os três, os passes aparecem.
+    { const pr = await pg.textContent("#precos"); ok(pr.includes("€4,90") || (/Grátis durante o lançamento/.test(pr) && !/Stripe|passe/i.test(pr)), "página inicial: preços só quando dá para pagar, senão “grátis no lançamento”"); }
     await pg.waitForFunction(() => document.documentElement.dataset.stampwiseExt, null, { timeout: 8000 });
     ok(true, "o site reconhece a extensão");
     await pg.click(".lp-nav [data-go=start]"); await pg.waitForSelector('.au-pane.on [data-form="register"]'); await pg.waitForTimeout(300);
@@ -220,7 +222,7 @@ try {
 if (fails) { console.log(`\n${fails} falha(s)`); if (srvLog.includes("Error")) console.log(srvLog.slice(-2000)); process.exit(1); }
 {
   // Workable, personas (Ana e Rafael) e segurança dos dados. E2E_FULL=0 pula os dois últimos.
-  for (const f of ["workable.mjs", ...(process.env.E2E_FULL === "0" ? [] : ["personas.mjs", "dados.mjs"])]) {
+  for (const f of ["workable.mjs", "smartrecruiters.mjs", "csp.mjs", ...(process.env.E2E_FULL === "0" ? [] : ["personas.mjs", "dados.mjs"])]) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "test/e2e", f)], { stdio: "inherit" });
     if (r.status !== 0) { console.log(`\n${f} falhou`); process.exit(1); }
   }

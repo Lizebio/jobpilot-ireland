@@ -147,8 +147,8 @@
     const file = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type: "application/pdf" });
     const dt = new DataTransfer(); dt.items.add(file);
     input.files = dt.files;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     const box = boxOf(input);
     const shown = await waitFor(() => box.textContent.includes(name) || (input.isConnected && input.files?.[0]?.name === name && !box.querySelector("[class*=error]")), 20000, 250);
     if (!shown && !input.isConnected) { // o campo foi redesenhado: tenta soltar o arquivo na área de envio
@@ -345,8 +345,14 @@
   }
   // O formulário é montado por script: espera aparecer.
   const FIRST = { gh: "#first_name, [name='job_application[first_name]'], input[autocomplete=given-name]", wk: "[name=firstname], #firstname, [data-ui=firstname] input, input[autocomplete=given-name]", sr: "input[autocomplete=given-name], [name=firstName], #first-name-input, input" }[SITE];
+  const deepAll = (sel, root = document, out = []) => {
+    out.push(...root.querySelectorAll(sel));
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) deepAll(sel, el.shadowRoot, out);
+    return out;
+  };
   async function fillAndGo(item, files) {
-    const ready = await waitFor(() => document.querySelector(FIRST) && (SITE === "sr" || submitBtn()), 25000, 300);
+    // SmartRecruiters monta o formulário com componentes (shadow DOM aberto): procura dentro deles também.
+    const ready = await waitFor(() => (SITE === "sr" ? deepAll(FIRST).length : document.querySelector(FIRST) && submitBtn()), 25000, 300);
     if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : challenge() ? "captcha" : "no_form" });
     if (challenge()) return send({ ev: "error", why: "captcha" });
     let done = [], bad = [];
@@ -354,8 +360,9 @@
       // SmartRecruiters: sem a lista oficial de perguntas. Preenche pelo perfil (o mesmo do botão "Preencher") e a pessoa envia.
       const rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null);
       done = rep?.done || [];
-      const cvIn = [...document.querySelectorAll("input[type=file]")].find((i) => !i.files?.length);
-      if (cvIn && files?.cv && await attach(cvIn, files.cv, files.cvName)) done.push("CV");
+      // Dois campos de arquivo (foto/carta e CV): o CV vai no último, como no site. Se o perfil já anexou, não repete.
+      const fileIns = deepAll("input[type=file]"), cvIn = fileIns.at(-1);
+      if (cvIn && files?.cv && !fileIns.some((i) => i.files?.length) && await attach(cvIn, files.cv, files.cvName)) done.push("CV");
     } else ({ done, bad } = await fillAll(item, files));
     await sleep(500);
     const empty = SITE === "sr" ? [] : emptyRequired();

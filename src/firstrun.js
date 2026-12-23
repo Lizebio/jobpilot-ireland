@@ -348,8 +348,8 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
   // Primeiro lote: encaixe × facilidade de envio × frescor × lugar.
   const firstBatch = good.map((c) => {
     const l = lane(c, withVisa), out = !l.ok && !l.needs?.length;
-    const way = l.ok ? "ready" : !out ? "needs" : c.j.apply_email ? "email" : "site";
-    const ease = { ready: 1, needs: 0.8, email: 0.75, site: 0.45 }[way];
+    const way = l.ok ? "ready" : !out ? "needs" : l.lane === "assist" ? "assist" : c.j.apply_email ? "email" : "site";
+    const ease = { ready: 1, needs: 0.8, assist: 0.7, email: 0.75, site: 0.45 }[way];
     const rank = (c.m.match_score / 100) * ease * (0.5 + 0.5 * Math.exp(-c.age / 21)) * c.pw * (0.85 + 0.15 * c.fw);
     return { id: c.j.id, title: c.j.title, company: c.j.company, location: c.j.location, score: c.m.match_score, rank: Math.round(rank * 1000) / 1000,
       ageDays: Math.round(c.age), lane: way, via: l.ok ? l.lane : null, needs: l.needs || [], why: out ? l.why || "" : "", oneclick: !out, local: c.local };
@@ -370,6 +370,8 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
   const stats = {
     found: good.length, local: localN, nearby: nearN, fresh14: good.filter((c) => c.age <= 14).length,
     oneclick: sendable.length, ready: readyCount(assumed), needs: sendable.length - readyCount(assumed),
+    // Preenchidas para você (SmartRecruiters): a extensão preenche, a pessoa clica em Enviar. Fora do "1 clique".
+    assist: good.filter((c) => lane(c, {}).lane === "assist").length,
     readyAfterVisa: readyCount(withVisa), readyAfterQuestions, readyAfterAll: readyCount(A),
     byQuestion: Object.fromEntries(questions.map((q) => [q.key, q.unlocks])),
   };
@@ -382,4 +384,4 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
    questions[]: { key, kind visa|choice|yesno|salary|text|consent|roles|link, label, help, options, prefill, evidence, unlocks, appearsIn, readyAfter, writes, unit? }
    scarcity: null | { county, local, nearby, fresh14, nearCounties, threshold, message, question }
    firstBatch[]: { id, title, company, location, score, rank, ageDays, lane ready|needs|email|site, via, needs, why, oneclick, local }
-   stats: { found, local, nearby, fresh14, oneclick, ready, needs, readyAfterVisa, readyAfterQuestions, readyAfterAll, byQuestion } */
+   stats: { found, local, nearby, fresh14, oneclick, ready, needs, assist, readyAfterVisa, readyAfterQuestions, readyAfterAll, byQuestion } */

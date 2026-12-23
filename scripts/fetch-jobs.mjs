@@ -30,7 +30,8 @@ async function get(url, tries = 3) {
 }
 
 // Chave de segurança: false aqui pausa o envio automático daquela plataforma em todos os apps (lido antes de cada envio).
-const AUTO = { greenhouse: true, workable: true };
+// smartrecruiters: modo assistido (a extensão preenche, a pessoa clica em Enviar). Não é "1 clique".
+const AUTO = { greenhouse: true, workable: true, smartrecruiters: true };
 const boards = JSON.parse(await readFile(new URL("./boards-ie.json", import.meta.url), "utf8")).boards;
 const seen = new Set(COMPANIES.map(([p, s]) => `${p}:${s.toLowerCase()}`));
 const companies = [...COMPANIES, ...boards.filter(([p, s]) => !seen.has(`${p}:${s.toLowerCase()}`) && seen.add(`${p}:${s.toLowerCase()}`))];
@@ -55,9 +56,9 @@ await Promise.all(shards.map((s, i) => writeFile(`${out}/d-${i}.json`, JSON.stri
 await Promise.all(forms.map((s, i) => writeFile(`${out}/f-${i}.json`, JSON.stringify(s))));
 const bySector = index.jobs.reduce((a, j) => ((a[j.sector] = (a[j.sector] || 0) + 1), a), {});
 // Resumo pequeno para a página inicial (contador de vagas sem baixar o índice inteiro).
-await writeFile(`${out}/meta.json`, JSON.stringify({ updated_at: index.updated_at, count: index.count, companies: index.companies, oneclick: index.oneclick, auto: AUTO, sectors: bySector }));
-const byAts = index.jobs.reduce((a, j) => { const x = (a[j.ats || "outro"] ||= [0, 0]); x[0]++; if (j.oc === "form") x[1]++; return a; }, {});
-console.log("Por plataforma [vagas, 1 clique]:", JSON.stringify(byAts));
+await writeFile(`${out}/meta.json`, JSON.stringify({ updated_at: index.updated_at, count: index.count, companies: index.companies, oneclick: index.oneclick, assist: index.assist, auto: AUTO, sectors: bySector }));
+const byAts = index.jobs.reduce((a, j) => { const x = (a[j.ats || "outro"] ||= [0, 0, 0]); x[0]++; if (j.oc === "form") x[1]++; if (j.oc === "assist") x[2]++; return a; }, {});
+console.log("Por plataforma [vagas, 1 clique, preenchida]:", JSON.stringify(byAts));
 console.log("Por área:", JSON.stringify(bySector));
 console.log(`Com e-mail de candidatura: ${index.jobs.filter((j) => j.apply_email).length}`);
 

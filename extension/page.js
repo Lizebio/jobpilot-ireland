@@ -8,11 +8,19 @@
 
   // ---------- descobrir o que cada campo pede ----------
   const norm = (s) => String(s || "").toLowerCase().replace(/[_[\]]+/g, " ").replace(/\s+/g, " ").trim();
+  // Formulários montados com componentes (SmartRecruiters): os campos ficam dentro de shadow roots abertos.
+  const rootOf = (el) => { const r = el.getRootNode?.(); return r && r.querySelector ? r : document; };
+  const deepAll = (sel, root = document, out = []) => {
+    out.push(...root.querySelectorAll(sel));
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) deepAll(sel, el.shadowRoot, out);
+    return out;
+  };
   function labelOf(el) {
     const parts = [];
-    if (el.id) { try { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) parts.push(l.textContent); } catch { /* id estranho */ } }
+    const root = rootOf(el);
+    if (el.id) { try { const l = root.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) parts.push(l.textContent); } catch { /* id estranho */ } }
     const wrap = el.closest("label"); if (wrap) parts.push(wrap.textContent);
-    (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).forEach((id) => parts.push(document.getElementById(id)?.textContent || ""));
+    (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).forEach((id) => parts.push((root.getElementById?.(id) || document.getElementById(id))?.textContent || ""));
     parts.push(el.getAttribute("aria-label"), el.placeholder, el.name, el.id, el.getAttribute("autocomplete"), el.getAttribute("data-automation-id"), el.getAttribute("data-qa"));
     if (parts.filter(Boolean).join("").length < 3 || el.type === "file" || el.type === "radio" || el.type === "checkbox" || el.tagName === "TEXTAREA") {
       let c = el.parentElement;
@@ -24,7 +32,7 @@
     return norm(parts.filter(Boolean).join(" | "));
   }
   const visible = (el) => el.type === "file" || el.getClientRects().length > 0;
-  const fields = () => [...document.querySelectorAll("input, textarea, select")].filter((el) =>
+  const fields = () => deepAll("input, textarea, select").filter((el) =>
     !el.disabled && !el.readOnly && !["hidden", "submit", "button", "image", "reset", "password", "search"].includes(el.type) && visible(el));
 
   // ---------- respostas a partir do perfil ----------
@@ -59,7 +67,7 @@
   function setValue(el, v) {
     const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
-    for (const t of ["input", "change", "blur"]) el.dispatchEvent(new Event(t, { bubbles: true }));
+    for (const t of ["input", "change", "blur"]) el.dispatchEvent(new Event(t, { bubbles: true, composed: true }));
   }
   function chooseOption(sel, want) {
     const w = norm(want);
@@ -70,9 +78,9 @@
     setValue(sel, opt.value); return true;
   }
   function chooseRadio(el, want) {
-    const group = el.name ? [...document.querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]`)] : [el];
+    const group = el.name ? [...rootOf(el).querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]`)] : [el];
     if (group.some((r) => r.checked)) return true;
-    const pick = group.find((r) => new RegExp(`^${want}\\b`).test(norm((r.closest("label")?.textContent) || document.querySelector(`label[for="${CSS.escape(r.id || "x")}"]`)?.textContent || r.value)));
+    const pick = group.find((r) => new RegExp(`^${want}\\b`).test(norm((r.closest("label")?.textContent) || rootOf(r).querySelector(`label[for="${CSS.escape(r.id || "x")}"]`)?.textContent || r.value)));
     if (!pick) return false;
     pick.click(); return true;
   }
@@ -82,11 +90,11 @@
       const dt = new DataTransfer();
       dt.items.add(new File([SW.b64ToBytes(b64)], name, { type: "application/pdf" }));
       input.files = dt.files;
-      for (const t of ["input", "change"]) input.dispatchEvent(new Event(t, { bubbles: true }));
+      for (const t of ["input", "change"]) input.dispatchEvent(new Event(t, { bubbles: true, composed: true }));
       return true;
     } catch { return false; }
   }
-  const required = (el) => el.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test((document.querySelector(`label[for="${CSS.escape(el.id || "x")}"]`)?.textContent || "").trim());
+  const required = (el) => el.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test((rootOf(el).querySelector(`label[for="${CSS.escape(el.id || "x")}"]`)?.textContent || "").trim());
   const mark = (el, ok) => { el.style.outline = ok ? "2px solid rgba(29,84,57,.55)" : "2px solid #e9b949"; el.style.outlineOffset = "2px"; };
 
   function fill() {
@@ -104,7 +112,7 @@
       if (el.type === "checkbox") continue; // termos e consentimentos: sempre a pessoa
       const rule = R.find(([, test]) => test(d, el));
       if (!rule || rule[0] === "skip" || rule[2] == null || rule[2] === "") {
-        const empty = el.type === "radio" ? !document.querySelector(`input[type=radio][name="${CSS.escape(el.name || "x")}"]:checked`) : !el.value;
+        const empty = el.type === "radio" ? !rootOf(el).querySelector(`input[type=radio][name="${CSS.escape(el.name || "x")}"]:checked`) : !el.value;
         if (required(el) && empty) { mark(el, false); attention.push(d.split("|")[0].trim().slice(0, 60)); }
         continue;
       }

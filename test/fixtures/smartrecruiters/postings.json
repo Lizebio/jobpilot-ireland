@@ -1,0 +1,906 @@
+[
+{
+"id": "744000161320955",
+"name": "Kitchen Porter",
+"company": {
+"identifier": "AccorHotel",
+"name": "AccorHotel"
+},
+"location": {
+"city": "Dublin",
+"region": "County Dublin",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Job-Category",
+"valueLabel": "Culinary"
+},
+{
+"fieldLabel": "Region",
+"valueLabel": "Luxury & Lifestyle"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "The Hoxton"
+},
+{
+"fieldLabel": "Job Type",
+"valueLabel": "Permanent"
+},
+{
+"fieldLabel": "Hotel Region Luxury & Lifestyle",
+"valueLabel": "THE HOXTON DUBLIN"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Job Schedule",
+"valueLabel": "Part-Time"
+}
+],
+"releasedDate": "2026-11-12T15:08:56.239Z",
+"account": "AccorHotel",
+"display": "AccorHotel"
+},
+{
+"id": "3743990017604131",
+"name": "Sous Chef",
+"company": {
+"identifier": "Aramark",
+"name": "Aramark"
+},
+"location": {
+"city": "Dublin",
+"region": "County Dublin",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Region",
+"valueLabel": "Food ROI - FLC"
+},
+{
+"fieldLabel": "Employee Type",
+"valueLabel": "Hourly"
+},
+{
+"fieldLabel": "Business Unit",
+"valueLabel": "Food IRL"
+},
+{
+"fieldLabel": "Job",
+"valueLabel": "Culinary Supervisor"
+},
+{
+"fieldLabel": "Collective Bargaining Agreement",
+"valueLabel": "No"
+},
+{
+"fieldLabel": "Regular/Temporary",
+"valueLabel": "Regular"
+},
+{
+"fieldLabel": "Line of Business",
+"valueLabel": "Food ROI"
+},
+{
+"fieldLabel": "Career Site Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Career Level",
+"valueLabel": "Level 4"
+},
+{
+"fieldLabel": "Employee Class",
+"valueLabel": "Standard"
+},
+{
+"fieldLabel": "Location",
+"valueLabel": "IRL County Dublin Citywest Business Campus Kingswood Avenue Dublin 24"
+},
+{
+"fieldLabel": "Union",
+"valueLabel": "Not Applicable"
+},
+{
+"fieldLabel": "Legal Entity",
+"valueLabel": "Campbell Catering Ltd"
+},
+{
+"fieldLabel": "Commission Eligible",
+"valueLabel": "No"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Division",
+"valueLabel": "ARAMARK Ireland"
+},
+{
+"fieldLabel": "District",
+"valueLabel": "JOHN CHAWKE (FOOD ROI - FLC)"
+},
+{
+"fieldLabel": "Job Class",
+"valueLabel": "Operations Associate"
+},
+{
+"fieldLabel": "Is Fulltime?",
+"valueLabel": "Yes"
+},
+{
+"fieldLabel": "Profit Center",
+"valueLabel": "SAP Waterside"
+},
+{
+"fieldLabel": "Career Area",
+"valueLabel": "Aramark Food Services"
+},
+{
+"fieldLabel": "Standard Weekly Hours",
+"valueLabel": "39"
+},
+{
+"fieldLabel": "Budgeted Base Pay",
+"valueLabel": "21.00"
+},
+{
+"fieldLabel": "FTE Hours",
+"valueLabel": "1"
+}
+],
+"releasedDate": "2026-12-23T11:41:39.738Z",
+"account": "Aramark",
+"display": "Aramark"
+},
+{
+"id": "744000165230139",
+"name": "Sales and Retention Manager",
+"company": {
+"identifier": "FrasersGroup",
+"name": "Frasers Group"
+},
+"location": {
+"city": "Dublin 1",
+"region": "County Dublin",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Brands",
+"valueLabel": "Everlast Gyms+"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Store Leadership"
+}
+],
+"releasedDate": "2026-12-04T12:22:46.046Z",
+"account": "FrasersGroup",
+"display": "Frasers Group"
+},
+{
+"id": "744000163505309",
+"name": "Supervisor",
+"company": {
+"identifier": "FrasersGroup",
+"name": "Frasers Group"
+},
+"location": {
+"city": "Tallaght",
+"region": "County Dublin",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Brands",
+"valueLabel": "Sports Direct"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Store Leadership"
+}
+],
+"releasedDate": "2026-11-24T16:26:46.910Z",
+"account": "FrasersGroup",
+"display": "Frasers Group"
+},
+{
+"id": "744000167861325",
+"name": "Visual Merchandiser - Liffey Valley",
+"company": {
+"identifier": "HMGroup",
+"name": "H&M Group"
+},
+"location": {
+"city": "Dublin",
+"region": "County Dublin",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Job Type",
+"valueLabel": "Store"
+},
+{
+"fieldLabel": "Sub Family",
+"valueLabel": "Store"
+},
+{
+"fieldLabel": "Business Area",
+"valueLabel": "Continent Europe"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Evergreen Posting",
+"valueLabel": "No"
+},
+{
+"fieldLabel": "Generic Job",
+"valueLabel": "Store Visual Merchandiser"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "H&M"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "H&M"
+},
+{
+"fieldLabel": "Pipeline",
+"valueLabel": "No"
+},
+{
+"fieldLabel": "Job Family",
+"valueLabel": "Customer Experience & Sales"
+},
+{
+"fieldLabel": "Business Group",
+"valueLabel": "UK & IE"
+}
+],
+"releasedDate": "2026-12-18T11:30:29.964Z",
+"account": "HMGroup",
+"display": "H&M"
+},
+{
+"id": "744000166988479",
+"name": "Visual Merchandiser, Dublin",
+"company": {
+"identifier": "HMGroup",
+"name": "H&M Group"
+},
+"location": {
+"city": "Dublin",
+"region": "County Dublin",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Job Type",
+"valueLabel": "Store"
+},
+{
+"fieldLabel": "Sub Family",
+"valueLabel": "Store"
+},
+{
+"fieldLabel": "Business Area",
+"valueLabel": "& Other Stories Brand Sales"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Evergreen Posting",
+"valueLabel": "Yes"
+},
+{
+"fieldLabel": "Generic Job",
+"valueLabel": "Store Visual Merchandiser"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "& Other Stories"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "& Other Stories"
+},
+{
+"fieldLabel": "Pipeline",
+"valueLabel": "No"
+},
+{
+"fieldLabel": "Job Family",
+"valueLabel": "Customer Experience & Sales"
+},
+{
+"fieldLabel": "Business Group",
+"valueLabel": "& Other Stories Global Sales"
+}
+],
+"releasedDate": "2026-12-14T16:02:32.384Z",
+"account": "HMGroup",
+"display": "H&M"
+},
+{
+"id": "744000168545494",
+"name": "Logistics Responsible - Tullamore - 20h/week ",
+"company": {
+"identifier": "JYSK",
+"name": "JYSK"
+},
+"location": {
+"city": "Tullamore",
+"region": null,
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Questionnaire",
+"valueLabel": "JIE - SA/LR (SHRC)"
+},
+{
+"fieldLabel": "Phone Number for Contact",
+"valueLabel": "+353 57 930 8797"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "JYSK"
+},
+{
+"fieldLabel": "Attribute",
+"valueLabel": "Store"
+},
+{
+"fieldLabel": "JYSK Country",
+"valueLabel": "JUK/JIE - JYSK United Kingdom/Ireland"
+},
+{
+"fieldLabel": "District",
+"valueLabel": "JIE - D01 - District 1"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Region",
+"valueLabel": "JIE - R01 - Region 1"
+}
+],
+"releasedDate": "2026-12-22T14:44:21.852Z",
+"account": "JYSK",
+"display": "JYSK"
+},
+{
+"id": "6000000001668987",
+"name": "Afterschool Childcare Assistant- Douglas- Cork ",
+"company": {
+"identifier": "JuniorAdventuresGroup",
+"name": "Junior Adventures Group"
+},
+"location": {
+"city": "Cork",
+"region": null,
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Sherpa Kids"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Operations"
+},
+{
+"fieldLabel": "Business Unit",
+"valueLabel": "Operations"
+},
+{
+"fieldLabel": "No. of working weeks per annum",
+"valueLabel": "38"
+},
+{
+"fieldLabel": "Requisition Type",
+"valueLabel": "IRE - Recruitment"
+},
+{
+"fieldLabel": "Role Title",
+"valueLabel": "Programme Assistant"
+},
+{
+"fieldLabel": "Effective date of change (if submitting a Contract Variation - must align to a new pay cycle).",
+"valueLabel": "18/12/2026"
+},
+{
+"fieldLabel": "Details (provide any further relevant information). If PT - provide exact shift days and times required. ",
+"valueLabel": "Monday - Friday 7.50-8.50 and 13.30-18.00"
+},
+{
+"fieldLabel": "Holiday Programme Site (if available)",
+"valueLabel": "N/A"
+}
+],
+"releasedDate": "2026-12-22T16:53:31.680Z",
+"account": "JuniorAdventuresGroup",
+"display": "Junior Adventures Group"
+},
+{
+"id": "6000000001584708",
+"name": "Afterschool Childcare Coordinator- Ratoath Senior School, Meath",
+"company": {
+"identifier": "JuniorAdventuresGroup",
+"name": "Junior Adventures Group"
+},
+"location": {
+"city": "Ashbourne",
+"region": "MH",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Junior Adventures Group"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Operations"
+},
+{
+"fieldLabel": "Business Unit",
+"valueLabel": "Operations"
+},
+{
+"fieldLabel": "No. of working weeks per annum",
+"valueLabel": "52"
+},
+{
+"fieldLabel": "Requisition Type",
+"valueLabel": "IRE - Recruitment"
+},
+{
+"fieldLabel": "Role Title",
+"valueLabel": "Lead Coordinator"
+},
+{
+"fieldLabel": "Effective date of change (if submitting a Contract Variation - must align to a new pay cycle).",
+"valueLabel": "9/11"
+},
+{
+"fieldLabel": "Details (provide any further relevant information). If PT - provide exact shift days and times required. ",
+"valueLabel": "Working hours:  RTS:08:00-09:20am  SAP: 14:45-18:00pm  HHQ: 08:30 am - 17:30pm  plus 2 admin hours per week"
+},
+{
+"fieldLabel": "Holiday Programme Site (if available)",
+"valueLabel": "yes "
+}
+],
+"releasedDate": "2026-11-17T15:43:56.348Z",
+"account": "JuniorAdventuresGroup",
+"display": "Junior Adventures Group"
+},
+{
+"id": "744000141879170",
+"name": "Night Audit",
+"company": {
+"identifier": "MotelOne",
+"name": "Motel One"
+},
+"location": {
+"city": "Dublin 1",
+"region": "County Dublin",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Brands",
+"valueLabel": "Motel One"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Front Office & Reservation"
+},
+{
+"fieldLabel": "Pay",
+"valueLabel": "Salary"
+},
+{
+"fieldLabel": "Hotel",
+"valueLabel": "Motel One Dublin^38535"
+},
+{
+"fieldLabel": "Type of Employment",
+"valueLabel": "Full-time"
+},
+{
+"fieldLabel": "Start date",
+"valueLabel": "2024-05-10"
+}
+],
+"releasedDate": "2026-08-06T09:35:42.304Z",
+"account": "MotelOne",
+"display": "Motel One"
+},
+{
+"id": "744000168760350",
+"name": "TVM Security Analyst",
+"company": {
+"identifier": "Primark",
+"name": "Primark"
+},
+"location": {
+"city": "Dublin",
+"region": null,
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Recruitment Type",
+"valueLabel": "Central Functions"
+},
+{
+"fieldLabel": "Worker Sub Type",
+"valueLabel": "Permanent"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Primark"
+},
+{
+"fieldLabel": "Time Type",
+"valueLabel": "Full time"
+},
+{
+"fieldLabel": "Primary Location",
+"valueLabel": "999 Central Office Dublin"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Primark Function",
+"valueLabel": "Technology"
+}
+],
+"releasedDate": "2026-12-23T14:36:36.108Z",
+"account": "Primark",
+"display": "Primark / Penneys"
+},
+{
+"id": "744000166158244",
+"name": "Bartender",
+"company": {
+"identifier": "RelaisChateaux",
+"name": "Relais & Châteaux"
+},
+"location": {
+"city": "Kenmare",
+"region": "KY",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Type of Contract / Agreement",
+"valueLabel": "Permanent Employment Contract"
+},
+{
+"fieldLabel": "Sub Category",
+"valueLabel": "Bartender"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Food & Beverages"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Park Hotel Kenmare"
+}
+],
+"releasedDate": "2026-12-09T09:30:16.039Z",
+"account": "RelaisChateaux",
+"display": "Relais & Châteaux"
+},
+{
+"id": "744000166151594",
+"name": "Food and Beverage  Assistant - Mikey Ryan's - fulltime - Cashel Palace Hotel",
+"company": {
+"identifier": "RelaisChateaux",
+"name": "Relais & Châteaux"
+},
+"location": {
+"city": "Cashel",
+"region": "Tipperary",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Type of Contract / Agreement",
+"valueLabel": "Permanent Employment Contract"
+},
+{
+"fieldLabel": "Sub Category",
+"valueLabel": "Waiter/Waitress"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Food & Beverages"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Cashel Palace"
+}
+],
+"releasedDate": "2026-12-09T09:00:06.471Z",
+"account": "RelaisChateaux",
+"display": "Relais & Châteaux"
+},
+{
+"id": "744000168249690",
+"name": "Recruitment Event - Meath",
+"company": {
+"identifier": "Securitas",
+"name": "Securitas"
+},
+"location": {
+"city": "Clonee",
+"region": "MH",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Branch",
+"valueLabel": "Branch"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Job specialism",
+"valueLabel": "Security Officer"
+},
+{
+"fieldLabel": "Reason of job opening",
+"valueLabel": "Replacement"
+},
+{
+"fieldLabel": "Job category",
+"valueLabel": "Security Services"
+},
+{
+"fieldLabel": "Area",
+"valueLabel": "Meath"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Securitas Ireland"
+},
+{
+"fieldLabel": "Costcenter",
+"valueLabel": "682"
+},
+{
+"fieldLabel": "Type of Contract",
+"valueLabel": "Full-time"
+},
+{
+"fieldLabel": "Work location",
+"valueLabel": "Clonee, Meath"
+}
+],
+"releasedDate": "2026-12-21T14:46:29.842Z",
+"account": "Securitas",
+"display": "Securitas"
+},
+{
+"id": "744000168530445",
+"name": "Head Chef ",
+"company": {
+"identifier": "WSHGroup",
+"name": "WSH Group"
+},
+"location": {
+"city": "Limerick",
+"region": null,
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Employment Type",
+"valueLabel": "Permanent"
+},
+{
+"fieldLabel": "Hours Per Week",
+"valueLabel": "40"
+},
+{
+"fieldLabel": "Reason for Vacancy",
+"valueLabel": "Replacement"
+},
+{
+"fieldLabel": "Candidate Source",
+"valueLabel": "Both Internal & External"
+},
+{
+"fieldLabel": "Refapp Template",
+"valueLabel": "Refapp Template"
+},
+{
+"fieldLabel": "Job Level",
+"valueLabel": "Manager"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "BaxterStorey IRL"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Job Family",
+"valueLabel": "Chefs & Kitchen"
+},
+{
+"fieldLabel": "Job",
+"valueLabel": "Head Chef"
+},
+{
+"fieldLabel": "Working Pattern Type",
+"valueLabel": "Full Time."
+},
+{
+"fieldLabel": "Business Area",
+"valueLabel": "Kieran Callinan"
+},
+{
+"fieldLabel": "Pay Basis",
+"valueLabel": "Annual..."
+},
+{
+"fieldLabel": "Caterer [£150]",
+"valueLabel": "No"
+},
+{
+"fieldLabel": "Salary",
+"valueLabel": "Up to €48,000"
+}
+],
+"releasedDate": "2026-12-22T13:57:43.840Z",
+"account": "WSHGroup",
+"display": "WSH Group"
+},
+{
+"id": "744000166468984",
+"name": "Kitchen Porter",
+"company": {
+"identifier": "WSHGroup",
+"name": "WSH Group"
+},
+"location": {
+"city": "Cork",
+"region": "Munster",
+"country": "ie",
+"remote": false
+},
+"customField": [
+{
+"fieldLabel": "Site ID",
+"valueLabel": "431701"
+},
+{
+"fieldLabel": "Hours Per Week",
+"valueLabel": "37.5"
+},
+{
+"fieldLabel": "Refapp Template",
+"valueLabel": "Refapp Template"
+},
+{
+"fieldLabel": "Department",
+"valueLabel": "Johnson Controls Ireland"
+},
+{
+"fieldLabel": "Rate Per Hour",
+"valueLabel": "€14.50"
+},
+{
+"fieldLabel": "Job Level",
+"valueLabel": "Operative"
+},
+{
+"fieldLabel": "Brands",
+"valueLabel": "Brook Foods"
+},
+{
+"fieldLabel": "Country/Region",
+"valueLabel": "Ireland"
+},
+{
+"fieldLabel": "Job Family",
+"valueLabel": "Chefs & Kitchen"
+},
+{
+"fieldLabel": "Job",
+"valueLabel": "Kitchen Porter"
+},
+{
+"fieldLabel": "Working Pattern Type",
+"valueLabel": "Full Time."
+},
+{
+"fieldLabel": "Business Area",
+"valueLabel": "Paula Murphy"
+},
+{
+"fieldLabel": "Pay Basis",
+"valueLabel": "Hourly Rate...."
+}
+],
+"releasedDate": "2026-12-10T15:21:02.959Z",
+"account": "WSHGroup",
+"display": "WSH Group"
+}
+]

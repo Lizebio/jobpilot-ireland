@@ -8,7 +8,7 @@
 // [plataforma, identificador, nome exibido]. Conferidas em 22/12/2026: todas com vagas na Irlanda.
 export const COMPANIES = [
   // Varejo, alimentação, hotelaria, logística, indústria, segurança
-  ["smartrecruiters", "Aramark", "Aramark (Avoca)"], ["smartrecruiters", "Primark", "Primark / Penneys"],
+  ["smartrecruiters", "Aramark", "Aramark"], ["smartrecruiters", "Primark", "Primark / Penneys"],
   ["smartrecruiters", "AbbVie", "AbbVie"], ["smartrecruiters", "JYSK", "JYSK"], ["smartrecruiters", "Securitas", "Securitas"],
   ["smartrecruiters", "MotelOne", "Motel One"], ["smartrecruiters", "HMGroup", "H&M"], ["smartrecruiters", "Version1", "Version 1"],
   // Atendimento, vendas, operações e tecnologia
@@ -115,7 +115,7 @@ export const PLATFORMS = {
           } catch { /* sem detalhe: fica o título e o link */ }
         }
         return {
-          id: `sr-${s}-${j.id}`, title: j.name, company: name, location: loc(j), url, description,
+          id: `sr-${s}-${j.id}`, title: j.name, company: srEmployer(j, name), location: loc(j), url, description,
           remote: !!j.location?.remote, posted_at: j.releasedDate || null, ats: "smartrecruiters",
         };
       }));
@@ -123,14 +123,49 @@ export const PLATFORMS = {
   },
 };
 
+// Nome de quem contrata no SmartRecruiters: a conta pode ser um grupo (Relais & Châteaux, WSH, Accor) e o hotel
+// ou a marca vem num campo próprio. "Cashel Palace" na carta, não "Relais & Châteaux".
+const GENERIC_BRAND = /^(ireland|irl|roi|uk|uk ?& ?ireland|northern[- ]?europe|europe|emea|global|international|corporate|head office)$/i;
+export function srEmployer(j = {}, name = "") {
+  const cf = j.customField || [];
+  const clean = (v) => {
+    v = String(v || "").replace(/\^\d+$/, "").replace(/\s+(IRL|ROI|IE|Ireland)$/i, "").trim();
+    if (v.length < 2 || GENERIC_BRAND.test(v)) return null;
+    return v === v.toUpperCase() && v.length > 4 ? v.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (m) => m.toUpperCase()) : v;
+  };
+  const hotel = clean(cf.find((f) => /^hotel\b/i.test(f.fieldLabel || ""))?.valueLabel);
+  const brand = clean(cf.find((f) => /^brands?$/i.test(f.fieldLabel || ""))?.valueLabel);
+  const pick = hotel || brand;
+  // A marca é a própria conta ("Primark" em "Primark / Penneys"): fica o nome que já usamos.
+  return !pick || String(name).toLowerCase().includes(pick.toLowerCase()) ? name || j.company?.name || "" : pick;
+}
+
+// ---------- Limpeza: o que não é vaga para quem mora na Irlanda ----------
+// Remoto só vale se todos os pedaços do local forem remoto/região (Europa, EMEA, mundo) ou Reino Unido.
+// "India / Remote - Europe" (vaga na Índia que também aceita remoto) fica de fora.
+const REGION_SEG = /\b(remote|emea|europe|european union|eu|worldwide|anywhere|global)\b/i;
+export const remoteEurope = (loc = "") => {
+  const l = String(loc);
+  if (!/\bremote\b.*\b(emea|europe|eu)\b|\b(emea|europe|eu)\b.*\bremote\b/i.test(l)) return false;
+  return l.split(/\s*[;|\/\n•]\s*/).filter(Boolean).every((seg) => REGION_SEG.test(seg) || /^(uk|united kingdom|england|scotland|wales)\b/i.test(seg));
+};
+// Banco de talentos, "mande seu CV": não é uma vaga aberta.
+export const TALENT_POOL = /\b(register (your )?(interest|c\.?v\.?)|speculative|expression of interest|talent (pool|community|network)|general application|open application|future opportunit(y|ies)|cv drop)\b/i;
+// Outro idioma pedido no título. Português não entra: é a língua de quem usa o StampWise.
+const LANGS = "german|french|spanish|italian|dutch|flemish|mandarin|cantonese|chinese|japanese|korean|polish|swedish|danish|norwegian|finnish|nordic|arabic|turkish|hebrew|russian|ukrainian|greek|czech|slovak|hungarian|romanian|bulgarian|croatian|serbian|albanian|slovenian|lithuanian|latvian|estonian|hindi|thai|vietnamese|indonesian|malay|tagalog|belarusian|icelandic";
+const OTHER_LANG = new RegExp(`\\b(${LANGS})[ -]?(speaking|speaker|native|fluent|language)|\\b(native|fluent)( in)? (${LANGS})\\b|\\blinguists?\\b|\\b(to|into) (${LANGS})\\b|\\b(${LANGS}) (translator|interpreter|reviewer|linguist|market)\\b|\\b(DACH|Nordics|Benelux)\\b`, "i");
+export const otherLanguage = (title = "") => OTHER_LANG.test(title) && !/portuguese|brazil/i.test(title);
+export const MAX_AGE_DAYS = 365;
+
 // ---------- Área (para filtros e busca em português) ----------
 export const SECTORS = [
-  ["hospitality", "Hotelaria e alimentação", /\b(chef|cook|kitchen|porter|barista|caf[eé]|catering|waiter|waitress|bartender|bar staff|front of house|food|restaurant|hotel|housekeep|room attendant|reception(ist)?|night audit|concierge|deli|baker|butcher|pastry|hospitality|events?)/i],
+  ["hospitality", "Hotelaria e alimentação", /\b(cabin crew|flight attendant|chef|cook|kitchen|porter|barista|caf[eé]|catering|waiter|waitress|bartender|bar staff|front of house|food|restaurant|hotel|housekeep|room attendant|reception(ist)?|night audit|concierge|deli|baker|butcher|pastry|hospitality|events?)/i],
   ["cleaning", "Limpeza", /\b(clean(ing|er)?|janitor|housekeeping|hygiene|domestic)/i],
   ["retail", "Varejo e lojas", /\b(retail|store|shop|sales (assistant|associate|advisor|colleague)|cashier|merchandis|visual|stock|replenish|customer assistant|team member|stylist)/i],
   ["logistics", "Logística e armazém", /\b(warehouse|logistic|operative|picker|packer|forklift|driver|delivery|courier|supply chain|inventory|distribution|transport|fleet|despatch|dispatch)/i],
-  ["care", "Saúde e cuidados", /\b(care (assistant|worker)|carer|healthcare|nurse|nursing|clinical|pharma(cist|cy)|medical|dental|therapist|support worker|childcare|creche)/i],
+  ["care", "Saúde e cuidados", /\b(care (assistant|worker)|carer|healthcare|nurse|nursing|clinical|clinician|registrar|psycholog|physiotherap|radiograph|midwi|doctor|\bgp\b|pharma(cist|cy)|medical|dental|therapist|support worker|childcare|creche)/i],
   ["manufacturing", "Indústria e produção", /\b(operator|production|manufactur|technician|maintenance|quality (control|assurance)|process|machin|assembly|plant|validation|packaging|engineer(ing)? technician)/i],
+  ["construction", "Construção e obras", /\b(construction|quantity surveyor|surveyor|site (engineer|manager|supervisor)|civil engineer|structural engineer|estimator|labourer|carpenter|electrician|plumber|scaffold|bim\b|mep\b|building services)/i],
   ["security", "Segurança", /\b(security (officer|guard)|security$|guard|steward|patrol)/i],
   ["support", "Atendimento ao cliente", /\b(customer (support|service|success|care|experience|operations)|support (specialist|associate|agent|representative)|contact cent|call cent|client (service|support)|help ?desk|service desk|account (coordinator|associate))/i],
   ["sales", "Vendas", /\b(sales|account (executive|manager)|business development|sdr|bdr|partnerships?)/i],
@@ -138,7 +173,7 @@ export const SECTORS = [
   ["finance", "Finanças", /\b(financ|account(ant|ing|s payable|s receivable)|audit|tax|treasury|controller|billing|credit|risk|compliance|analyst)/i],
   ["marketing", "Marketing e design", /\b(marketing|brand|content|social media|seo|design(er)?|copywriter|creative|communications|pr )/i],
   ["tech", "Tecnologia", /\b(software|developer|engineer|devops|sre|data|cloud|security engineer|it |frontend|backend|full ?stack|qa|test|architect|machine learning|ai |product manager|platform)/i],
-  ["management", "Gestão e estratégia", /\b(manager|director|head of|lead\b|leader|strategy|strategist|program(me)? manager|people (partner|consultant)|legal|counsel|intern\b|operations)/i],
+  ["management", "Gestão e estratégia", /\b(manager|director|head of|lead\b|leader|strategy|strategist|program(me)? manager|people (partner|consultant)|legal|counsel|interns?\b|internship|operations)/i],
 ];
 export const sectorOf = (title = "") => (SECTORS.find(([, , re]) => re.test(title)) || ["other"])[0];
 export const SECTOR_LABEL = Object.fromEntries([...SECTORS.map(([k, l]) => [k, l]), ["other", "Outras"]]);
@@ -218,7 +253,7 @@ export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghS
           if (wkGapMs) await new Promise((r) => setTimeout(r, wkGapMs));
           const spec = wkSpec(await get(`https://apply.workable.com/api/v1/jobs/${m[2]}/form`), { account: m[1], shortcode: m[2] });
           const c = classifySpec(spec);
-          Object.assign(j, { oc: c.oc, lvl: c.lvl, need: c.need, mm: c.mm || undefined });
+          Object.assign(j, { oc: c.mm || j.mm ? null : c.oc, lvl: c.lvl, need: c.need, mm: c.mm || j.mm || undefined });
           if (c.oc) feed.forms[j.id] = spec;
           wok++;
         } catch { wfail++; }
@@ -237,11 +272,13 @@ export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghS
         const data = await get(`https://boards-api.greenhouse.io/v1/boards/${m[1]}/jobs/${m[2]}?questions=true`);
         const spec = ghSpec(data, { board: m[1], id: m[2] });
         const c = classifySpec(spec);
-        Object.assign(j, { oc: c.oc, lvl: c.lvl, need: c.need, mm: c.mm || undefined });
+        Object.assign(j, { oc: c.mm || j.mm ? null : c.oc, lvl: c.lvl, need: c.need, mm: c.mm || j.mm || undefined });
         ok++;
       } catch { fail++; }
     }
   }));
+  // SmartRecruiters: a extensão preenche pelo perfil e a pessoa confere e clica em Enviar (nunca envia sozinha).
+  for (const j of feed.jobs) if (j.ats === "smartrecruiters" && !j.mm) j.oc ??= "assist";
   for (const j of feed.jobs) if (j.apply_email) j.oc ??= "email";
   log(`formulários lidos: ${ok} (falhas: ${fail}); 1 clique: ${feed.jobs.filter((j) => j.oc).length}`);
   return feed;
@@ -249,7 +286,7 @@ export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghS
 
 // ---------- Montagem do feed (robô diário e servidor) ----------
 // get(url) -> JSON. Devolve { updated_at, jobs, failures }.
-export async function buildFeed(get, { companies = COMPANIES, details = true, concurrency = 8, wkGapMs = 1500, log = () => {} } = {}) {
+export async function buildFeed(get, { companies = COMPANIES, details = true, concurrency = 8, wkGapMs = 1500, log = () => {}, now = Date.now() } = {}) {
   const pool = async (fns) => {
     const out = new Array(fns.length); let i = 0;
     await Promise.all(Array.from({ length: Math.min(concurrency, fns.length) }, async () => { while (i < fns.length) { const k = i++; out[k] = await fns[k](); } }));
@@ -258,7 +295,7 @@ export async function buildFeed(get, { companies = COMPANIES, details = true, co
   const failures = [], jobs = [];
   const one = async ([p, s, name]) => {
     try {
-      const list = (await PLATFORMS[p].list(get, s, name, { details, pool })).filter((j) => inIreland(j.location) || /\bremote\b.*\b(emea|europe|eu)\b/i.test(j.location));
+      const list = (await PLATFORMS[p].list(get, s, name, { details, pool })).filter((j) => inIreland(j.location) || remoteEurope(j.location));
       jobs.push(...list); log(`${p}:${s} ${list.length}`);
     } catch (e) { failures.push(`${name}: ${e.message}`); log(`FALHOU ${p}:${s} ${e.message}`); }
   };
@@ -268,13 +305,27 @@ export async function buildFeed(get, { companies = COMPANIES, details = true, co
     pool(companies.filter(([p]) => p !== "workable").map((c) => () => one(c))),
     (async () => { for (const c of wk) { await one(c); if (wkGapMs) await new Promise((r) => setTimeout(r, wkGapMs)); } })(),
   ]);
-  const seen = new Set();
-  const clean = jobs.filter((j) => j.title && j.url && !seen.has(j.id) && seen.add(j.id)).map((j) => ({
-    ...j, title: j.title.trim(), description: (j.description || "").slice(0, 8000), remote: !!j.remote || /remote/i.test(j.location),
-    sector: sectorOf(j.title), apply_email: pickApplyEmail(j.description || "", j.url),
-  }));
+  const seen = new Set(), dropped = { old: 0, pool: 0, same: 0 };
+  const tooOld = (j) => { const t = Date.parse(j.posted_at || ""); return Number.isFinite(t) && now - t > MAX_AGE_DAYS * 864e5; };
+  const clean = jobs.filter((j) => j.title && j.url && !seen.has(j.id) && seen.add(j.id))
+    .filter((j) => (tooOld(j) ? (dropped.old++, false) : TALENT_POOL.test(j.title) ? (dropped.pool++, false) : true))
+    .map((j) => ({
+      ...j, title: j.title.trim(), description: (j.description || "").slice(0, 8000), remote: !!j.remote || /remote/i.test(j.location),
+      sector: sectorOf(j.title), apply_email: pickApplyEmail(j.description || "", j.url), ...(otherLanguage(j.title) ? { mm: true } : {}),
+    }));
   clean.sort((a, b) => String(b.posted_at || "").localeCompare(String(a.posted_at || "")));
-  return { updated_at: new Date().toISOString(), jobs: clean, failures };
+  // Repetidas: mesma empresa, cargo e local. Texto igual = a mesma vaga duas vezes (fica uma).
+  // Texto diferente = outro posto (ex.: Aramark em vários clientes em Dublin): ficam todas, com "same" = quantas são.
+  const groups = new Map(), out = [];
+  for (const j of clean) {
+    const k = `${j.company}|${j.title}|${j.location}`.toLowerCase().replace(/\s+/g, " ");
+    const g = groups.get(k) || []; groups.set(k, g);
+    if (g.some((x) => x.description === j.description)) { dropped.same++; continue; }
+    g.push(j); out.push(j);
+  }
+  for (const g of groups.values()) if (g.length > 1) g.forEach((j) => (j.same = g.length));
+  log(`limpeza: ${dropped.old} com mais de ${MAX_AGE_DAYS} dias, ${dropped.pool} de banco de talentos, ${dropped.same} repetidas; ${out.filter((j) => j.mm).length} pedem outro idioma`);
+  return { updated_at: new Date(now).toISOString(), jobs: out, failures, dropped };
 }
 
 // Divide em índice leve (busca) + fatias com a descrição completa (carregadas sob demanda).
@@ -289,7 +340,7 @@ export function splitFeed(feed) {
     shards[shardOf(j.id)][j.id] = description;
     return { ...j, snippet: description.replace(/\s+/g, " ").slice(0, 320) };
   });
-  return { index: { updated_at: feed.updated_at, count: jobs.length, companies: [...new Set(jobs.map((j) => j.company))].length, oneclick: jobs.filter((j) => j.oc === "form").length, email: jobs.filter((j) => j.oc === "email").length, jobs }, shards, forms };
+  return { index: { updated_at: feed.updated_at, count: jobs.length, companies: [...new Set(jobs.map((j) => j.company))].length, oneclick: jobs.filter((j) => j.oc === "form").length, assist: jobs.filter((j) => j.oc === "assist").length, email: jobs.filter((j) => j.apply_email && j.oc !== "form").length, jobs }, shards, forms };
 }
 
 // ---------- E-mail de candidatura: só quando o anúncio pede o CV por e-mail ----------

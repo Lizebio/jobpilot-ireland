@@ -265,7 +265,7 @@ export function ghSpec(job, { board, id } = {}) {
 }
 
 // ---------- Classificação (no robô diário, sem conhecer a pessoa) ----------
-// oc: "form" (sai em 1 clique pela extensão) | null; need: respostas prontas que a vaga usa; mm: a vaga pede algo de fora da Irlanda.
+// oc: "form" (sai em 1 clique pela extensão) | "assist" (SmartRecruiters: preenchida, a pessoa envia) | null; need: respostas prontas que a vaga usa; mm: a vaga pede algo de fora da Irlanda.
 // ---------- Leitura do formulário (Workable, apply.workable.com/api/v1/jobs/<shortcode>/form) ----------
 // Mesmo formato do ghSpec. Campos do sistema têm id fixo (firstname, resume…); perguntas da empresa são QA_<n> / CA_<n>.
 // O nome do campo (n) é o "name"/"data-ui" do campo na página.
@@ -302,8 +302,12 @@ export function queueKey(job) {
   let m = u.match(/apply\.workable\.com\/([^/?#]+)\/j\/([A-Z0-9]+)/i);
   if (m) return `wk:${m[1].toLowerCase()}:${m[2].toUpperCase()}`;
   m = u.match(/greenhouse\.io\/(?:embed\/job_app\?for=|)([^/?&#]+)(?:\/jobs\/|&token=)(\d+)/);
-  return m ? `gh:${m[1].toLowerCase()}:${m[2]}` : null;
+  if (m) return `gh:${m[1].toLowerCase()}:${m[2]}`;
+  m = u.match(/jobs\.smartrecruiters\.com\/([^/?#]+)\/(\d+)/i);
+  return m ? `sr:${m[1].toLowerCase()}:${m[2]}` : null;
 }
+// SmartRecruiters: o link da vaga com ?oga=true abre direto o formulário (o mesmo applyUrl da API pública).
+export const srApplyUrl = (url = "") => /^https:\/\/jobs\.smartrecruiters\.com\//.test(url) ? url.replace(/[?#].*$/, "") + "?oga=true" : null;
 
 export function classifySpec(spec) {
   const need = new Set(), unm = [];
@@ -526,6 +530,12 @@ export function laneOf(job, { answers = {}, ext = false, server = false, auto = 
   if (job.apply_email && server) return { ok: true, lane: "email" };
   // Mesmas regras do Turbo (laneJob em public/app.js): vaga para quem é de fora fica de fora; Workable só com o feed ligando.
   if (job.mm) return { ok: false, why: "A vaga pede alguém de fora da Irlanda ou outro idioma" };
+  // Preenchida para você (SmartRecruiters): a extensão preenche e a pessoa confere e clica em Enviar.
+  // Não é "1 clique": ok fica false, para não entrar nas contas de envio automático.
+  if (job.oc === "assist") {
+    if (job.ats !== "smartrecruiters" || auto?.smartrecruiters !== true) return { ok: false, why: "O formulário desta empresa ainda não foi analisado", needs: [] };
+    return { ok: false, lane: "assist", why: ext ? "Preenchida para você: você confere e clica em Enviar" : "Instale a extensão do StampWise: ela preenche e você clica em Enviar", needs: [] };
+  }
   if (job.oc === "form" && auto && job.ats && auto[job.ats] === false) return { ok: false, why: "O envio automático nesta plataforma está pausado. Use “Abrir e preencher”.", needs: [] };
   if (job.oc === "form" && job.ats !== "greenhouse" && !(job.ats === "workable" && auto?.workable === true)) return { ok: false, why: "Formulário que o StampWise ainda não envia sozinho" };
   if (job.oc !== "form") return { ok: false, why: job.mm ? "A vaga pede alguém de fora da Irlanda" : job.ats === "lever" ? "O site da vaga exige captcha" : job.ats === "smartrecruiters" ? "O formulário desta empresa ainda não foi analisado" : job.ats ? "Pergunta própria da empresa que só você pode responder" : "Candidatura pelo site da empresa (precisa de cadastro)" };

@@ -19,7 +19,7 @@
   window.addEventListener("message", async (e) => {
     if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-app") return;
     const d = e.data;
-    if (d.type === "ready") { post({ type: "hello", version: V, queue: true }); sendCaptured(); pushQueue(); }
+    if (d.type === "ready") { post({ type: "hello", version: V, queue: true, sr: true }); sendCaptured(); pushQueue(); }
     else if (d.type === "profile" && d.profile) await chrome.storage.local.set({ profile: d.profile, appUrl: location.origin + location.pathname });
     else if (d.type === "apply" && d.data) { await chrome.storage.local.set({ pending: { ...d.data, at: Date.now() } }); post({ type: "apply-ok" }); }
     else if (d.type === "captured-ok") {
@@ -39,5 +39,5 @@
     if (ch.captured?.newValue) sendCaptured();
     if (ch.q) pushQueue();
   });
-  post({ type: "hello", version: V, queue: true });
+  post({ type: "hello", version: V, queue: true, sr: true });
 })();
