@@ -31,8 +31,10 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
     <div class="hero-copy">
       <span class="eyebrow">Para quem procura emprego na Irlanda</span>
       <h1>Candidate-se a vagas na Irlanda sem abrir site nenhum.</h1>
-      <p class="lead">Envie seu CV uma vez. O StampWise acha as vagas que combinam com você, faz um CV e uma carta para cada uma e, nas vagas de formulário Greenhouse ou Workable, preenche e envia por você.</p>
-      <div class="row">${cta}<button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
+      <p class="lead">Mande seu CV, em PDF, Word ou foto. Em segundos o StampWise monta seu perfil, acha as vagas que combinam com você e prepara um CV e uma carta para cada uma. Nas vagas de formulário Greenhouse ou Workable, ele preenche e envia por você.</p>
+      <div class="row lp-cta"><button class="btn primary lg" id="lp-pick">${icon("upload")} Escolher meu CV</button><button class="btn ghost lg" data-go="start">Sem CV? Comece do zero</button><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
+      <p class="lp-drop"><span class="lp-draghint">Ou arraste o PDF ou o Word para qualquer lugar desta página. </span><span class="lp-safe">${icon("lock")} ${local ? "Lido neste aparelho. Nada sai daqui." : "Nada é enviado antes de você criar a conta."}</span></p>
+      <p class="lp-ios tiny muted" hidden></p>
       <p class="trust"><span>${icon("check")} <span><b data-feed-count>Centenas de</b> vagas abertas hoje</span></span><span>${icon("check")} Grátis para começar</span><span>${icon("check")} Sem cartão</span><span>${icon("check")} Em português</span></p>
     </div>
     <div class="hero-art" aria-hidden="true"><div class="hero-panel">${art()}</div></div>
@@ -42,7 +44,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
 
   <section class="lp-sec" id="como"><span class="eyebrow">Como funciona</span><h2 class="lp-h2">Três passos.</h2>
     <div class="how">
-      <div><span class="k">1</span><b>Conte tudo uma vez</b><p>Envie o CV em PDF ou cole o texto. Complete com o que nunca entrou nele: cursos, freelas, voluntariado.</p></div>
+      <div><span class="k">1</span><b>Solte seu CV</b><p>PDF ou Word, do jeito que está. O StampWise lê, monta o perfil e só pergunta o que o CV não diz, como o seu visto.</p></div>
       <div><span class="k">2</span><b>Veja as vagas que combinam</b><p>Vagas reais de empresas na Irlanda, atualizadas todo dia e ordenadas pelo encaixe com você. A busca funciona até sem internet.</p></div>
       <div><span class="k">3</span><b>Envie com um CV para cada vaga</b><p>CV no padrão irlandês e carta para cada vaga. Nas de formulário Greenhouse ou Workable, o StampWise envia. Nas outras, você envia pelo site.</p></div>
     </div></section>
@@ -83,7 +85,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
   <section class="lp-sec faq" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
     ${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
 
-  <section class="final"><h2>Seu próximo emprego na Irlanda começa com um CV bem feito.</h2><p>Leva 2 minutos para enviar seu CV e ver as vagas que combinam com você.</p>${cta}</section>
+  <section class="final"><h2>Seu próximo emprego na Irlanda começa com um CV bem feito.</h2><p>Solte o CV e veja, em segundos, as vagas que combinam com você.</p><div class="row" style="justify-content:center"><button class="btn primary lg" data-pick>${icon("upload")} Escolher meu CV</button>${cta.replace("btn primary lg", "btn lg")}</div></section>
 
   <footer class="lp-foot"><a class="brand" href="#">${brandLockup()}</a>
     <span class="spacer"></span><a href="terms.html">Termos e reembolso</a><a href="privacy.html">Privacidade</a>${contactEmail ? `<a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : ""}<span class="muted">© ${new Date().getFullYear()} StampWise</span></footer>

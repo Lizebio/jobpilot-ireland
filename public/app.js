@@ -256,10 +256,12 @@ function renderLanding() {
   document.body.classList.add("is-landing");
   app.innerHTML = landingHtml({ price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail, passes: passes() });
   app.onclick = (e) => {
+    if (e.target.closest("#lp-pick, [data-pick]")) { e.preventDefault(); return chooseFile(); }
     const b = e.target.closest("[data-go]"); if (!b) return;
     e.preventDefault();
     goAuth(b.dataset.go === "login" ? "login" : "register");
   };
+  shareP.then((sh) => { const el = app.querySelector(".lp-ios"); if (el && sh?.isIOS?.()) { el.textContent = sh.STRINGS.iosHint; el.hidden = false; } });
   revealOnScroll(app);
   // Contador real de vagas abertas (feed diário). Se não carregar, fica o texto genérico.
   (LOCAL ? fetch("feed/meta.json").then((r) => r.json()) : fetch("/api/feed-info").then((r) => r.json())).then((m) => {
@@ -303,6 +305,12 @@ function showAuth(mode) {
       await boot();
     },
   });
+  // Convidado criando a senha: os dados do CV já vêm no formulário, e tudo o que fez vem junto para a conta.
+  if (state.me?.guest && mode === "register") {
+    const pp = state.profile?.personal || {}, n = $("#au-name"), m = $('[data-form="register"] [name=email]');
+    if (n && !n.value) n.value = pp.name || "";
+    if (m && !m.value) m.value = pp.email || "";
+  }
 }
 // Elementos com data-reveal aparecem quando entram na tela.
 function revealOnScroll(root) {
@@ -349,7 +357,7 @@ function layout(view, html) {
   const p = plan();
   app.innerHTML = `<div class="shell">
     <aside class="side">${brand}${NAV.slice(0, 5).map((n) => link(...n)).join("")}<div class="navsec eyebrow">Mais</div>${NAV.slice(5).map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}
-      <div class="foot">${planCard()}<div class="who"><span class="avatar">${firstName().slice(0, 1) || "?"}</span><div style="min-width:0"><div class="name">${esc(state.me.name || "Você")}</div><div class="mail">${esc(state.me.email || "")}</div></div>
+      <div class="foot">${planCard()}<div class="who"><span class="avatar">${firstName().slice(0, 1) || "?"}</span><div style="min-width:0"><div class="name">${esc(state.me.name || "Você")}</div><div class="mail">${state.me.guest ? `<a href="#/account">Sem senha: só neste navegador</a>` : esc(state.me.email || "")}</div></div>
         <button class="btn ghost sm" id="logout" title="Sair" aria-label="Sair" style="margin-left:auto">${icon("logout")}</button></div></div></aside>
     <header class="topbar">${brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge" data-upgrade style="border:0;cursor:pointer">${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
@@ -357,7 +365,13 @@ function layout(view, html) {
     <nav class="tabbar">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}" data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
       <button id="moreb" aria-haspopup="true" class="${["profile", "jobs", "freelance", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
     <div class="sheet" id="sheet"><div>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
-  const out = async (e) => { e.preventDefault(); await flushSave(); await api("/api/auth/logout", { method: "POST" }); state.me = null; state.profile = null; toast("Você saiu. Até logo!"); goAuth("login"); };
+  const out = async (e) => {
+    e.preventDefault();
+    if (state.me?.guest) {
+      if (!confirm("Você não tem senha: sair apaga seu perfil e tudo o que fez neste navegador. Para guardar, use “Guardar com senha” em Meus dados. Apagar e sair?")) return;
+      local.wipe(); state.me = null; state.profile = null; location.hash = ""; return renderLanding();
+    }
+    await flushSave(); await api("/api/auth/logout", { method: "POST" }); state.me = null; state.profile = null; toast("Você saiu. Até logo!"); goAuth("login"); };
   if ($("#logout")) $("#logout").onclick = out;
   if ($("#logout2")) $("#logout2").onclick = out;
   countUp($("#main"));
@@ -551,16 +565,15 @@ async function viewStart(step = "1") {
     app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 1 de 3</span><h1>Vamos montar seu perfil mestre.</h1>
       <p class="sub">É daqui que saem todos os currículos sob medida. Escolha o jeito mais fácil para você:</p>
       <div class="choices">
-        <label class="choice rec"><span class="ic">${icon("upload", "lg")}</span><b>Enviar meu CV</b><span>PDF ou .txt. Toque aqui ou arraste o arquivo. Lemos e preenchemos para você.</span><input type="file" id="wfile" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
+        <label class="choice rec"><span class="ic">${icon("upload", "lg")}</span><b>Enviar meu CV</b><span>PDF, Word, foto ou .txt. Toque aqui ou arraste o arquivo para qualquer lugar da página.</span><input type="file" id="wfile" accept="${esc(ACCEPT)}" hidden></label>
         <button class="choice" id="wpaste"><span class="ic">${icon("paste", "lg")}</span><b>Colar o texto do CV</b><span>Copie do Word ou Google Docs e cole aqui.</span></button>
         <button class="choice" id="wzero"><span class="ic">${icon("edit", "lg")}</span><b>Começar do zero</b><span>Sem CV? Sem problema: respondemos juntos.</span></button>
         <button class="choice" id="wsample"><span class="ic">${icon("eye", "lg")}</span><b>Só quero ver como funciona</b><span>Usamos um perfil de exemplo (dá para trocar depois).</span></button>
       </div><div id="wpastebox" hidden><textarea id="wtext" rows="10" placeholder="Cole aqui o texto completo do seu CV…"></textarea>
         <div class="row" style="margin-top:12px"><button class="btn primary lg" id="wimport">Ler meu CV ${icon("arrow")}</button></div></div></div>`;
     const done = async (r) => { state.profile = r.profile; await saveProfile(); toast("CV lido. Confira o perfil depois."); location.hash = "#/start/2"; };
-    const wpick = (f) => busy($("#wfile").closest(".choice").querySelector("b"), async () => done(await importFile(f)));
-    $("#wfile").onchange = () => wpick($("#wfile").files[0]);
-    dropFile($(".wizard"), wpick, $("#wfile").closest(".choice"));
+    $("#wfile").onchange = () => pickFiles($("#wfile").files);
+    if (state.openPaste) { state.openPaste = false; $("#wpastebox").hidden = false; $("#wtext").focus(); }
     $("#wpaste").onclick = () => { $("#wpastebox").hidden = false; $("#wtext").focus(); };
     $("#wimport").onclick = (e) => busy(e.target, async () => done(await api("/api/profile/import", { method: "POST", body: { text: $("#wtext").value } })));
     $("#wzero").onclick = () => (location.hash = "#/start/2");
@@ -652,16 +665,6 @@ function homePlaces(p) {
   return c;
 }
 
-// Arrastar e soltar um arquivo em qualquer ponto da área; destaca o alvo enquanto arrasta.
-function dropFile(area, onFile, target = area) {
-  if (!area) return;
-  let depth = 0;
-  const has = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-  area.addEventListener("dragenter", (e) => { if (!has(e)) return; e.preventDefault(); depth++; target.classList.add("dropping"); });
-  area.addEventListener("dragover", (e) => { if (has(e)) e.preventDefault(); });
-  area.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; target.classList.remove("dropping"); } });
-  area.addEventListener("drop", (e) => { if (!has(e)) return; e.preventDefault(); depth = 0; target.classList.remove("dropping"); const f = e.dataTransfer.files[0]; if (f) onFile(f); });
-}
 async function importFile(f) {
   if (!f) throw new Error("Escolha um arquivo");
   if (f.size > 8 * 1024 * 1024) throw new Error("Arquivo maior que 8 MB");
@@ -687,6 +690,493 @@ async function loadSample(ask = true) {
   if (LOCAL) state.me = await api("/api/me");
   toast("Perfil de exemplo carregado.");
   return true;
+}
+
+// ---------- primeira vez: "solte o CV e pronto" ----------
+// Toda porta de entrada (soltar o arquivo em qualquer ponto, colar, escolher, Compartilhar do Android, "Abrir com" no PC)
+// passa por handleIncoming. A leitura mostra só passos reais; cada linha ganha o check quando a etapa termina de fato.
+const shareP = import("./share.js").catch(() => null);
+let ACCEPT = ".pdf,.docx,.odt,.rtf,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+shareP.then((m) => { if (m?.ACCEPT) ACCEPT = m.ACCEPT; });
+const mark = (n) => { try { performance.mark(n); } catch { /* sem suporte */ } };
+let FR = {};
+let IXP = null; // índice do feed (promessa), compartilhado entre leituras
+const TERMS_KEY = "jp-terms:guest";
+const needTerms = () => Boolean(state.me?.guest) && !localStorage.getItem(TERMS_KEY);
+// Termos para quem entrou como convidado: o aceite vem antes do primeiro envio ou download, nunca marcado.
+// Devolve true se pode seguir; senão mostra a linha do aceite ao lado do botão e repete o clique quando a pessoa marca.
+function termsGate(btn) {
+  if (!needTerms()) return true;
+  const host = btn?.closest(".row, .s, .tfoot, div") || btn?.parentElement;
+  if (host && !host.parentElement.querySelector(".termsln")) {
+    host.insertAdjacentHTML("afterend", `<label class="termsln"><input type="checkbox" class="terms-ck"><span>Aceito os <a href="terms.html" target="_blank">termos de uso</a> e a <a href="privacy.html" target="_blank">privacidade</a> do StampWise.</span></label>`);
+    host.parentElement.querySelector(".terms-ck").onchange = (e) => { if (e.target.checked) { localStorage.setItem(TERMS_KEY, new Date().toISOString()); btn.click(); } };
+  }
+  toast("Antes do primeiro envio, marque o aceite dos termos.");
+  return false;
+}
+function pickFiles(files) {
+  files = [...(files || [])].filter(Boolean);
+  if (!files.length) return;
+  let f = files[0];
+  if (files.length > 1) {
+    f = files.find((x) => /\b(cv|curr[ií]culo|resume|r[ée]sum[ée])\b/i.test(x.name)) || files.find((x) => /\.(pdf|docx?)$/i.test(x.name)) || files[0];
+    toast(`Recebi ${files.length} arquivos. Usei “${f.name}”.`);
+  }
+  handleIncoming(f);
+}
+function chooseFile() {
+  const inp = Object.assign(document.createElement("input"), { type: "file", accept: ACCEPT });
+  inp.onchange = () => pickFiles(inp.files);
+  inp.click();
+}
+function installDrop() {
+  const veil = document.createElement("div");
+  veil.id = "dropveil"; veil.className = "dropveil"; veil.setAttribute("aria-hidden", "true");
+  veil.innerHTML = `<div class="dv-box">${icon("upload", "lg")}<b>Solte seu CV aqui</b><span>${LOCAL ? "Lido neste aparelho. Nada sai daqui." : "Lido neste navegador. Nada é enviado antes de você criar a conta."}</span><small>PDF, Word, foto do CV ou .txt</small></div>`;
+  document.body.append(veil);
+  let depth = 0;
+  const has = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const off = () => { depth = 0; veil.classList.remove("on"); };
+  addEventListener("dragenter", (e) => { if (!has(e)) return; e.preventDefault(); if (++depth === 1 && !FR.busy) veil.classList.add("on"); });
+  addEventListener("dragover", (e) => { if (!has(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = FR.busy ? "none" : "copy"; });
+  addEventListener("dragleave", (e) => { if (!has(e)) return; if (--depth <= 0) off(); });
+  // Sempre segura o arquivo: o PDF nunca abre na aba (a pessoa sairia do site).
+  addEventListener("drop", (e) => { if (!has(e)) return; e.preventDefault(); off(); if (!FR.busy) pickFiles(e.dataTransfer.files); });
+  addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (!files.length || e.target.closest?.("input, textarea, [contenteditable]")) return;
+    e.preventDefault(); pickFiles(files);
+  });
+}
+installDrop();
+
+async function handleIncoming(file, info = {}) {
+  if (!file) return;
+  if (FR.busy) return toast("Ainda estou lendo o arquivo anterior.");
+  const sh = await shareP;
+  const kind = sh?.sniff ? await sh.sniff(file).catch(() => "cv") : "cv";
+  if (kind === "unknown") return toast(sh?.STRINGS?.unknownFile?.(file.name) || `Não sei abrir “${file.name}”. Envie o CV em PDF, Word, foto ou .txt.`, true);
+  if (kind === "transfer" || kind === "backup") return dataFileIn(file, kind, sh);
+  if (LOCAL && !state.me) { local.startGuest(); await enterApp(); }
+  FR = { file, source: info.source || "drop", prev: state.me && state.profile && !profileEmpty(state.profile) ? structuredClone(state.profile) : null };
+  if (!state.me) return frServerPreview();
+  if (location.hash === "#/novo") route(); else location.hash = "#/novo";
+}
+window.__sw = { handleIncoming };
+// Convidado (versão do navegador): entra no app sem tela de cadastro.
+async function enterApp() {
+  authCtl?.destroy(); authCtl = null;
+  document.body.classList.remove("is-auth", "is-landing");
+  state.me = await api("/api/me"); state.profile = await api("/api/profile");
+}
+// Passagem do celular (.stampwise) ou backup antigo (.json).
+async function dataFileIn(file, kind, sh) {
+  if (!LOCAL) return toast("Aqui os dados ficam na sua conta. Entre com ela para ver tudo.", true);
+  if (!state.me) { local.startGuest(); await enterApp(); }
+  try {
+    let data;
+    if (kind === "transfer") {
+      data = await new Promise((ok) => {
+        openModal(`<h2>Dados do celular</h2><p class="sub">${esc(sh.STRINGS.transferAsk)}</p><input id="xin" class="xfer-code" autocomplete="off" autocapitalize="characters" placeholder="XXXXX-XXXXX" aria-label="Código"><p class="small" id="xerr" style="color:var(--bad);min-height:1.2em"></p><div class="row"><button class="btn primary" id="xgo">Abrir</button></div>`, { narrow: true, refresh: false });
+        $("#xin").focus();
+        $("#xgo").onclick = (e) => busy(e.currentTarget, async () => {
+          try { const d = (await sh.importTransfer(file, $("#xin").value)).data; $("#modal").hidden = true; document.body.style.overflow = ""; ok(d); }
+          catch (x) { $("#xerr").textContent = x.message; }
+        });
+        $("#xin").onkeydown = (e) => e.key === "Enter" && $("#xgo").click();
+      });
+    } else data = await file.text();
+    if (!profileEmpty(state.profile) && !confirm(sh?.STRINGS?.transferReplace || "Isto troca os dados deste navegador pelos do arquivo. Continuar?")) return;
+    local.importData(data);
+    state.profile = await api("/api/profile"); state.me = await api("/api/me");
+    toast(kind === "transfer" ? sh.STRINGS.transferDone : sh?.STRINGS?.backupPlain || "Backup restaurado.");
+    location.hash = "#/dashboard"; route();
+  } catch (e) { fail(e); }
+}
+
+// Leitor: public/cv-file.js (papel arquivos). Sem ele, o leitor antigo (PDF e .txt).
+async function readCvText(f, onStep) {
+  let mod = null;
+  try { mod = await import("./cv-file.js"); } catch { /* ainda não publicado */ }
+  if (mod?.readCvFile) {
+    try { return await mod.readCvFile(f, { onStep }); }
+    catch (e) {
+      if (e?.code === "reader_unavailable" && !LOCAL) return { upload: true };
+      if (e?.code === "reader_unavailable") throw Object.assign(new Error("O leitor de PDF ainda não está neste aparelho. Conecte à internet uma vez e tente de novo, ou cole o texto do CV."), { code: e.code });
+      throw Object.assign(new Error(e?.pt || e?.message || "Não consegui ler este arquivo."), { code: e?.code }); }
+  }
+  if (f.size > 15 * 1024 * 1024) throw new Error("Arquivo maior que 15 MB. Mande uma versão menor do CV.");
+  const isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+  if (!isPdf && (/\.(txt|md)$/i.test(f.name) || /^text\//.test(f.type))) return { text: await f.text(), kind: "txt", pages: 1, confirm: [], warnings: [] };
+  if (!isPdf) throw Object.assign(new Error("Este tipo de arquivo ainda não abre aqui. Mande o CV em PDF (no Word: Arquivo › Salvar como › PDF)."), { code: "unknown" });
+  if (!LOCAL) return { upload: true };
+  let text = "";
+  try {
+    const { getDocumentProxy, extractText } = await import("./vendor/unpdf/index.mjs");
+    const pdf = await getDocumentProxy(new Uint8Array(await f.arrayBuffer()));
+    onStep?.({ step: "pages", kind: "pdf", pages: pdf.numPages });
+    text = (await extractText(pdf, { mergePages: true })).text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  } catch { throw Object.assign(new Error("Não consegui abrir este PDF. Salve de novo como PDF ou mande o arquivo do Word."), { code: "pdf_broken" }); }
+  if (text.replace(/\s/g, "").length < 50) throw Object.assign(new Error("Este PDF é uma imagem, sem texto. Mande o PDF original ou o arquivo do Word."), { code: "no_text" });
+  return { text, kind: "pdf", confirm: [], warnings: [] };
+}
+
+const FR_STEPS = [["open", "Abrindo seu CV"], ["profile", "Lendo o que você fez"], ["jobs", "Procurando vagas para você"], ["ready", "Vendo quais saem daqui"]];
+const frShell = (step, inner) => `<div class="fr" data-step="${step}"><div class="fr-top"><a class="brand" href="#/dashboard">${brandLockup()}</a><span class="spacer"></span>${step === "q" ? `<span class="tiny muted" id="fr-count"></span>` : ""}</div>${inner}</div>`;
+function frStepsHtml() {
+  return frShell("ler", `<span class="eyebrow">${LOCAL ? `${icon("lock")} Lido neste aparelho` : `${icon("lock")} Lido neste navegador`}</span><h1 class="fr-h">Lendo seu CV.</h1>
+    <ol class="fr-steps" id="fr-steps" aria-live="polite">${FR_STEPS.map(([k, t]) => `<li data-k="${k}"><span class="fr-dot"></span><div><b>${t}</b><small></small></div></li>`).join("")}</ol><div id="fr-below"></div>`);
+}
+function frStep(k, cls, text) {
+  const li = $(`#fr-steps li[data-k="${k}"]`); if (!li) return;
+  li.className = cls;
+  if (text !== undefined) li.querySelector("small").innerHTML = text;
+}
+const KIND_PT = { pdf: "PDF", docx: "Word", odt: "documento", rtf: "documento", txt: "texto", image: "foto" };
+
+async function viewNovo() {
+  document.body.classList.remove("is-landing");
+  if (FR.done) return frNext();
+  if (!FR.file && !FR.text) { location.hash = profileEmpty(state.profile) ? "#/start" : "#/pronto"; return; }
+  app.innerHTML = frStepsHtml();
+  FR.busy = true;
+  try { await frRead(); }
+  finally { FR.busy = false; }
+}
+function frError(k, e) {
+  frStep(k, "err", esc(e?.message || "Algo deu errado."));
+  $("#fr-below").innerHTML = `<div class="fr-err"><p>Duas saídas:</p><div class="row"><button class="btn primary" id="fr-retry">${icon("upload")} Escolher outro arquivo</button><button class="btn" id="fr-paste">${icon("paste")} Colar o texto do CV</button></div></div>`;
+  $("#fr-retry").onclick = chooseFile;
+  $("#fr-paste").onclick = () => { state.openPaste = true; location.hash = "#/start"; };
+}
+async function frRead() {
+  // 1. Abrir o arquivo.
+  let r = FR.read;
+  if (!r && FR.text) r = { text: FR.text, kind: "txt", confirm: [], warnings: [] };
+  frStep("open", "on", FR.file ? esc(FR.file.name) : "");
+  if (!r) {
+    try {
+      r = await readCvText(FR.file, (ev) => {
+        if (ev.step === "pages") frStep("open", "on", `${KIND_PT[ev.kind] || "Arquivo"} com ${pl(ev.pages, "página")}`);
+        else if (ev.step === "ocr-load") frStep("open", "on", `Baixando o leitor de fotos (${Math.round(ev.pct || 0)}%), só na primeira vez`);
+        else if (ev.step === "ocr") frStep("open", "on", `Lendo a foto: página ${ev.page} de ${ev.pages} (${Math.round(ev.pct || 0)}%)`);
+      });
+    } catch (e) { return frError("open", e); }
+  }
+  FR.read = r; mark("sw:read");
+  frStep("open", "done", `${KIND_PT[r.kind] || "Arquivo"}${r.pages ? ` com ${pl(r.pages, "página")}` : ""}${r.ocr ? ", lido por foto" : ""}`);
+  // 2. Montar o perfil.
+  frStep("profile", "on");
+  let imp;
+  try {
+    if (r.upload) imp = await importFile(FR.file); // modo servidor, já com conta: o arquivo vai só para o seu servidor
+    else imp = await api("/api/profile/import", { method: "POST", body: { text: r.text } });
+  } catch (e) { return frError("profile", e); }
+  FR.hints = imp.hints || imp.profile?.hints || null;
+  let p = imp.profile; delete p.hints; delete p._rawText;
+  if (FR.prev) {
+    const choice = await frDiff(FR.prev, p);
+    if (choice === "replace") p = { ...p, experience: imp.profile.experience, knowledgeBank: [], answers: FR.prev.answers };
+    else p = mergeProfiles(FR.prev, p);
+  }
+  state.profile = p;
+  try { await saveProfile(); } catch (e) { return frError("profile", e); }
+  const name = p.personal?.name || "";
+  frStep("profile", "done", `${name ? `${esc(name)}: ` : ""}${pl(p.experience?.length || 0, "experiência")}, ${pl(p.skills?.length || 0, "habilidade")}${p.languages?.length ? `, ${pl(p.languages.length, "idioma")}` : ""}`);
+  mark("sw:profile");
+  // 3. Vagas para a pessoa (plano da primeira vez: src/firstrun.js, papel inferencia).
+  frStep("jobs", "on", "No feed de hoje");
+  FR.plan = await frPlan();
+  const s = FR.plan.stats;
+  frStep("jobs", "done", s.matched ? `${pl(s.matched, "vaga combina", "vagas combinam")} com você${FR.plan.scarcity ? `, ${s.local || 0} no seu condado` : ""}` : "Pouca vaga para o seu perfil no feed de hoje. Ele muda todo dia.");
+  frStep("ready", "on");
+  const ready = s.readyAfterAll ?? s.ready ?? 0;
+  frStep("ready", "done", ready ? `${pl(ready, "sai", "saem")} pelo StampWise, sem abrir site${MOBILE ? " (envio pelo computador)" : ""}` : "Nenhuma sai sozinha hoje: você prepara o CV e envia pelo site da empresa");
+  mark("sw:ready");
+  FR.done = true; FR.qi = 0; FR.file = null;
+  FR.questions = (FR.plan.questions || []).filter((q) => !answered(q));
+  FR.confira = conferItems();
+  setTimeout(() => { if (location.hash === "#/novo") frNext(); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 200 : 900);
+}
+const answered = (q) => {
+  const A = state.profile?.answers || {};
+  return q.key === "visa" ? Boolean(A.visa) : A[q.key] !== undefined && A[q.key] !== "";
+};
+// Junta o CV novo ao perfil: experiências novas entram, as antigas ficam; banco de conhecimento e respostas não mudam.
+function mergeProfiles(prev, next) {
+  const key = (e) => `${String(e.company || "").toLowerCase().trim()}|${String(e.role || "").toLowerCase().trim()}`;
+  const seen = new Set((next.experience || []).map(key));
+  return { ...next, experience: [...(next.experience || []), ...(prev.experience || []).filter((e) => !seen.has(key(e)))], knowledgeBank: prev.knowledgeBank || [], answers: prev.answers };
+}
+function frDiff(prev, next) {
+  const key = (e) => `${String(e.company || "").toLowerCase().trim()}|${String(e.role || "").toLowerCase().trim()}`;
+  const old = new Set((prev.experience || []).map(key));
+  const added = (next.experience || []).filter((e) => !old.has(key(e)));
+  const gone = (prev.experience || []).filter((e) => !(next.experience || []).some((x) => key(x) === key(e)));
+  const skillsNew = (next.skills || []).length - (prev.skills || []).length;
+  const li = (e) => `<li>${esc(e.role || "Cargo")}${e.company ? `, ${esc(e.company)}` : ""}</li>`;
+  $("#fr-below").innerHTML = `<div class="fr-diff card" data-step="diff"><h3>Você já tem um perfil. O que faço com este CV?</h3>
+    ${added.length ? `<p class="small"><b>Novo neste CV:</b></p><ul class="small">${added.map(li).join("")}</ul>` : `<p class="small">Nenhuma experiência nova neste CV.</p>`}
+    ${gone.length ? `<p class="small muted">No perfil, mas não neste CV: ${gone.map((e) => esc(e.role || e.company || "")).join(", ")}.</p>` : ""}
+    ${skillsNew > 0 ? `<p class="small muted">${pl(skillsNew, "habilidade nova", "habilidades novas")}.</p>` : ""}
+    <p class="tiny muted">Juntar mantém o que você contou fora do CV e as suas respostas prontas.</p>
+    <div class="row"><button class="btn primary" id="fr-merge">Juntar com o meu perfil</button><button class="btn ghost" id="fr-replace">Trocar pelo CV novo</button></div></div>`;
+  return new Promise((ok) => {
+    $("#fr-merge").onclick = () => { $("#fr-below").innerHTML = ""; ok("merge"); };
+    $("#fr-replace").onclick = () => { if (confirm("Trocar o perfil pelo CV novo? O que você contou fora do CV sai. As respostas prontas ficam.")) { $("#fr-below").innerHTML = ""; ok("replace"); } };
+  });
+}
+// Plano: firstRun sobre o índice do feed (versão do navegador). Sem ele, as mesmas contas do Modo Turbo.
+async function frPlan(accept) {
+  const p = state.profile;
+  if (LOCAL) {
+    try {
+      const [{ firstRun }, ix0] = await Promise.all([import("./firstrun.js"), IXP || null]);
+      const ix = ix0 || await fetch("feed/index.json").then((r) => r.json());
+      IXP = Promise.resolve(ix);
+      const plan = firstRun(p, { ...ix, auto: autoNorm(ix.auto) }, { rawText: FR.read?.text || "", hints: FR.hints || undefined, ext: !MOBILE, answers: p.answers || {}, accept });
+      plan.batch ||= plan.firstBatch || [];
+      plan.stats ||= {}; plan.stats.matched ??= plan.stats.found ?? 0;
+      window.__sw.plan = plan; // para os testes: a mesma fonte dos números da tela
+      return plan;
+    } catch (e) { console.warn("firstRun:", e); }
+  }
+  const roles = (p.targetRoles?.length ? p.targetRoles : [p.personal?.headline || "Customer Service"]).slice(0, 3);
+  const where = homePlaces(p)[0] || "";
+  let stats = { matched: 0, readyAfterAll: 0 };
+  let batch = [];
+  try {
+    const r = await turboScan(roles, where);
+    const ready = r.lanes.filter((l) => ["ready", "ext"].includes(l.lane)).length;
+    stats = { matched: r.jobs.length, readyAfterAll: ready, readyNow: ready };
+    batch = r.jobs.slice(0, 10).map((j) => ({ id: j.external_id, title: j.title, company: j.company, score: j.match_score, lane: laneJob(j).lane }));
+  } catch { /* sem vagas: segue com zero */ }
+  const A = p.answers || {};
+  const yn = [{ value: true, label: "Sim" }, { value: false, label: "Não" }];
+  const vis = p.ireland?.visaStatus || FR.hints?.visa?.value || null;
+  const questions = [
+    { key: "visa", kind: "visa", label: "Qual é o seu visto?", help: "Muda a frase de permissão no CV e quais vagas aparecem.", options: VISA.map(([value, label, hint]) => ({ value, label, hint })), prefill: vis, evidence: FR.hints?.visa?.evidence ? `No seu CV: “${FR.hints.visa.evidence}”` : null },
+    { key: "consent_privacy", kind: "consent", label: "Posso aceitar o aviso de privacidade da empresa e confirmar que suas informações são verdadeiras?", help: "Quase todo formulário pede isso.", options: yn },
+    { key: "declarations", kind: "consent", label: "Você não tem parentes na empresa, não ocupa cargo público e não tem cláusula de não concorrência?", help: "Se algum for verdade, responda Não.", options: yn },
+  ].filter((q) => !(q.key in A) || q.key === "visa");
+  return { stats, batch, questions, fields: {}, terms: roles, scarcity: null };
+}
+// Campos para conferir: dedução fraca (conf < 0,7), leitura por foto ou CV sem contato.
+function conferItems() {
+  const p = state.profile, f = FR.plan?.fields || {}, out = new Map();
+  const add = (path, label, why) => { if (!out.has(path)) out.set(path, { path, label, why, value: getPath(p, path) || "" }); };
+  const LABEL = { "personal.name": "Nome", "personal.email": "E-mail", "personal.phone": "Telefone", "personal.location": "Cidade" };
+  for (const [k, path] of [["name", "personal.name"], ["email", "personal.email"], ["phone", "personal.phone"]]) {
+    const x = f[k]; if (x && x.value && x.conf < 0.7) add(path, LABEL[path], x.why || "");
+  }
+  for (const path of FR.read?.confirm || []) if (LABEL[path]) add(path, LABEL[path], FR.read.ocr ? "Lido por foto: confira." : "");
+  if (!p.personal?.name || /curriculum|vitae|resume|curr[ií]culo/i.test(p.personal.name)) add("personal.name", "Nome", "Não achei o seu nome no CV.");
+  if (!p.personal?.email) add("personal.email", "E-mail", "Não achei e-mail no CV. As empresas respondem por ele.");
+  if (!p.personal?.phone) add("personal.phone", "Telefone", "Não achei telefone no CV. De preferência irlandês (+353).");
+  return [...out.values()];
+}
+function frNext() {
+  if (FR.confira?.length) return frConfira();
+  const q = FR.questions?.[FR.qi];
+  if (q) return frQuestion(q);
+  location.hash = "#/pronto";
+}
+function frConfira() {
+  const items = FR.confira;
+  app.innerHTML = frShell("confira", `<span class="eyebrow">Quase lá</span><h1 class="fr-h">Confira ${items.length === 1 ? "uma coisa" : `${items.length} coisas`}.</h1>
+    <p class="sub">${FR.read?.ocr ? "Lemos o seu CV por foto. Confira o que é fácil de errar." : items.every((x) => !x.value) ? "Não achei isto no seu CV. As empresas usam para responder você." : "Não ficou claro no seu CV. Confira antes de seguir."}</p>
+    <form id="fr-confira" class="stack">${items.map((x) => `<div><label>${x.label}</label><input data-f="${x.path}" value="${esc(x.value)}" ${x.path.endsWith("email") ? 'type="email"' : x.path.endsWith("phone") ? 'type="tel" placeholder="+353 8x xxx xxxx"' : ""}>${x.why ? `<p class="tiny muted">${esc(x.why)}</p>` : ""}</div>`).join("")}
+    <div class="row"><button class="btn primary lg" id="fr-ok">Tudo certo ${icon("arrow")}</button></div></form>`);
+  linkLabels(app);
+  $("#fr-confira").onsubmit = (e) => {
+    e.preventDefault();
+    busy($("#fr-ok"), async () => {
+      for (const inp of $$("[data-f]")) setPath(state.profile, inp.dataset.f, inp.value.trim());
+      await saveProfile(); FR.confira = []; frNext();
+    });
+  };
+}
+// Evidência longa: só o trecho em volta do visto ("No seu CV: “…now on Stamp 1G.”").
+function evShort(t) {
+  t = String(t || ""); if (t.length <= 150) return t;
+  const body = t.replace(/^O seu CV diz\s*/i, "").replace(/^["“]|["”]$/g, "");
+  const i = body.search(/stamp|visto|visa|passaport|passport|citizen|cidadan|estudante|student/i);
+  const a = Math.max(0, i - 50), snip = i < 0 ? body.slice(0, 110) : body.slice(a, i + 70);
+  return `No seu CV: “${a > 0 ? "…" : ""}${snip.trim()}${a + snip.length < body.length ? "…" : ""}”`;
+}
+const VISA_SHORT = Object.fromEntries(VISA.map(([k, l]) => [k, l.replace(/\s*\(.*\)$/, "")]));
+function frQuestion(q) {
+  const n = FR.questions.length, i = FR.qi;
+  const opts = q.options || (q.kind === "visa" ? VISA.map(([value, label, hint]) => ({ value, label, hint })) : null);
+  const pre = q.kind === "consent" ? null : q.prefill;
+  const unlock = q.unlocks > 0 ? `<p class="fr-unlock">${icon("bolt")} Libera mais ${pl(q.unlocks, "vaga")} para envio</p>` : "";
+  const scarce = q.key === "near" && FR.plan.scarcity?.message ? `<p class="fr-scarce callout">${icon("target")}<span>${esc(FR.plan.scarcity.message)}</span></p>` : "";
+  const body = opts
+    ? `${pre != null && q.kind === "visa" ? `<button class="btn primary lg fr-yes fro pre" data-v='${esc(JSON.stringify(pre))}'>${icon("check")} Sim, ${esc(VISA_SHORT[pre] || opts.find((o) => o.value === pre)?.label || pre)}</button><p class="tiny muted" style="margin:14px 0 6px">Não é esse? Escolha:</p>` : ""}
+       <div class="fr-opts ${q.kind === "visa" ? "grid2" : ""}">${opts.filter((o) => !(q.kind === "visa" && o.value === pre)).map((o) => `<button class="fro ${o.value === pre ? "pre" : ""}" data-v='${esc(JSON.stringify(o.value))}'><b>${esc(o.label)}</b>${o.hint ? `<span>${esc(o.hint)}</span>` : ""}</button>`).join("")}</div>`
+    : `<div class="row"><input id="fr-num" inputmode="${q.kind === "salary" ? "numeric" : "text"}" style="flex:1" placeholder="${q.kind === "salary" ? "Ex.: 14" : ""}"><button class="btn primary" id="fr-next">Continuar</button></div>`;
+  app.innerHTML = frShell("q", `<div class="frq" data-q="${esc(q.key)}"><span class="eyebrow">Pergunta ${i + 1} de ${n}</span><h1 class="fr-h">${esc(q.label)}</h1>
+    ${q.help ? `<p class="sub">${esc(q.help)}</p>` : ""}${q.evidence ? `<p class="frq-ev">${icon("file")} ${esc(evShort(q.evidence))}</p>` : ""}${scarce}${body}${unlock}
+    <div class="row fr-foot">${i ? `<button class="btn ghost sm" id="fr-back">${icon("back")} Voltar</button>` : ""}<span class="spacer"></span>${q.kind !== "consent" && q.key !== "visa" ? `<button class="linkbtn" id="fr-skip">Responder depois</button>` : q.kind === "consent" ? `<span class="tiny muted">Você pode mudar em Meu perfil › Respostas.</span>` : ""}</div></div>`);
+  $("#fr-count").textContent = `${i + 1}/${n}`;
+  const go = (v) => busy(null, async () => { await frAnswer(q, v); FR.qi++; frNext(); });
+  $$(".fro").forEach((b) => (b.onclick = () => go(JSON.parse(b.dataset.v))));
+  if ($("#fr-next")) { const sub = () => { const v = $("#fr-num").value.trim(); if (v) go(q.kind === "salary" ? Number(v.replace(/[^\d.]/g, "")) || v : v); }; $("#fr-next").onclick = sub; $("#fr-num").onkeydown = (e) => e.key === "Enter" && sub(); $("#fr-num").focus(); }
+  if ($("#fr-skip")) $("#fr-skip").onclick = () => { FR.qi++; frNext(); };
+  if ($("#fr-back")) $("#fr-back").onclick = () => { FR.qi--; frNext(); };
+}
+async function frAnswer(q, v) {
+  const p = state.profile; p.answers ??= {};
+  if (q.key === "visa") {
+    p.answers.visa = v;
+    for (const [k, x] of Object.entries(OC.VISA_DEFAULTS?.[v] || {})) if (p.answers[k] === undefined) p.answers[k] = x;
+    p.ireland = { ...p.ireland, visaStatus: v === "irish" ? "eu" : v };
+  } else if (q.key === "near") {
+    if (v === true || v === "true") {
+      p.ireland = { ...p.ireland, counties: [...new Set([...(p.ireland?.counties || []), ...(FR.plan.fields?.near?.value || FR.plan.scarcity?.nearCounties || [])])] };
+      FR.accept = { near: true };
+    }
+  } else if (q.kind === "salary") {
+    const unit = q.unit || q.options?.[0]?.unit || (Number(v) < 200 ? "hour" : "year");
+    p.answers[unit === "hour" ? "salary_hour" : "salary_year"] = v;
+  } else if (q.kind === "consent" || q.kind === "yesno") p.answers[q.key] = v === true || v === "true";
+  else p.answers[q.key] = v;
+  for (const k of q.writes || []) if (p.answers[k] === undefined && k === q.key) p.answers[k] = v;
+  p.answers.updated_at = new Date().toISOString();
+  await saveProfile();
+}
+
+// ---------- momento mágico ----------
+async function viewMagic() {
+  document.body.classList.remove("is-landing");
+  const p = state.profile = await api("/api/profile");
+  if (profileEmpty(p)) { location.hash = "#/start"; return; }
+  app.innerHTML = frShell("pronto", `<div id="fr-magic" class="fr-magic"><div class="skeleton" style="width:70%;height:44px"></div><div class="skeleton" style="width:45%"></div></div>`);
+  FR.plan = await frPlan(FR.accept);
+  localStorage.setItem(onboardKey(), "1");
+  const s = FR.plan.stats || {}, ready = s.readyAfterAll ?? 0, matched = s.matched || 0;
+  const first = firstName();
+  const ext = EXT.on && EXT.queue && !MOBILE;
+  const guest = Boolean(state.me?.guest);
+  const box = $("#fr-magic"); if (!box) return;
+  box.innerHTML = `<span class="eyebrow">${icon("sparkle")} Pronto${first ? `, ${esc(first)}` : ""}</span>
+    <h1 class="fr-big">${matched ? `<b data-n="matched">${matched}</b> ${matched === 1 ? "vaga combina" : "vagas combinam"} com você.` : `<span data-n="matched" hidden>0</span>Seu perfil está pronto.`}</h1>
+    <p class="fr-sub">${ready ? `<b data-n="ready">${ready}</b> ${ready === 1 ? "sai" : "saem"} pelo StampWise: o formulário é preenchido e enviado com um CV feito para cada vaga.${MOBILE ? " O envio roda no computador, com a extensão do Chrome." : ext ? "" : " Falta só a extensão do Chrome."}` : `<span data-n="ready" hidden>0</span>Nenhuma sai sozinha hoje. Você recebe o CV pronto e envia pelo site da empresa.`}</p>
+    ${FR.plan.scarcity?.message ? `<p class="callout fr-scarce">${icon("target")}<span>${esc(FR.plan.scarcity.message)}</span></p>` : ""}
+    <div id="fr-cv" class="fr-cv"><div class="fr-cvload"><span class="spin"></span> Preparando o seu primeiro CV sob medida…</div></div>
+    <div class="fr-acts" id="fr-acts"></div>
+    ${guest ? `<div class="fr-guest"><p class="small">${icon("lock")} Seus dados estão só neste navegador.</p><div class="row"><button class="btn sm" id="fr-save">Guardar com senha</button><button class="linkbtn danger" id="fr-wipe">Apagar tudo deste navegador</button></div></div>` : ""}`;
+  if ($("#fr-save")) $("#fr-save").onclick = () => { localStorage.setItem("jp-started", "1"); goAuth("register"); };
+  if ($("#fr-wipe")) $("#fr-wipe").onclick = () => { if (confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { local.wipe(); state.me = null; state.profile = null; FR = {}; location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); } };
+  // 1º CV: o melhor da vaga que sai em 1 clique, preparado sozinho só uma vez.
+  let got = null;
+  try { got = await frFirstCv(FR.plan); } catch (e) { if (e?.upgrade) { $("#fr-cv").innerHTML = ""; return showUpgrade(e.message); } console.warn(e); }
+  const cvBox = $("#fr-cv"); if (!cvBox) return;
+  if (!got) { cvBox.innerHTML = `<p class="small muted">Ainda não achei uma vaga boa para o primeiro CV. Abra a busca e escolha uma.</p>`; frActs(null); return; }
+  mark("sw:cv");
+  const { a, job } = got;
+  cvBox.innerHTML = `<button class="fr-cvcard" data-open-app="${a.id}"><span class="ring-mini">${job.match_score || "–"}</span><span><small>Seu primeiro CV, feito para esta vaga</small><b>${esc(job.title)}</b><em>${esc([job.company, job.location].filter(Boolean).join(" · "))}</em></span>${icon("arrow")}</button>`;
+  cvBox.querySelector("[data-open-app]").onclick = () => openApplication(a.id);
+  // O plano não contou nenhuma pronta, mas esta vaga sai pelo StampWise: a frase acompanha o botão.
+  if (!ready && oneClick(job) && $(".fr-sub")) $(".fr-sub").innerHTML = `<span data-n="ready" hidden>0</span>Esta vaga sai pelo StampWise: o formulário é preenchido e enviado com o CV feito para ela.${MOBILE ? " O envio roda no computador, com a extensão do Chrome." : EXT.on ? "" : " Falta só a extensão do Chrome."}`;
+  frActs(got);
+}
+async function frFirstCv(plan) {
+  const firstKey = `jp-firstcv:${state.me?.email || "guest"}`;
+  const p = state.profile;
+  const terms = (plan.terms?.length ? plan.terms : p.targetRoles || []).slice(0, 3);
+  if (!terms.length) return null;
+  const where = plan.fields?.county?.value || homePlaces(p)[0] || "";
+  const prevId = +localStorage.getItem(firstKey);
+  if (prevId) {
+    const a = await api(`/api/applications/${prevId}`).catch(() => null);
+    if (a) return { a, job: a.job };
+  }
+  const r = await turboScan(terms, where);
+  const byExt = new Map(r.jobs.map((j) => [String(j.external_id), j]));
+  const fromBatch = (plan.batch || []).map((b) => byExt.get(String(b.id))).filter(Boolean);
+  const lane = (j) => laneJob(j).lane;
+  const job = fromBatch.find((j) => ["ready", "ext"].includes(lane(j))) || r.jobs.find((j) => ["ready", "ext"].includes(lane(j)) && !offField(j)) || fromBatch[0] || r.jobs[0];
+  if (!job) return null;
+  const a = await api(`/api/jobs/${job.id}/prepare`, { method: "POST" });
+  localStorage.setItem(firstKey, String(a.id));
+  await refreshMe().catch(() => {});
+  return { a: await api(`/api/applications/${a.id}`), job };
+}
+function frActs(got) {
+  const box = $("#fr-acts"); if (!box) return;
+  const ext = EXT.on && EXT.queue && !MOBILE;
+  const oc = got && oneClick(got.job);
+  const p = plan(), more = Math.max(0, Math.min(5, (FR.plan.stats?.readyAfterAll || FR.plan.stats?.matched || 0) - 1));
+  const cost = billing() && !state.me.pro ? ` <small>(usa ${more} de ${p.creditsLeft ?? 0} grátis)</small>` : "";
+  const terms = needTerms() && got ? `<label class="termsln"><input type="checkbox" id="fr-terms"><span>Aceito os <a href="terms.html" target="_blank">termos de uso</a> e a <a href="privacy.html" target="_blank">privacidade</a>.</span></label>` : "";
+  box.innerHTML = `${terms}<div class="row">
+    ${got && oc && ext ? `<button class="btn primary lg" id="fr-send">${icon("send")} Enviar este CV</button>` : ""}
+    ${got && oc && !ext && !MOBILE ? `<a class="btn primary lg" id="fr-ext" href="#/help">${icon("download")} Instalar a extensão e enviar</a>` : ""}
+    ${got && MOBILE ? `<button class="btn primary lg" id="fr-share">${icon("send")} Compartilhar o PDF</button>` : ""}
+    ${got ? `<button class="btn ${oc && (ext || !MOBILE) || MOBILE ? "" : "primary"} lg" id="fr-open">${icon("eye")} Ver o CV</button>` : ""}
+    </div><div class="row fr-more">
+    ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
+    <a class="btn ghost" id="fr-turbo" href="#/${MOBILE ? "search" : "turbo"}">${icon(MOBILE ? "search" : "bolt")} ${MOBILE ? "Ver as vagas" : "Abrir o Modo Turbo"}</a></div>`;
+  const okTerms = () => { if (!$("#fr-terms") || $("#fr-terms").checked) { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; } toast("Marque o aceite dos termos para continuar."); $("#fr-terms").focus(); return false; };
+  if ($("#fr-send")) $("#fr-send").onclick = (e) => { if (okTerms()) busy(e.currentTarget, () => sendApp(got.a)); };
+  if ($("#fr-open")) $("#fr-open").onclick = () => openApplication(got.a.id);
+  if ($("#fr-share")) $("#fr-share").onclick = (e) => { if (okTerms()) busy(e.currentTarget, () => frSharePdf(got.a)); };
+  if ($("#fr-more")) $("#fr-more").onclick = (e) => {
+    if (cost && !confirm(`Preparar mais ${more} CVs usa ${more} das suas candidaturas grátis. Continuar?`)) return;
+    busy(e.currentTarget, async () => {
+      const r = await turboScan((FR.plan.terms || state.profile.targetRoles || []).slice(0, 3), FR.plan.fields?.county?.value || homePlaces(state.profile)[0] || "");
+      const pick = r.jobs.filter((j) => !j.application && !offField(j)).sort((x, y) => (["ready", "ext"].includes(laneJob(y).lane) ? 1 : 0) - (["ready", "ext"].includes(laneJob(x).lane) ? 1 : 0)).slice(0, more);
+      let n = 0;
+      for (const j of pick) { try { await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); n++; e.currentTarget.innerHTML = `<span class="spin"></span> ${n}/${pick.length}`; } catch (x) { if (x?.upgrade) { showUpgrade(x.message); break; } } }
+      await refreshMe().catch(() => {});
+      toast(`${pl(n, "CV pronto", "CVs prontos")}. Estão em Candidaturas.`, false, { action: "Ver", onAction: () => (location.hash = "#/pipeline") });
+    });
+  };
+}
+async function frSharePdf(a) {
+  const E = await cvEngine();
+  const g = E.qualityGate({ profile: state.profile || {}, job: a.job, cv: a.cv_data, letter: null });
+  if (g.blockers.some((x) => PDF_STOP.includes(x.code)) || hasPortuguese(cvPrinted(a.cv_data))) { toast("Antes de compartilhar, corrija o CV: veja o aviso.", true); return openApplication(a.id); }
+  const file = new File([cvPdfBytes(a.cv_data, state.profile || {})], pdfName(state.profile?.personal?.name, "CV"), { type: "application/pdf" });
+  const sh = await shareP;
+  const how = sh?.sendFile ? await sh.sendFile(file, { title: a.job?.title || "CV" }) : (download(file.name, file, "application/pdf"), "downloaded");
+  if (how === "downloaded") toast("PDF baixado.");
+}
+// Modo servidor sem conta: lê e mostra a prévia aqui; nada sobe antes do cadastro.
+async function frServerPreview() {
+  document.body.classList.remove("is-landing");
+  document.body.classList.add("is-flow");
+  app.innerHTML = frStepsHtml();
+  FR.busy = true;
+  try {
+    frStep("open", "on", esc(FR.file.name));
+    let r;
+    try { r = await readCvText(FR.file, (ev) => { if (ev.step === "pages") frStep("open", "on", `${KIND_PT[ev.kind] || "Arquivo"} com ${pl(ev.pages, "página")}`); }); }
+    catch (e) { return frError("open", e); }
+    const sh = await shareP;
+    if (r.upload) {
+      await sh?.keep?.(FR.file).catch(() => {});
+      frStep("open", "done", "Guardado neste navegador");
+    } else {
+      mark("sw:read");
+      frStep("open", "done", `${KIND_PT[r.kind] || "Arquivo"}${r.pages ? ` com ${pl(r.pages, "página")}` : ""}`);
+      frStep("profile", "on");
+      const { heuristicImport } = await import("./heuristic.js");
+      const p = heuristicImport(r.text);
+      FR.preview = p;
+      sessionStorage.setItem("sw-pending-cv", r.text);
+      frStep("profile", "done", `${p.personal?.name ? `${esc(p.personal.name)}: ` : ""}${pl(p.experience?.length || 0, "experiência")}, ${pl(p.skills?.length || 0, "habilidade")}`);
+      mark("sw:profile");
+    }
+    $("#fr-below").innerHTML = `<div class="card fr-gate"><h3>Crie sua conta para ver as vagas e o seu CV.</h3><p class="small muted">Nada foi enviado ainda. O seu CV só vai para o servidor depois do cadastro.</p><button class="btn primary lg" id="fr-signup">Criar conta ${icon("arrow")}</button></div>`;
+    $("#fr-signup").onclick = () => { document.body.classList.remove("is-flow"); goAuth("register"); setTimeout(() => {
+      const n = $("#au-name"), m = $('[data-form="register"] [name=email]');
+      if (n && !n.value && FR.preview?.personal?.name) n.value = FR.preview.personal.name;
+      if (m && !m.value && FR.preview?.personal?.email) m.value = FR.preview.personal.email;
+    }, 350); };
+  } finally { FR.busy = false; }
 }
 
 // ---------- perfil (salva sozinho) ----------
@@ -769,7 +1259,7 @@ async function viewProfile(tab = "base", reload = false) {
     ${ansForm()}
     <p class="tiny muted" style="margin-top:18px">Sempre automáticos: perguntas de diversidade (gênero, etnia, deficiência…) = “prefiro não informar”; receber novidades ou marketing da empresa = “não”.</p>`;
   if (tab === "import") body = `<p style="margin-top:0">Lemos seu CV e preenchemos contato, resumo, experiências, formação e idiomas. Depois é só revisar. O que você já preencheu não é apagado.</p>
-    <div class="row" style="margin-bottom:14px"><label class="btn primary" style="margin:0">${icon("upload")} Enviar CV (PDF ou .txt)<input type="file" id="cvfile" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
+    <div class="row" style="margin-bottom:14px"><label class="btn primary" style="margin:0">${icon("upload")} Enviar CV (PDF ou .txt)<input type="file" id="cvfile" accept="${esc(ACCEPT)}" hidden></label>
       <span class="muted small">ou arraste o arquivo para esta página, ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
     <textarea id="cvtext" rows="12" placeholder="Cole aqui o texto do CV…"></textarea><div class="row" style="margin-top:12px"><button class="btn primary" id="doimport">Ler texto e preencher perfil</button></div>`;
 
@@ -838,9 +1328,7 @@ async function viewProfile(tab = "base", reload = false) {
   if ($("#sample")) $("#sample").onclick = async () => { if (await loadSample()) { history.replaceState(null, "", "#/profile"); viewProfile("base"); } };
   const file = $("#cvfile");
   if (file) {
-    const pick = (f) => busy(file.parentElement, async () => imported(await importFile(f)));
-    file.onchange = () => pick(file.files[0]);
-    dropFile($("main") || app, pick, file.parentElement);
+    file.onchange = () => pickFiles(file.files);
   }
 }
 
@@ -849,6 +1337,8 @@ async function viewProfile(tab = "base", reload = false) {
 // A etiqueta aparece em toda vaga de formulário que a extensão envia; o botão só quando dá para enviar agora
 // (computador com a extensão, respostas prontas e encaixe de 60% ou mais). A checagem de qualidade roda antes de entrar na fila.
 // Plataformas com envio automático ligado hoje (o feed diz: { greenhouse, workable }).
+// Chave de envio por plataforma, como o app entende: Greenhouse ligado até alguém desligar; Workable só se ligado; o resto, não.
+const autoNorm = (a) => new Proxy({}, { get: (_, k) => (k === "greenhouse" ? a?.greenhouse !== false : k === "workable" ? a?.workable === true : false) });
 const autoOn = (ats) => (ats === "greenhouse" ? turbo.auto?.greenhouse !== false : ats === "workable" ? turbo.auto?.workable === true : false);
 const oneClick = (j) => { const ap = j?.apply || {}; return ap.oc === "form" && autoOn(ap.ats) && !ap.mm; };
 async function loadFeedAuto() {
@@ -863,6 +1353,11 @@ async function sendOne(id) {
   if (MOBILE) return toast("O envio automático roda no computador, no Chrome com a extensão do StampWise.");
   const a = await api(`/api/jobs/${id}/prepare`, { method: "POST" });
   await refreshMe().catch(() => {});
+  return sendApp(a);
+}
+// Manda para a fila da extensão uma candidatura já preparada (Turbo, lista de vagas e o momento mágico).
+async function sendApp(a) {
+  if (MOBILE) return toast("O envio automático roda no computador, no Chrome com a extensão do StampWise.");
   const r = await formItem(a);
   if (r.item) {
     const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
@@ -911,7 +1406,7 @@ function bindJobList(root, refresh) {
     const sv = e.target.closest("button[data-save]");
     if (sv) return busy(sv, () => saveJob(+sv.dataset.save));
     const s = e.target.closest("button[data-send]");
-    if (s) return busy(s, async () => { await sendOne(+s.dataset.send); refresh?.(); });
+    if (s) return termsGate(s) && busy(s, async () => { await sendOne(+s.dataset.send); refresh?.(); });
     const b = e.target.closest("button[data-prep]");
     if (b) await busy(b, async () => { const a = await api(`/api/jobs/${b.dataset.prep}/prepare`, { method: "POST" }); await refreshMe(); toast("CV e carta prontos."); openApplication(a.id); refresh?.(); });
   });
@@ -1004,7 +1499,7 @@ const EXT = { on: false, version: "" };
 const extPost = (m) => window.postMessage({ source: "stampwise-app", ...m }, location.origin);
 function extProfile() {
   const pr = state.profile || {}, p = pr.personal || {}, e = (pr.experience || [])[0] || {};
-  return { name: p.name || "", email: p.email && !/@example\./.test(p.email) ? p.email : (state.me?.email || ""), phone: p.phone || "", location: p.location || "",
+  return { name: p.name || "", email: p.email && (!/@example\./.test(p.email) || !state.me?.email) ? p.email : (state.me?.email || p.email || ""), phone: p.phone || "", location: p.location || "",
     linkedin: p.linkedin || "", github: p.github || "", website: p.website || "", visa: pr.ireland?.visaStatus || "", experience: [{ company: e.company || "", role: e.role || "" }] };
 }
 function extSync() { if (EXT.on && state.me && state.profile) extPost({ type: "profile", profile: extProfile() }); }
@@ -1357,13 +1852,14 @@ async function openApplication(id) {
     return b;
   };
   pdfCheck().catch(() => {});
-  if ($("#cvpdf") && LOCAL) $("#cvpdf").onclick = async () => {
+  if ($("#cvpdf") && LOCAL) $("#cvpdf").onclick = async (e) => {
+    if (!termsGate(e.currentTarget)) return;
     if ((await pdfCheck().catch(() => [])).length) return toast("Corrija o CV antes de baixar: veja o aviso acima.", true);
     const blob = new Blob([cvPdfBytes(draft.cv, state.profile || {})], { type: "application/pdf" });
     const u = URL.createObjectURL(blob), link = Object.assign(document.createElement("a"), { href: u, download: pdfName(state.profile?.personal?.name, "CV") });
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
   };
-  if ($("#extfill")) $("#extfill").onclick = (e) => busy(e.target, async () => {
+  if ($("#extfill")) $("#extfill").onclick = (e) => termsGate(e.currentTarget) && busy(e.target, async () => {
     // Abre já (evita o bloqueio de pop-up); a extensão espera os arquivos chegarem e preenche sozinha.
     window.open(j.url, "_blank");
     extSync();
@@ -1509,18 +2005,30 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => ap
 // ---------- conta / meus dados ----------
 async function viewAccount() {
   if (LOCAL) {
+    app.addEventListener("click", function guestAct(e) {
+      if (e.target.closest("#gsave")) { localStorage.setItem("jp-started", "1"); goAuth("register"); }
+      if (e.target.closest("#gwipe") && confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { local.wipe(); state.me = null; state.profile = null; location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); }
+      if (!$("#guestcard")) app.removeEventListener("click", guestAct);
+    });
     layout("account", `<div class="pagehead"><div><span class="eyebrow">Meus dados</span><h1 style="margin-top:6px">Seus dados ficam neste navegador.</h1>
         <p class="sub">Nada vai para servidor nenhum. Faça um backup de vez em quando. Ele também serve para levar tudo para outro computador.</p></div></div>
+      ${state.me.guest ? `<div class="card gold" id="guestcard"><h3>${icon("lock")} Guarde com uma senha</h3><p style="margin-top:0">Você entrou sem conta. Com e-mail e senha, ninguém que usar este navegador abre os seus dados, e você pode ter mais de um perfil aqui.</p><div class="row"><button class="btn primary" id="gsave">Criar senha</button><button class="btn ghost" id="gwipe">Apagar tudo deste navegador</button></div></div>` : ""}
       ${billing() ? `<div class="card gold"><h3>${icon("star")} Plano grátis</h3><p style="margin-top:0">${plan().creditsLeft} de ${plan().freeCredits} candidaturas completas restantes.</p><button class="btn primary" data-upgrade>Conhecer o Pro</button></div>` : ""}
       ${themeCard()}
       ${await alertsCard()}
       <div class="card"><h3>${icon("download")} Backup</h3><p class="small muted" id="stinfo" style="margin:-4px 0 8px"></p><p class="muted" style="margin-top:0">Um arquivo com o perfil, as vagas e as candidaturas.</p>
-        <div class="row"><button class="btn primary" id="bexp">${icon("download")} Baixar backup</button><label class="btn" style="margin:0">${icon("upload")} Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div></div>
+        <div class="row"><button class="btn primary" id="bexp">${icon("download")} Baixar backup</button><label class="btn" style="margin:0">${icon("upload")} Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label><button class="btn ghost" id="btransfer">${icon("laptop")} Levar para o computador</button></div></div>
       <div class="card"><h3>${icon("offline")} Usar sem internet</h3><p class="muted" style="margin-top:0">Baixe a descrição de todas as vagas do feed de hoje (cerca de 1,5 MB). Depois, a busca e o “Preparar CV” funcionam mesmo sem conexão.</p>
         <button class="btn" id="dlall">${icon("download")} Baixar vagas para usar sem internet</button></div>
       <div class="card"><h3>${icon("trash")} Apagar conta</h3><p class="muted" style="margin-top:0">Remove a conta ${esc(state.me.email || "")}, o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar conta e dados</button></div>`);
     bindTheme();
     offline?.storageInfo?.().then((i) => { if (!i || !$("#stinfo")) return; const mb = (kb) => (kb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 }); $("#stinfo").innerHTML = `Espaço usado: ${mb(i.localKB ?? i.usedKB)} MB${i.localPercent != null ? ` (${Math.round(i.localPercent)}% do limite deste navegador)` : ""}.${i.localPercent >= 70 ? " <b>Está quase cheio: baixe um backup e apague vagas antigas.</b>" : ""}`; }).catch(() => {});
+    $("#btransfer").onclick = (e) => busy(e.currentTarget, async () => {
+      const sh = await shareP; if (!sh?.exportTransfer) throw new Error("Não disponível neste navegador.");
+      const { file, code } = await sh.exportTransfer(local.exportData(), { name: state.profile?.personal?.name || "" });
+      openModal(`<h2>${esc(sh.STRINGS.transferButton)}</h2><p class="sub">${esc(sh.STRINGS.transferCodeHelp)}</p><p class="xfer-code" id="xcode">${esc(code)}</p><div class="row"><button class="btn primary" id="xsend">${icon("send")} Enviar o arquivo</button></div>`, { narrow: true, refresh: false });
+      $("#xsend").onclick = (ev) => busy(ev.currentTarget, async () => { const how = await sh.sendFile(file, { title: "StampWise" }); if (how === "downloaded") toast("Arquivo baixado. Mande para você mesmo e solte no StampWise do computador."); });
+    });
     $("#bexp").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
     $("#dlall").onclick = (e) => busy(e.currentTarget, async () => {
       if (!navigator.onLine) throw new Error("Sem internet agora. Tente quando a conexão voltar.");
@@ -1653,6 +2161,8 @@ async function route() {
   try {
     if (view === "dashboard") await viewDashboard();
     else if (view === "start") await viewStart(arg || "1");
+    else if (view === "novo") await viewNovo();
+    else if (view === "pronto") await viewMagic();
     else if (view === "profile") await viewProfile(arg || "base", true);
     else if (view === "search") await viewSearch("job");
     else if (view === "freelance") await viewSearch("freelance");
@@ -1668,18 +2178,26 @@ async function route() {
 }
 window.addEventListener("hashchange", async () => {
   if (!state.me) { const m = authFromHash(); return m ? showAuth(m) : renderLanding(); }
-  if (authFromHash()) return history.replaceState(null, "", "#/dashboard"), route();
+  if (authFromHash()) return state.me.guest ? showAuth(authFromHash()) : (history.replaceState(null, "", "#/dashboard"), route());
+  if (authCtl) { authCtl.destroy(); authCtl = null; document.body.classList.remove("is-auth"); }
   $("#modal").hidden = true; document.body.style.overflow = "";
   await flushSave(); // não perde o que foi digitado no perfil
   route(); window.scrollTo(0, 0);
 });
 
+const boxFile = (box) => box?.file || (box?.text && box.text.trim().length > 50 ? new File([box.text], "cv.txt", { type: "text/plain" }) : null);
 const onboardKey = () => `jp-onboarded:${state.me?.email || ""}`;
 async function boot() {
   app.classList.remove("prerendered"); // a cópia pronta da página inicial (para buscadores) sai de cena aqui
   const wanted = authFromHash();
+  // Arquivo que chegou de fora (Compartilhar do Android, "Abrir com" no PC): vai direto para a leitura.
+  const sh = await shareP;
+  sh?.onIncomingFile?.((f, info) => handleIncoming(f, info));
+  if (sh?.inboxFailed?.()) toast(sh.STRINGS.shareFailed, true);
+  const inbox = sh?.hasInbox ? await sh.hasInbox().catch(() => false) : false;
   if (LOCAL) {
     state.config = { priceLabel: SITE.priceLabel, contactEmail: SITE.contactEmail, freeCredits: SITE.freeCredits ?? 3 };
+    if (!local.signedIn() && inbox && !wanted) local.startGuest();
     if (!local.signedIn()) {
       if (wanted) return showAuth(wanted);
       if (!localStorage.getItem("jp-started") && (!location.hash || location.hash === "#/")) return renderLanding();
@@ -1689,8 +2207,20 @@ async function boot() {
   } else {
     state.config ??= await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
     try { state.me = await api("/api/me?soft"); } catch { state.me = null; }
-    if (!state.me) return wanted ? showAuth(wanted) : renderLanding();
+    if (!state.me) {
+      if (inbox && !wanted) { const box = await sh.takeInbox(); const f = boxFile(box); if (f) return handleIncoming(f, { source: box.source }); }
+      return wanted ? showAuth(wanted) : renderLanding();
+    }
     state.profile = await api("/api/profile");
+  }
+  // CV lido antes do cadastro (modo servidor) ou arquivo compartilhado: continua a leitura com a conta.
+  const pend = sessionStorage.getItem("sw-pending-cv");
+  const box = !pend && sh?.takeInbox ? await sh.takeInbox().catch(() => null) : null;
+  if (pend || boxFile(box)) {
+    sessionStorage.removeItem("sw-pending-cv");
+    FR = { text: pend || "", file: pend ? null : boxFile(box), source: box?.source || "drop", prev: !profileEmpty(state.profile) ? structuredClone(state.profile) : null };
+    history.replaceState(null, "", "#/novo");
+    return route();
   }
   if (!location.hash || location.hash === "#/" || wanted) history.replaceState(null, "", profileEmpty(state.profile) && !localStorage.getItem(onboardKey()) ? "#/start" : "#/dashboard");
   await route();
@@ -1716,7 +2246,17 @@ function startOffline() {
     });
   }).catch(() => {});
 }
-boot().finally(() => setTimeout(startOffline, 0));
+boot().finally(() => { setTimeout(startOffline, 0); setTimeout(warmReader, 900); });
+// Deixa o leitor de CV guardado (o service worker guarda o que passa por vendor/): soltar o CV funciona sem internet depois.
+function warmReader() {
+  if (!LOCAL) return;
+  const go = () => {
+    ["./cv-file.js", "./vendor/unpdf/index.mjs", "./vendor/unpdf/pdfjs.mjs", "./firstrun.js", "./share.js"].forEach((u) => import(u).catch(() => {}));
+    // O índice do feed: o plano da primeira vez e a busca usam o mesmo arquivo (o service worker guarda).
+    IXP ||= fetch("feed/index.json").then((r) => (r.ok ? r.json() : Promise.reject(new Error("feed")))).catch(() => (IXP = null, null));
+  };
+  (window.requestIdleCallback || setTimeout)(go);
+}
 // Fechar a aba ou trocar de app no celular: grava o que foi digitado no perfil.
 addEventListener("pagehide", () => { flushSave(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
@@ -1810,9 +2350,9 @@ function laneJob(j) {
   if (ap.oc !== "form" || !autoAts) {
     return { lane: "out", why: ap.ats === "lever" ? "O site da vaga exige captcha" : ap.ats === "greenhouse" ? "Pergunta própria da empresa que só você pode responder" : ap.ats ? "Formulário que o StampWise ainda não envia sozinho" : j.apply_email ? "Pede o CV por e-mail (envio automático só na versão com servidor)" : "Candidatura no site da empresa, com cadastro" };
   }
-  if (turbo.autoOn === false || turbo.auto?.[ap.ats] === false) return { lane: "out", why: "Envio automático pausado pelo StampWise (manutenção)" };
-  const needs = (ap.need || []).filter((k) => !OC.hasAnswer(k, A));
-  if (needs.length) return { lane: "needs", needs };
+  // A mesma regra do plano da primeira vez (src/firstrun.js): OC.laneOf. Assim os números batem entre as telas.
+  const L = OC.laneOf({ ...ap, apply_email: null }, { answers: A, ext: true, auto: autoNorm(turbo.autoOn === false ? { greenhouse: false } : turbo.auto) });
+  if (!L.ok) return L.needs?.length ? { lane: "needs", needs: L.needs } : { lane: "out", why: "Envio automático pausado pelo StampWise (manutenção)" };
   if (!EXT.on || !EXT.queue) return { lane: "ext", via: "form" };
   return { lane: "ready", via: "form" };
 }
@@ -1869,7 +2409,7 @@ function turboPick() {
   $("#tall").onclick = () => { turboSelectDefault(); turboPick(); };
   $("#tnone").onclick = () => { turbo.sel.clear(); turboPick(); };
   $("#tback").onclick = () => turboAnalyze();
-  $("#tgen").onclick = () => turboGenerate();
+  $("#tgen").onclick = (e) => termsGate(e.currentTarget) && turboGenerate();
   sync();
 }
 // Perguntas que faltam, uma por tela. Sim/Não e escolhas são um toque e já passam para a próxima.

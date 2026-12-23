@@ -91,7 +91,19 @@ async function hashPw(password, salt) {
 }
 const normEmail = (e) => String(e || "").trim().toLowerCase();
 export const signedIn = () => Boolean(session());
-export const hasAccounts = () => Object.keys(accounts()).length > 0;
+// Convidado: conta sem senha criada quando a pessoa solta o CV antes de se cadastrar. Os dados ficam só neste navegador.
+const isGuest = (id) => Boolean(id && accounts()[id]?.guest);
+export const hasAccounts = () => Object.values(accounts()).some((a) => !a.guest);
+export const guestSession = () => isGuest(session());
+export function startGuest() {
+  if (session()) return { ok: true, existing: true };
+  const all = accounts(), id = `guest-${crypto.randomUUID()}`;
+  all[id] = { guest: true, name: "", created_at: now() };
+  setAccounts(all);
+  localStorage.setItem(SESSION, id); tabEmail = id;
+  db = load(); save(); persistStorage();
+  return { ok: true };
+}
 export const hasLegacyData = () => Boolean(localStorage.getItem(KEY));
 
 function load() {
@@ -113,6 +125,9 @@ async function register(b) {
   if (String(b?.password || "").length < 8) throw err("A senha precisa de pelo menos 8 caracteres");
   const all = accounts();
   if (all[email]) throw err("Já existe uma conta com este e-mail neste navegador. Entre com ela.");
+  // Quem começou como convidado leva o que já fez para a conta nova.
+  const g = session();
+  if (isGuest(g)) { const d = localStorage.getItem(dataKey(g)); if (d) put(dataKey(email), d); delete all[g]; localStorage.removeItem(dataKey(g)); }
   const salt = crypto.randomUUID();
   const first = !Object.keys(all).length;
   all[email] = { name, salt, hash: await hashPw(b.password, salt), created_at: now() };
@@ -310,7 +325,7 @@ const routes = [
     if (!sessionConflict()) localStorage.removeItem(SESSION);
     tabEmail = null; db = load(); return { ok: true };
   }],
-  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || accounts()[session()]?.name || "você", email: session(), aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "", newJobs: newJobs() })],
+  ["GET", /^\/api\/me$/, () => ({ id: 1, name: db.profile.personal.name || accounts()[session()]?.name || "você", email: isGuest(session()) ? "" : session(), guest: isGuest(session()), aiEnabled: false, ghostDays: GHOST_DAYS, followupDays: FOLLOWUP_DAYS, hasAccess: true, pro: !LIMITED, plan: plan(), billing: LIMITED, isAdmin: false, local: true, priceLabel: SITE.priceLabel || "", newJobs: newJobs() })],
   ["GET", /^\/api\/autopilot$/, () => autopilotOf()],
   ["PUT", /^\/api\/autopilot$/, (b) => {
     const cur = autopilotOf();
@@ -337,7 +352,7 @@ const routes = [
     merged.skills = [...(cur.skills || []), ...p.skills.filter((x) => !known.has(x.name.toLowerCase()))];
     merged.personal = { ...cur.personal }; for (const [k, v] of Object.entries(p.personal || {})) merged.personal[k] = keep(v, cur.personal?.[k]);
     merged.ireland = { ...cur.ireland, ...(p.ireland || {}) };
-    return { mode: "heuristic", profile: merged };
+    return { mode: "heuristic", profile: merged, hints: p.hints || null };
   }],
   ["GET", /^\/api\/sources$/, async () => {
     const i = await feedInfo();
