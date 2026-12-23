@@ -1,5 +1,14 @@
 // Lógica sem IA, pura (sem dependências): roda no servidor Node e no navegador (versão GitHub Pages).
-// ---------- Heurística local ----------
+// O anúncio é lido por seção (requisitos pesam mais que o texto institucional) e o perfil vira um índice de provas:
+// o CV e a carta só usam o que o perfil prova, reorganizado e com ajustes seguros de texto (nada inventado).
+import { TERM, FAMILY_NOUN, IMPLIES, PT_TITLES, LANG_PT, LEVEL_PT, isPortuguese } from "./lexicon.js";
+import {
+  analyzeJob, indexProfile, evidenceOf, findTerms, familyOf, titleSim, yearsIn, normaliseBullet, startsWithVerb, hasNumber, hasResult,
+  fixDateText, roleSpan, estimatePages, lintText, verifyClaims, hashStr, lower, words, detectVisa, enRole,
+} from "./jobtext.js";
+export { detectVisa } from "./jobtext.js";
+
+// ---------- Dicionário antigo (usado na importação de CV) ----------
 export const SKILL_DICT = [
   "javascript","typescript","react","angular","vue","node","node.js","express","next.js","python","django","flask","fastapi",
   "java","spring","kotlin","c#",".net","go","golang","rust","php","laravel","ruby","rails","swift","ios","android","flutter",
@@ -19,113 +28,274 @@ export const hasTerm = (text, term) => {
   const esc = term.replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
   return new RegExp(`(^|[^a-z0-9])${esc}([^a-z0-9]|$)`, "i").test(text);
 };
-
-function profileTerms(p) {
-  const bag = new Set();
-  (p.skills || []).forEach((s) => bag.add(norm(s.name || s)));
-  (p.experience || []).forEach((e) => (e.tech || []).forEach((t) => bag.add(norm(t))));
-  (p.projects || []).forEach((pr) => (pr.tech || []).forEach((t) => bag.add(norm(t))));
-  (p.knowledgeBank || []).forEach((k) => (k.tags || []).forEach((t) => bag.add(norm(t))));
-  const corpus = norm(JSON.stringify(p));
-  SKILL_DICT.forEach((t) => hasTerm(corpus, t) && bag.add(t));
-  bag.delete("");
-  return bag;
-}
-
-function jobTerms(job) {
-  const text = norm(`${job.title} ${job.description}`);
-  return new Set(SKILL_DICT.filter((t) => hasTerm(text, t)));
-}
-
-export function detectVisa(text) {
-  const t = norm(text);
-  if (/(no|not|unable to|cannot|can't|do not|don't|won't) (currently )?(offer|provide|support)?( (visa|work permit|employment permit))? ?sponsor/.test(t)
-    || /sponsorship (is )?(not |un)available/.test(t)
-    || /must (already )?(have|hold|be eligible|possess)[^.]{0,40}(right|permission|eligib|entitle|authori[sz]ed|permit)[^.]{0,20}work/.test(t)
-    || /(must|need to|required to) be (legally )?(eligible|entitled|authori[sz]ed) to work/.test(t)
-    || /(valid|full) (right|permission|eligibility) to work in (ireland|the eu|the eea|europe)/.test(t)
-    || /(stamp 4|eu\/eea (citizen|passport))[^.]{0,20}(required|only|essential)/.test(t)) return 0;
-  if (/(visa|work permit|employment permit) sponsorship (is )?(available|provided|offered|possible)|will sponsor|happy to sponsor|can sponsor|critical skills employment permit|work permit (support|provided|sponsorship)|relocation and visa support/.test(t)) return 1;
-  return null;
-}
-
-export function heuristicMatch(profile, job) {
-  const pt = profileTerms(profile);
-  const jt = jobTerms(job);
-  const jobText = norm(`${job.title} ${job.description}`);
-  const matched = [...jt].filter((t) => pt.has(t) || [...pt].some((x) => x.length > 2 && hasTerm(t, x)));
-  const missing = [...jt].filter((t) => !matched.includes(t));
-  // Título: sobreposição com cargos-alvo / cargos anteriores
-  const roles = [...(profile.targetRoles || []), ...(profile.experience || []).map((e) => e.role)].map(norm);
-  const titleHit = roles.some((r) => r && r.split(/\s+/).filter((w) => w.length > 3).some((w) => hasTerm(norm(job.title), w)));
-  // Com poucas competências detectadas, a nota puxa para o meio: 2 de 2 não é o mesmo que 12 de 12.
-  const conf = Math.min(1, jt.size / 8);
-  const base = jt.size ? (matched.length / jt.size) * conf + 0.4 * (1 - conf) : 0.4;
-  let score = Math.round(base * 78 + (titleHit ? 20 : 0));
-  if (!jt.size && titleHit) score = 70;
-  const v = detectVisa(jobText);
-  const visa = profile.ireland?.visaStatus;
-  if ((visa === "needs_sponsorship" || visa === "stamp3") && v === 0) score = Math.min(score, 15);
-  const partTime = /part[- ]?time|\b([4-9]|1\d|20) ?(h|hrs|hours)\b|weekend|flexible hours|casual/.test(jobText);
-  const fullTime = /full[- ]?time|\b(3[5-9]|40) ?(h|hrs|hours)\b|permanent/.test(jobText);
-  if (visa === "stamp2") score += partTime ? 8 : fullTime ? -12 : 0;
-  return {
-    match_score: Math.max(0, Math.min(98, score)),
-    keywords_matched: matched,
-    keywords_missing: missing,
-    visa_sponsorship: v === 1 ? "yes" : v === 0 ? "no" : "unknown",
-    seniority: /senior|lead|principal|head of/i.test(job.title) ? "senior" : /junior|graduate|entry|intern/i.test(job.title) ? "junior" : "mid",
-    hours: partTime ? "part_time" : fullTime ? "full_time" : "unknown",
-    summary: `${matched.length} de ${jt.size} competências detectadas na vaga aparecem no seu perfil.${visa === "stamp2" && fullTime && !partTime ? " A vaga parece ser de tempo integral: com Stamp 2, confirme se aceitam até 20h por semana nas aulas." : ""}`,
-  };
-}
-
 export function scoreText(text, terms) {
   const t = norm(text);
   return terms.reduce((n, k) => n + (hasTerm(t, k) ? 1 : 0), 0);
 }
+const TEXT = (x) => (typeof x === "string" ? x : x?.name || x?.text || "");
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+const lowerFirst = (s) => (s && !/^[A-Z]{2}/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const list = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+const article = (w) => (/^(hour|honest|heir|mba|msc|sql|seo|faq|nhs)/i.test(w) ? "an" : /^(uni|use|eu|one)/i.test(w) ? "a" : /^[aeio]/i.test(w) ? "an" : "a");
+const coName = (c) => String(c || "").replace(/\s*\(([^)]*)\)\s*$/, "").trim();
+const coDescriptor = (c) => (String(c || "").match(/\(([^)]{2,30})\)\s*$/)?.[1] || "").trim();
+// "Aramark (Avoca)" → "Avoca"; "Primark / Penneys" → "Primark".
+const brand = (c) => { const s = String(c || ""); const m = s.match(/\(([^)]+)\)\s*$/); return (m ? m[1] : s.split(/\s+\/\s+/)[0]).trim(); };
 
-export function heuristicTailor(profile, job) {
-  const m = heuristicMatch(profile, job);
-  const terms = [...m.keywords_matched];
-  const p = profile;
-  const bankHits = (p.knowledgeBank || [])
-    .map((k) => ({ k, s: scoreText(`${k.text} ${(k.tags || []).join(" ")}`, terms) }))
-    .filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.k.text);
+// Termos da vaga + competências do perfil fora da taxonomia (ex.: "Gainsight") citadas no anúncio.
+function jobTerms(profile, A, P) {
+  const out = A.terms.map((t) => ({ ...t, has: evidenceOf(P, t.id).has }));
+  const W = { req: 1, resp: 0.6, nice: 0.35, intro: A.hasHeadings ? 0.2 : 1 };
+  for (const s of profile.skills || []) {
+    const name = TEXT(s).trim();
+    if (!name || name.length > 40 || findTerms(name).size || isPortuguese(name)) continue;
+    const re = new RegExp(`(?<![a-z0-9])${escRe(lower(name))}(?![a-z0-9])`, "i");
+    for (const sec of ["req", "resp", "nice", "intro"]) {
+      const line = A.sections[sec].find((l) => re.test(l));
+      if (line) { out.push({ id: `free:${lower(name)}`, label: name, phrase: name, kind: "tool", weight: W[sec], required: sec === "req", where: [sec], line, has: 0.6 }); break; }
+    }
+  }
+  return out.sort((a, b) => b.weight - a.weight);
+}
 
-  const experience = (p.experience || []).map((e, i) => {
-    const pool = [...(e.bullets || []), ...(e.hidden || [])];
-    const ranked = pool.map((b, idx) => ({ b, s: scoreText(b, terms) * 10 - idx })).sort((a, b) => b.s - a.s);
+// ---------- Encaixe ----------
+export function heuristicMatch(profile, job, ctx = {}) {
+  profile = profile || {};
+  const A = ctx.A || analyzeJob(job), P = ctx.P || indexProfile(profile);
+  const terms = jobTerms(profile, A, P);
+  const den = terms.reduce((n, t) => n + t.weight, 0), num = terms.reduce((n, t) => n + t.weight * t.has, 0);
+  const conf = Math.min(1, den / 4);
+  const coverage = den ? num / den : 0.5;
+  const cov = coverage * conf + 0.5 * (1 - conf);
+  // Cargo: família do título da vaga x famílias do perfil (cargos-alvo e experiências).
+  let title = 0;
+  for (const [f, w] of P.families) title = Math.max(title, titleSim(A.family, f) * w);
+  if (!A.family || !P.families.size) {
+    const roles = [...(profile.targetRoles || []), ...(profile.experience || []).map((e) => e.role)].map(lower);
+    const hit = roles.some((r) => r && r.split(/\s+/).filter((w) => w.length > 3).some((w) => hasTerm(lower(A.cleanTitle), w)));
+    title = Math.max(title, hit ? 0.8 : 0.15);
+  }
+  const yrs = yearsIn(P, { fam: A.family });
+  const yearsFit = A.yearsMin ? Math.max(0, Math.min(1, yrs.years / A.yearsMin)) : 0.8;
+  const visa = profile.ireland?.visaStatus;
+  const stamp2Clash = visa === "stamp2" && A.hours.kind === "full_time" && !A.studentsOk;
+  let score = Math.round(100 * (0.5 * cov + 0.3 * title + 0.12 * yearsFit + 0.08 * (stamp2Clash ? 0 : 1)));
+  const blockers = [];
+  const speaks = (l) => P.languages.some((x) => lower(x.name).trim() === l && x.professional);
+  const languages_missing = A.languages.filter((x) => x.req === 2 && !(x.anyOf ? x.anyOf.some(speaks) : speaks(x.lang))).map((x) => (x.anyOf ? x.anyOf.join(" / ") : x.lang));
+  if (languages_missing.length) { score = Math.min(score, 20); blockers.push("language"); }
+  if ((visa === "needs_sponsorship" || visa === "stamp3") && A.visa === 0) { score = Math.min(score, 15); blockers.push("visa"); }
+  if (stamp2Clash) { score -= 12; blockers.push("stamp2_hours"); }
+  else if (visa === "stamp2" && A.hours.kind === "part_time") score += 6;
+  const lead = P.terms.has("leadership");
+  if ((A.seniority === "senior" || A.seniority === "lead") && yearsIn(P, {}).years < 3 && !lead) score -= 10;
+  // Área diferente do perfil não passa de 50; cargo de diretoria sem nenhum cargo de gestão no perfil perde 15.
+  const otherArea = title < 0.5;
+  if (otherArea) score = Math.min(score, 50);
+  const exec = /\b(head of|director|vp|vice president|chief)\b/i.test(A.title);
+  if (exec && !(profile.experience || []).some((e) => /manager|head|director|lead|supervisor|gerente|coordenador|coordinator/i.test(e.role || ""))) score -= 15;
+  const matched = terms.filter((t) => t.has >= 0.5);
+  const missing = terms.filter((t) => t.has < 0.5 && t.kind !== "soft" && (t.required || t.weight >= 0.6));
+  const sum = `${matched.length} de ${terms.length} competências que a vaga pede aparecem no seu perfil.`;
+  const extra = [
+    languages_missing.length ? ` A vaga exige ${languages_missing.map(cap).join(", ")} fluente.` : "",
+    otherArea ? " O cargo é de uma área diferente da sua." : "",
+    stamp2Clash ? " A vaga parece ser de tempo integral: com Stamp 2, confirme se aceitam até 20h por semana nas aulas." : "",
+    A.yearsMin && yrs.exact && yrs.years < A.yearsMin ? ` Pede ${A.yearsMin}+ anos; seu perfil mostra cerca de ${Math.floor(yrs.years)}.` : "",
+  ].join("");
+  return {
+    match_score: Math.max(0, Math.min(98, score)),
+    keywords_matched: matched.slice(0, 12).map((t) => t.label),
+    keywords_missing: missing.slice(0, 8).map((t) => t.label),
+    visa_sponsorship: A.visa === 1 ? "yes" : A.visa === 0 ? "no" : "unknown",
+    seniority: A.seniority === "lead" ? "senior" : A.seniority,
+    hours: A.hours.kind,
+    summary: sum + extra,
+    // Campos novos (opcionais para quem consome)
+    family: A.family, title_fit: Math.round(title * 100) / 100, coverage: Math.round(coverage * 100) / 100,
+    years: { need: A.yearsMin, have: yrs.years, exact: yrs.exact }, languages_missing, blockers,
+    required_missing: missing.filter((t) => t.required).map((t) => t.label),
+  };
+}
+
+// ---------- CV sob medida ----------
+const ACTIVITY = /volunt|community|associa|club|church|igreja|event|projeto|project|charity|ngo|ong\b/i;
+function cleanLanguages(langs) {
+  return (langs || []).map((l) => {
+    const name0 = typeof l === "string" ? l.replace(/\s*\(.*$/, "") : l.name || "", level0 = typeof l === "string" ? (l.match(/\((.*)\)/)?.[1] || "") : l.level || "";
+    const name = LANG_PT[lower(name0).trim()] || name0.trim();
+    const level = LEVEL_PT[lower(level0).trim()] || level0.trim();
+    return { name, level };
+  }).filter((l) => l.name);
+}
+const langLine = (l) => (l.level ? `${l.name} (${l.level.replace(/\s*\(\s*/g, ", ").replace(/\)/g, "")})` : l.name);
+
+export function heuristicTailor(profile, job, ctx = {}) {
+  const p = profile || {};
+  const P = ctx.P || indexProfile(p);
+  const A = job ? ctx.A || analyzeJob(job) : null;
+  const m = A ? heuristicMatch(p, job, { A, P }) : null;
+  const terms = A ? jobTerms(p, A, P) : [];
+  const weight = new Map(terms.map((t) => [t.id, t.weight]));
+  const free = terms.filter((t) => t.id.startsWith("free:"));
+  const blockers = new Set(), advice = [], changes = [];
+  const rel = (text) => {
+    if (!A) return 0;
+    let r = 0;
+    for (const [id] of findTerms(text)) r += weight.get(id) || 0;
+    for (const f of free) if (lower(text).includes(lower(f.label))) r += f.weight;
+    return r;
+  };
+  const score = (b) => rel(b) + 0.35 * (hasNumber(b) ? 1 : 0) + 0.2 * (startsWithVerb(b) ? 1 : 0) + 0.15 * (hasResult(b) ? 1 : 0) - 0.2 * (words(b).length > 32 ? 1 : 0);
+  const ptFound = [];
+
+  // Experiências em ordem cronológica inversa (quando todas têm data).
+  const exp0 = (p.experience || []).map((e, i) => ({ e, i, span: roleSpan(e) }));
+  const sorted = exp0.every((x) => x.span.b !== null) ? [...exp0].sort((x, y) => y.span.b - x.span.b || (y.span.a ?? 0) - (x.span.a ?? 0)) : exp0;
+  const pools = sorted.map(({ e, i, span }) => {
+    const current = span.current;
+    const pool = [];
+    const take = (b, kind, k) => {
+      const n = normaliseBullet(b, { current });
+      if (!n.text) return;
+      if (isPortuguese(n.text)) { ptFound.push(`experience.${i}.${kind}.${k}`); return; }
+      if (n.changed.length) changes.push({ path: `experience.${i}.${kind}.${k}`, kinds: n.changed });
+      pool.push({ text: n.text, kind, k, s: score(n.text), r: rel(n.text) });
+    };
+    (e.bullets || []).forEach((b, k) => take(b, "bullets", k));
+    if (A) (e.hidden || []).forEach((b, k) => take(b, "hidden", k));
+    return { e, i, span, pool: A ? pool.filter((x) => x.kind === "bullets" || x.r > 0) : pool };
+  });
+  const recent = pools.filter((x) => x.span.current || (x.span.endedMonthsAgo ?? 0) < 36 || x.span.b === null);
+  const top3 = (x) => [...x.pool].sort((a, b) => b.s - a.s).slice(0, 3).reduce((n, y) => n + y.r, 0);
+  const best = A ? [...recent].sort((x, y) => top3(y) - top3(x))[0] : pools[0];
+  const experience = pools.map((x) => {
+    const old = (x.span.endedMonthsAgo ?? 0) > 120;
+    const sim = A ? titleSim(A.family, familyOf(x.e.role)) : 1;
+    const n = x === best ? 6 : old ? (A ? 1 : 2) : A ? (sim >= 1 ? 4 : sim >= 0.6 ? 3 : 2) : 4;
+    const ranked = A ? x.pool.map((y, idx) => ({ ...y, idx })).sort((a, b) => b.s - a.s || a.idx - b.idx) : x.pool;
+    let role = String(x.e.role || "").trim();
+    // Cargo em português com tradução conhecida: usa o equivalente irlandês mais próximo da vaga.
+    const to = enRole(role, A?.family);
+    if (to) {
+      changes.push({ kind: "title_translated", from: role, to, path: `experience.${x.i}.role` });
+      role = to;
+    } else if (role && isPortuguese(role)) ptFound.push(`experience.${x.i}.role`);
     return {
-      company: e.company || "", role: e.role || "", location: e.location || "", start: e.start || "", end: e.end || "Present",
-      bullets: ranked.slice(0, i === 0 ? 6 : 4).map((x) => x.b),
+      company: x.e.company || "", role, location: x.e.location || "", start: fixDateText(x.e.start || ""), end: fixDateText(x.e.end || "") || (x.e.start ? "Present" : ""),
+      bullets: ranked.slice(0, n).map((y) => y.text),
     };
   });
-  if (bankHits.length && experience[0]) experience[0].bullets.push(...bankHits.slice(0, 2));
 
-  const allSkills = (p.skills || []).map((s) => s.name || s);
-  const skills = [...allSkills].sort((a, b) => scoreText(b, terms) - scoreText(a, terms));
-  const projects = (p.projects || [])
-    .map((pr) => ({ pr, s: scoreText(`${pr.description} ${(pr.tech || []).join(" ")}`, terms) }))
-    .sort((a, b) => b.s - a.s).slice(0, 3)
+  // “Fora do CV”: atividades viram seção própria; nunca entram num emprego que não é delas.
+  const additional = A ? (p.knowledgeBank || []).filter((k) => k.text && ACTIVITY.test(k.text) && !isPortuguese(k.text))
+    .map((k) => ({ k, r: rel(`${k.text} ${(k.tags || []).join(", ")}`) })).filter((x) => x.r > 0).sort((a, b) => b.r - a.r).slice(0, 2)
+    .map(({ k }) => ({ title: "", text: normaliseBullet(k.text).text })) : [];
+
+  // Competências: as que a vaga pede e o perfil prova primeiro, com a grafia da pessoa.
+  const own = (p.skills || []).map(TEXT).map((s) => s.trim()).filter((s) => s && s.length <= 40);
+  own.filter(isPortuguese).forEach((s) => ptFound.push(`skills:${s}`));
+  const ownEn = own.filter((s) => !isPortuguese(s));
+  const ownIds = ownEn.map((s) => [...findTerms(s).keys()]);
+  const kindOf = (s, ids) => (ids.length ? TERM[ids[0]].kind : "tool");
+  const skills = [];
+  const push = (s) => { if (s && !skills.some((x) => lower(x) === lower(s))) skills.push(s); };
+  if (A) for (const t of terms) {
+    if (t.has < 0.5 || t.kind === "lang" || t.kind === "cert" || (t.kind === "soft" && !t.where.includes("req"))) continue;
+    if (t.id.startsWith("free:")) { push(t.label); continue; }
+    const k = ownIds.findIndex((ids) => ids.includes(t.id));
+    if (k >= 0) push(ownEn[k]);
+    else if ((P.terms.get(t.id) || []).some((e) => ["bullet", "hidden", "bank", "project", "tech"].includes(e.kind)) && !["hospitality", "retail"].includes(t.id)) push(t.label);
+  }
+  ownEn.forEach((s, k) => { const kd = kindOf(s, ownIds[k]); if (kd !== "soft" && kd !== "lang") push(s); });
+  let softLeft = A ? 1 : 3;
+  ownEn.forEach((s, k) => { if (kindOf(s, ownIds[k]) === "soft" && softLeft-- > 0) push(s); });
+  const skillsOut = skills.slice(0, A ? 14 : 16);
+
+  // Família que o CV vai “vender”: a da vaga se a pessoa tem, senão a mais forte dela.
+  const fams = [...P.families.entries()].sort((a, b) => b[1] - a[1]);
+  const fam = A && A.family && [...P.families.keys()].some((f) => titleSim(A.family, f) >= 0.6) ? ([...P.families.keys()].includes(A.family) ? A.family : fams.find(([f]) => titleSim(A.family, f) >= 0.6)[0]) : fams[0]?.[0] || null;
+  const engRole = (experience.find((e) => e.role && !isPortuguese(e.role)) || {}).role || "";
+
+  let headline = String(p.personal?.headline || "").trim();
+  if (isPortuguese(headline)) { ptFound.push("personal.headline"); headline = ""; }
+  if (A && headline) { const hf = familyOf(headline); if (hf && A.family && titleSim(A.family, hf) < 0.6) headline = ""; }
+  if (!headline) headline = fam && skillsOut.length >= 2 ? `${FAMILY_NOUN[fam]} | ${skillsOut.slice(0, 2).join(" · ")}` : engRole || (p.targetRoles || []).find((r) => !isPortuguese(r)) || "";
+
+  // Resumo: o da pessoa quando está em inglês e fala da área; senão, montado só com fatos.
+  const allow = [];
+  const sumOwn = String(p.summary || "").trim();
+  let summary = sumOwn;
+  const ownOk = sumOwn && !isPortuguese(sumOwn) && words(sumOwn).length >= 20 && words(sumOwn).length <= 110
+    && !lintText(sumOwn, { kind: "cv" }).some((f) => f.severity === "medium" || f.severity === "blocker")
+    && (!A || [...findTerms(sumOwn).keys()].some((id) => weight.has(id)) || familyOf(sumOwn) === A.family);
+  if (sumOwn && isPortuguese(sumOwn)) ptFound.push("summary");
+  if (!ownOk) {
+    const y = yearsIn(P, { fam, strict: true });
+    const N = y.exact ? Math.floor(y.years) : 0;
+    if (N >= 1) allow.push(N);
+    const descs = [...new Set(pools.filter((x) => !fam || titleSim(fam, familyOf(x.e.role)) >= 0.6).map((x) => coDescriptor(x.e.company)).filter((d) => d && !isPortuguese(d)))].slice(0, 2);
+    const noun = fam ? `${FAMILY_NOUN[fam]} professional` : engRole ? cap(engRole) : "Professional";
+    const s1 = N >= 1 ? `${noun} with ${N} year${N > 1 ? "s" : ""}' experience${descs.length ? ` in ${list(descs)}` : ""}.` : `${noun}${descs.length ? ` with experience in ${list(descs)}` : ""}.`;
+    const hard = skillsOut.filter((s) => { const ids = [...findTerms(s).keys()]; return !ids.length || (!["soft", "lang"].includes(TERM[ids[0]].kind) && !["hospitality", "retail"].includes(ids[0])); }).slice(0, 3);
+    const s2 = hard.length >= 2 ? `Hands-on with ${list(hard)}.` : "";
+    let s3 = "";
+    for (const x of experience) {
+      const b = x.bullets.find((b) => hasNumber(b) && startsWithVerb(b) === "past" && (!A || rel(b) > 0));
+      if (b) { s3 = `At ${coName(x.company) || "my last job"}, ${lowerFirst(b)}.`; break; }
+    }
+    const langs = cleanLanguages(p.languages).filter((l) => l.level);
+    const s4 = langs.length >= 2 ? `Languages: ${list(langs.map(langLine))}.` : "";
+    summary = [s1, s2, s3, s4].filter(Boolean).join(" ");
+  }
+
+  const projects = (p.projects || []).filter((pr) => !isPortuguese(pr.description || ""))
+    .map((pr, idx) => ({ pr, idx, s: rel(`${pr.name} ${pr.description} ${(pr.tech || []).join(" ")}`) }))
+    .sort((a, b) => b.s - a.s || a.idx - b.idx).slice(0, 3)
     .map(({ pr }) => ({ name: pr.name || "", description: pr.description || "", link: pr.link || "" }));
+  const education = (p.education || []).map((e) => ({ school: e.school || "", degree: e.degree || "", start: fixDateText(e.start || ""), end: fixDateText(e.end || "") }));
+  education.forEach((e, k) => { if (isPortuguese(e.degree)) ptFound.push(`education.${k}.degree`); });
+  const certifications = (p.certifications || []).map(TEXT).filter(Boolean);
+  certifications.forEach((c, k) => { if (isPortuguese(c)) ptFound.push(`certifications.${k}`); });
+  const languages = cleanLanguages(p.languages).map(langLine);
 
+  const cv = { headline, summary, skills: skillsOut, experience, projects, education, certifications, languages, additional };
+  // Máximo de 2 páginas: corta primeiro dos empregos mais antigos.
+  for (let guard = 0; estimatePages(cv) > 2 && guard < 60; guard++) {
+    const victim = [...cv.experience].reverse().find((e) => e.bullets.length > 1);
+    if (victim) victim.bullets.pop();
+    else if (cv.projects.length) cv.projects.pop();
+    else if (cv.additional.length) cv.additional.pop();
+    else break;
+  }
+
+  if (ptFound.length) {
+    blockers.add("pt_text");
+    const roles = ptFound.filter((x) => /\.role$/.test(x)).map((x) => p.experience[+x.split(".")[1]]?.role);
+    advice.push(`Há texto em português no perfil (${ptFound.length} ${ptFound.length > 1 ? "trechos" : "trecho"}). Ele ficou fora do CV ou precisa ser traduzido antes do envio.`);
+    for (const r of roles) { const opt = PT_TITLES.find(([re]) => re.test(String(r).trim()))?.[1]; if (opt) advice.push(`Cargo “${r}”: em inglês use ${opt.map((o) => `“${o}”`).join(" ou ")}.`); }
+  }
+  // Perguntas “você tem?” para o que a vaga pede e o perfil só sugere.
+  const declined = new Set(p.declined || []);
+  const prompts = [];
+  if (A) for (const t of terms.filter((t) => t.has < 0.5 && (t.required || t.weight >= 0.6) && IMPLIES[t.id] && !declined.has(t.id))) {
+    const hint = (p.experience || []).flatMap((e, i) => [`${e.role} ${e.company}`, ...(e.bullets || []), ...(e.hidden || [])].map((s) => ({ s, i }))).find(({ s }) => IMPLIES[t.id].test(s));
+    if (!hint) continue;
+    prompts.push({ term: t.id, label: t.label, question_pt: `A vaga pede ${t.label}. Você tem experiência com isso? Vimos no seu perfil: “${hint.s.slice(0, 90)}”.`,
+      evidence_hint: hint.s, add: { to: "knowledgeBank", text_en: t.label, tags: [lower(t.label)] } });
+  }
+  if (m) {
+    if (m.languages_missing.length) advice.push(`A vaga exige ${m.languages_missing.map(cap).join(", ")} fluente. Sem isso, a candidatura dificilmente avança.`);
+    if (m.keywords_missing.length) advice.push(`A vaga pede: ${m.keywords_missing.join(", ")}. Se você tem experiência real com isso, adicione no perfil (aba “Fora do CV”) e gere de novo.`);
+    if (!m.keywords_missing.length && !m.languages_missing.length) advice.push("O CV cobre o que a vaga pede. Revise o resumo e baixe o PDF.");
+  }
+  const check = verifyClaims(cv, p, { job, allowNumbers: allow, P });
+  if (!check.ok) blockers.add("claims");
   return {
-    // Título honesto: o seu, não o da vaga (evita parecer que você já ocupa o cargo).
-    headline: p.personal?.headline || (p.experience || [])[0]?.role || (p.targetRoles || [])[0] || "",
-    summary: p.summary || "",
-    skills: skills.slice(0, 16),
-    experience,
-    projects,
-    education: (p.education || []).map((e) => ({ school: e.school || "", degree: e.degree || "", start: e.start || "", end: e.end || "" })),
-    certifications: p.certifications || [],
-    languages: (p.languages || []).map((l) => (typeof l === "string" ? l : l.level ? `${l.name} (${l.level})` : l.name)).filter(Boolean),
-    keywords_matched: m.keywords_matched,
-    keywords_missing: m.keywords_missing,
-    match_score: m.match_score,
-    advice: m.keywords_missing.length
-      ? [`A vaga cita: ${m.keywords_missing.join(", ")}. Se você tem experiência real com isso, adicione no perfil (aba “Fora do CV”) e gere de novo.`]
-      : ["O CV cobre as principais palavras da vaga. Revise o resumo e baixe o PDF."],
+    ...cv,
+    keywords_matched: m?.keywords_matched || [], keywords_missing: m?.keywords_missing || [], match_score: m?.match_score ?? 0,
+    advice, coverage: m?.coverage ?? null, prompts, blockers: [...blockers], changes, family: A?.family || fam || null, claims: check.issues,
   };
 }
 
@@ -140,31 +310,96 @@ export function workRightsLine(visa) {
   }[visa] || "";
 }
 
-export function heuristicLetter(profile, job) {
-  const name = profile.personal?.name || "";
-  const top = (profile.experience || [])[0];
-  const m = heuristicMatch(profile, job);
-  // Pontos fortes: habilidades do perfil que a vaga cita primeiro; nunca o próprio cargo da vaga.
-  const title = norm(job.title || ""), seen = new Set();
-  const skills = (profile.skills || []).map((s) => String(s.name || s).trim()).filter(Boolean);
-  const strengths = [...skills.filter((k) => m.keywords_matched.some((t) => hasTerm(norm(k), t) || hasTerm(t, norm(k)))), ...skills]
-    .filter((k) => !hasTerm(title, norm(k)) && !seen.has(norm(k)) && seen.add(norm(k))).slice(0, 3).map((k) => (/^[A-Z][a-z]/.test(k) && !/^[A-Z]{2}/.test(k) ? k[0].toLowerCase() + k.slice(1) : k));
-  const highlight = (top?.bullets?.[0] || "").trim().replace(/\.$/, "");
-  const summary = (profile.summary || "").trim();
-  const firstPerson = /^(i|i'm|i am|my)\b/i.test(summary);
-  const where = profile.personal?.location || "Ireland";
-  const rights = workRightsLine(profile.ireland?.visaStatus);
-  const paras = [
-    `I am writing to apply for the ${job.title} position${job.company ? " at " + job.company : ""}.${top?.role ? ` I currently work${top.end && !/present|current|now/i.test(top.end) ? "ed" : ""} as ${top.role}${top.company ? " at " + top.company : ""}${highlight ? ", where one of my main results was: " + highlight : ""}.` : ""}`,
-    firstPerson ? summary : strengths.length ? `I would bring hands-on experience with ${strengths.length > 1 ? strengths.slice(0, -1).join(", ") + " and " + strengths.at(-1) : strengths[0]}, and I am quick to learn the way a new team works.` : "",
-    `I am based in ${where}.${rights ? " " + rights : ""} I would welcome the chance to talk about how I can help your team, and I am available for an interview at your convenience.`,
-  ].filter(Boolean);
+// ---------- Carta ----------
+// Partes da carta (também usadas nas respostas de triagem): ponte “a vaga pede X → eu fiz Y”, sempre com fatos do perfil.
+export function letterParts(profile, job, ctx = {}) {
+  const p = profile || {};
+  const P = ctx.P || indexProfile(p), A = ctx.A || analyzeJob(job);
+  const h = hashStr(job?.external_id || job?.id || `${job?.title}|${job?.company}`);
+  const co = brand(job?.company), title = A.cleanTitle || job?.title || "";
+  const exp = p.experience || [];
+  const spans = exp.map((e) => roleSpan(e));
+  const latestIdx = exp.length ? spans.map((s, i) => [s, i]).sort((a, b) => (b[0].b ?? -1) - (a[0].b ?? -1))[0][1] : -1;
+  const roleTxt = (r) => (/[A-Z]{2}/.test(r) ? r : lower(r));
+  const opener = [
+    `I'd like to apply for the ${title} role${co ? ` at ${co}` : ""}.`,
+    `I'm applying for the ${title} position${co ? ` at ${co}` : ""}.`,
+    `Please accept my application for the ${title} role${co ? ` at ${co}` : ""}.`,
+  ][h % 3];
+  let intro = "";
+  if (latestIdx >= 0) {
+    const e = exp[latestIdx], s = spans[latestIdx];
+    const d = coDescriptor(e.company), city = String(e.location || "").split(",")[0].trim();
+    const er = isPortuguese(e.role || "") ? enRole(e.role, A.family) : e.role;
+    if (er) {
+      const r = roleTxt(er.trim());
+      const at = `${coName(e.company) ? ` at ${coName(e.company)}` : ""}${d && !isPortuguese(d) ? `, a ${d} company` : ""}${city && !isPortuguese(city) ? ` in ${city}` : ""}`;
+      intro = s.current ? `I currently work as ${article(r)} ${r}${at}.`
+        : `Most recently I worked as ${article(r)} ${r}${at}${e.start ? ` (${String(e.start).match(/\d{4}/)?.[0] || e.start}–${String(e.end).match(/\d{4}/)?.[0] || e.end})` : ""}.`;
+    }
+  }
+  // Ponte: o que a vaga mais pede x a melhor prova do perfil (frase começando com verbo).
+  const proofs = [], used = new Set();
+  const core = (t) => t.weight * (t.required ? 1.2 : 1) * (TERM[t.id]?.fams.includes(A.family) ? 1.3 : 1);
+  for (const t of A.terms.filter((t) => t.kind !== "soft" && t.kind !== "lang").sort((a, b) => core(b) - core(a))) {
+    if (proofs.length >= 2) break;
+    const ev = (P.terms.get(t.id) || []).filter((e) => (e.kind === "bullet" || e.kind === "hidden") && !used.has(e.text) && !isPortuguese(e.text))
+      .sort((a, b) => b.recency - a.recency || (hasNumber(b.text) ? 1 : 0) - (hasNumber(a.text) ? 1 : 0));
+    for (const e of ev) {
+      const cur = spans[e.role]?.current;
+      const n = normaliseBullet(e.text, { current: cur }).text;
+      if (!startsWithVerb(n)) continue;
+      used.add(e.text);
+      proofs.push({ term: t, clause: lowerFirst(n), role: e.role, current: cur });
+      break;
+    }
+  }
+  const bridge = [];
+  if (proofs.length) {
+    const [a, b] = proofs, ea = exp[a.role], c1 = coName(ea.company) || "my last job";
+    const v = h % 3 === 1 && !a.current ? 0 : h % 3;
+    bridge.push([
+      `You mention ${a.term.phrase} as a key part of the role. At ${c1}, I ${a.clause}.`,
+      `${cap(a.term.phrase)} is central to this role, and it's a big part of my work at ${c1}: I ${a.clause}.`,
+      `The ad asks for ${a.term.phrase}. In my ${roleTxt((isPortuguese(ea.role || "") ? enRole(ea.role, A.family) : ea.role) || "last")} job at ${c1}, I ${a.clause}.`,
+    ][v === 2 && (!ea.role || (isPortuguese(ea.role) && !enRole(ea.role))) ? 0 : v]);
+    if (b) bridge.push(`I also ${b.clause}${b.role !== a.role && coName(exp[b.role].company) ? ` at ${coName(exp[b.role].company)}` : ""}.`);
+  } else {
+    const has = A.terms.filter((t) => t.kind !== "soft" && t.kind !== "lang" && evidenceOf(P, t.id).has >= 0.85).slice(0, 3).map((t) => t.phrase);
+    if (has.length) bridge.push(`My experience covers ${list(has)}.`);
+  }
+  // Logística: idiomas, direito ao trabalho, horas (Stamp 2), início, onde mora. Só o que é verdade.
+  const logistics = [];
+  const langs = cleanLanguages(p.languages).filter((l) => l.level);
+  if (langs.length >= 2 && (/(language|speak|fluen|portuguese|spanish|bilingual)/i.test(job?.description || "") || ["support", "cs", "retail", "hosp_front", "sales"].includes(A.family)))
+    logistics.push(`I speak ${list(langs.map((l) => `${l.name} (${l.level.replace(/^(native|nativo|fluent|advanced|intermediate|basic)$/i, (x) => lower(x)).replace(/\s*\(\s*/g, ", ").replace(/\)/g, "")})`))}.`);
+  const visa = p.ireland?.visaStatus;
+  if (visa === "stamp2" && A.hours.kind === "part_time" && A.hours.perWeek && A.hours.perWeek <= 20)
+    logistics.push(`I'm a student on Stamp 2, so I can work up to 20 hours a week during term and up to 40 hours during holidays; the ${A.hours.perWeek} hours a week in this role fit within that.`);
+  else if (workRightsLine(visa)) logistics.push(workRightsLine(visa));
+  const av = String(p.ireland?.availableFrom || "").trim();
+  if (/immediate|imediat|^now$|agora|right away/i.test(av)) logistics.push("I can start immediately.");
+  else if (av && !/notice|aviso|week|semana|month|m[eê]s/i.test(av) && !isPortuguese(av)) logistics.push(`I'm available from ${av}.`);
+  const home = String(p.personal?.location || "").replace(/,?\s*ireland$/i, "").trim();
+  const homeCity = lower(home.split(/[\s,]+/)[0] || "");
+  if (home && homeCity.length > 2 && lower(A.location).includes(homeCity)) logistics.push(`I live in ${home}.`);
+  const close = [
+    "Thank you for considering my application. I'd be glad to talk about the role.",
+    "I'd welcome the chance to discuss the role, and thank you for your time.",
+    "I'd be happy to talk further. Thank you for considering my application.",
+  ][(h >>> 3) % 3];
+  return { opener, intro, bridge, logistics, close, title, company: co, proofs };
+}
+
+export function heuristicLetter(profile, job, ctx = {}) {
+  const name = profile?.personal?.name || "";
+  const L = letterParts(profile, job, ctx);
+  const paras = [[L.opener, L.intro].filter(Boolean).join(" "), L.bridge.join(" "), L.logistics.join(" "), L.close].filter(Boolean);
   return {
-    subject: `Application: ${job.title}${job.company ? " - " + job.company : ""}${name ? " - " + name : ""}`,
+    subject: `Application: ${L.title}${name ? ` – ${name}` : ""}`,
     body: `Dear Hiring Manager,\n\n${paras.join("\n\n")}\n\nKind regards,\n${name}`,
   };
 }
-
 
 // Lê um CV em texto (vindo de PDF ou colado) e monta o perfil mestre, sem IA:
 // contato no topo, seções por título (inglês e português), cargos com datas, bullets, formação, idiomas.

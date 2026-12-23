@@ -144,6 +144,7 @@ export function cvPdfBytes(cv, profile) {
     }
   }
   if (cv.projects?.length) { h2("Projects"); for (const pr of cv.projects) { d.para([{ t: pr.name || "", bold: true }, { t: pr.link ? ` — ${pr.link}` : "" }]); if (pr.description) d.para(pr.description, { color: SOFT }); } }
+  if (cv.additional?.length) { h2("Volunteering & Other Experience"); for (const x of cv.additional) { if (x.title) d.para([{ t: x.title, bold: true }]); if (x.text) d.para(x.text, { color: SOFT }); } }
   if (cv.education?.length) { h2("Education"); for (const e of cv.education) d.para([{ t: e.degree || "", bold: true }, { t: ` — ${e.school || ""}${e.start || e.end ? ` (${[e.start, e.end].filter(Boolean).join(" – ")})` : ""}` }]); }
   if (cv.certifications?.length) { h2("Certifications"); for (const c of cv.certifications) d.para(`•  ${c}`, { indent: 8 }); }
   if (cv.languages?.length) { h2("Languages"); d.para(cv.languages.map((l) => (typeof l === "string" ? l : l.level ? `${l.name} (${l.level})` : l.name)).join("  ·  ")); }

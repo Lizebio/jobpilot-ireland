@@ -5,6 +5,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicInterviewPrep } from "./heuristic.js";
+import { analyzeJob, indexProfile, lintText, verifyClaims, estimatePages } from "./jobtext.js";
+import { isPortuguese } from "./lexicon.js";
+import { reviewCV } from "./review.js";
+import { answerQuestion, classifyQuestion } from "./answers.js";
 export { heuristicMatch, detectVisa } from "./heuristic.js";
 
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
@@ -31,6 +35,7 @@ export const TailoredCV = z.object({
   education: z.array(z.object({ school: z.string(), degree: z.string(), start: z.string(), end: z.string() })),
   certifications: z.array(z.string()),
   languages: z.array(z.string()),
+  additional: z.array(z.object({ title: z.string(), text: z.string() })),
   keywords_matched: z.array(z.string()),
   keywords_missing: z.array(z.string()),
   match_score: z.number(),
@@ -65,7 +70,10 @@ const ProfileOut = z.object({
 const SYSTEM = `You are an expert CV writer and recruiter for the Irish job market (Dublin, Cork, Galway, Limerick and remote-from-Ireland roles).
 Irish CV conventions: 2 pages max, no photo, no date of birth, no marital status, no PPSN; reverse-chronological; Irish/UK English spelling ("organise", "optimise"); achievement-oriented bullets with numbers where the source gives them; ATS-friendly plain structure.
 HARD RULE - honesty: you may select, reorder, merge and reword ONLY facts present in the candidate's master profile and knowledge bank. Never invent employers, titles, dates, degrees, certifications, metrics or skills. If the job asks for something the candidate lacks, list it in keywords_missing and give advice; do not add it to the CV.
-The knowledge bank holds real things the candidate knows/did that never made it onto a CV: surface the relevant ones into bullets, skills or projects when they fit the job.`;
+The knowledge bank holds real things the candidate knows/did that never made it onto a CV: surface the relevant ones into skills, projects or "additional" (volunteering / other experience) when they fit the job. Never put a knowledge-bank item under an employer it did not happen at.
+Numbers: use only numbers that appear in the profile; never round up, never add a percentage the profile does not give.
+Style: bullets start with a past-tense action verb (present tense only for the current job), no "I", no "Responsible for", 8-25 words, one idea each. Everything you write goes to Irish employers: English only, translate any Portuguese text from the profile faithfully (job titles to their usual Irish/UK equivalent, e.g. "Atendente" -> "Customer Service Assistant", "Vendedor" -> "Sales Assistant").
+Banned phrases (clichés recruiters skip): "I am passionate about", "rock star", "ninja", "perfect candidate", "team player", "hard-working", "go-getter", "think outside the box", "results-driven", "dynamic", "leverage", "spearheaded", "orchestrated", "fostered", "honed", "adept", "seamlessly", "robust", "cutting-edge", "synergy", "To whom it may concern".`;
 
 const aiError = (msg) => Object.assign(new Error(msg), { status: 502 });
 
@@ -114,17 +122,53 @@ export async function analyzeMatch(profile, job) {
   return { ...out, mode: "ai" };
 }
 
+// Leitura da vaga feita pelo motor local: dá à IA o que realmente pesa (requisitos x boilerplate).
+function jobHints(job) {
+  const A = analyzeJob(job || {});
+  const req = A.terms.filter((t) => t.required).map((t) => t.label), other = A.terms.filter((t) => !t.required && t.weight >= 0.5).map((t) => t.label);
+  return `<job_analysis>
+Role family: ${A.family || "unknown"}; seniority: ${A.seniority}; years asked: ${A.yearsMin ?? "not stated"}
+Required: ${req.join(", ") || "-"}
+Also mentioned: ${other.slice(0, 12).join(", ") || "-"}
+Languages required: ${A.languages.filter((l) => l.req === 2).map((l) => l.lang || l.anyOf?.join("/")).join(", ") || "-"}
+</job_analysis>`;
+}
+// Confere a saída da IA: nada inventado, nada em português, no máximo 2 páginas. Itens com problema saem.
+export function checkAICV(cv, profile, job) {
+  const P = indexProfile(profile);
+  const problems = [];
+  const bad = (txt) => isPortuguese(txt) || !verifyClaims(String(txt), profile, { job, P }).ok;
+  for (const e of cv.experience || []) {
+    const before = e.bullets.length;
+    e.bullets = e.bullets.filter((b) => !bad(b));
+    if (e.bullets.length < before) problems.push(`${before - e.bullets.length} item(ns) removido(s) em ${e.role}`);
+  }
+  cv.additional = (cv.additional || []).filter((a) => !bad(a.text));
+  if (cv.summary && bad(cv.summary)) problems.push("summary");
+  if (estimatePages(cv) > 2.05) problems.push("pages");
+  return problems;
+}
+
 export async function tailorCV(profile, job) {
-  if (!client) return { cv: heuristicTailor(profile, job), mode: "heuristic" };
-  const cv = await structured(TailoredCV, `${profileBlock(profile)}\n${jobBlock(job)}
-Write the tailored CV for THIS job, in English. Pick the most relevant experience bullets (also from each experience's "hidden" list and the knowledge bank), rewrite them to mirror the job's language where truthful, order skills by relevance, keep it within 2 pages. "advice" must be in Brazilian Portuguese: concrete tips for this application (gaps, what to emphasise in interview).`);
-  return { cv, mode: "ai" };
+  const base = heuristicTailor(profile, job);
+  if (!client) return { cv: base, mode: "heuristic" };
+  const cv = await structured(TailoredCV, `${profileBlock(profile)}\n${jobBlock(job)}\n${jobHints(job)}
+Write the tailored CV for THIS job, in English. Pick the most relevant experience bullets (also from each experience's "hidden" list), rewrite them to mirror the job's language where truthful, order skills by relevance (required ones first, only skills the profile proves), keep it within 2 pages. Older or unrelated jobs get 1-2 bullets. "advice" must be in Brazilian Portuguese: concrete tips for this application (gaps, what to emphasise in interview).`);
+  const problems = checkAICV(cv, profile, job);
+  // Resumo inventado ou CV longo demais: usa o do motor local (sempre verificável).
+  if (problems.includes("summary")) cv.summary = base.summary;
+  if (problems.includes("pages") || !(cv.experience || []).some((e) => e.bullets.length)) return { cv: base, mode: "heuristic", fallback: problems };
+  return { cv: { ...cv, coverage: base.coverage, prompts: base.prompts, blockers: base.blockers, family: base.family }, mode: "ai", checks: problems };
 }
 
 export async function coverLetter(profile, job, cv) {
   if (!client) return { ...heuristicLetter(profile, job), mode: "heuristic" };
   const out = await structured(LetterOut, `${profileBlock(profile)}\n${jobBlock(job)}\n<tailored_cv>${JSON.stringify(cv)}</tailored_cv>
-Write a concise cover letter in English (max 250 words, Irish business tone, no clichés like "I am passionate"), referencing 2-3 concrete facts from the profile that match the job. State work-permission status only if the candidate has one (visa status: ${profile.ireland?.visaStatus || "unknown"}).`);
+Write a concise cover letter in English (150-250 words, plain Irish business tone): "Dear Hiring Manager," then one line on the role and what you do now; one paragraph linking the job's top 1-2 requirements to concrete facts (with their real numbers) from the profile; one short paragraph with languages, work permission and availability; a one-line close; "Kind regards," and the name. Don't repeat the CV, don't flatter the company, no clichés. State work-permission status only if the candidate has one (visa status: ${profile.ireland?.visaStatus || "unknown"}). Subject: "Application: <job title> – <candidate name>".`);
+  // Carta com fato inventado, português ou clichê forte: usa a carta do motor local.
+  const lint = lintText(out.body, { kind: "letter", job });
+  const claims = verifyClaims(out.body, profile, { job });
+  if (!claims.ok || lint.some((f) => f.severity === "high")) return { ...heuristicLetter(profile, job), mode: "heuristic", fallback: [...claims.issues.map((i) => i.token), ...lint.filter((f) => f.severity === "high").map((f) => f.excerpt || f.id)] };
   return { ...out, mode: "ai" };
 }
 
@@ -151,4 +195,48 @@ export async function interviewPrep(profile, job) {
   const out = await structured(PrepOut, `${profileBlock(profile)}\n${jobBlock(job)}
 Prepare this candidate for the interview for THIS job in Ireland. Give 8-10 likely questions (in English, as the interviewer would ask them), mixing competency/behavioural, technical for the role, motivation and Irish-specific ones (right to work given visa status "${profile.ireland?.visaStatus || "unknown"}", notice period, salary in EUR). For each: "why" (why they ask it) and "answer_tips" with a concrete STAR outline built ONLY from real facts in the profile/knowledge bank. "why", "answer_tips" and "tips" in Brazilian Portuguese; "questions_to_ask" (3-4 smart questions for the candidate to ask) in English.`);
   return { ...out, mode: "ai" };
+}
+
+// ---------- Avaliação do CV com IA (opcional): a nota é sempre do motor local; a IA só sugere reescritas verificadas ----------
+const RewritesOut = z.object({ rewrites: z.array(z.object({ path: z.string(), text: z.string() })), summary_pt: z.string() });
+export async function reviewCVSmart(input, opts = {}) {
+  const review = reviewCV(input, opts);
+  if (!client || !input.profile) return { ...review, ai: false };
+  const weak = review.findings.filter((f) => f.path && /^experience\.\d+\.bullets\.\d+$/.test(f.path) && /^(imp|eng)\./.test(f.id)).slice(0, 8);
+  if (!weak.length) return { ...review, ai: false };
+  const list = weak.map((f) => `${f.path}: ${f.excerpt}`).join("\n");
+  let out;
+  try {
+    out = await structured(RewritesOut, `${profileBlock(input.profile)}\n<weak_bullets>\n${list}\n</weak_bullets>
+Rewrite each weak bullet for an Irish CV: action verb first, keep the same facts, use only numbers already in the profile (if none, don't add any), 8-25 words, English. Return one rewrite per path. summary_pt: 1-2 frases em português do Brasil dizendo o que mais melhora este CV.`, "low");
+  } catch { return { ...review, ai: false }; }
+  const P = indexProfile(input.profile);
+  for (const r of out.rewrites) {
+    const f = weak.find((x) => x.path === r.path);
+    if (!f || isPortuguese(r.text) || !verifyClaims(r.text, input.profile, { P }).ok) continue;
+    f.suggestion = r.text;
+    f.ai = true;
+    f.autofix = { id: `ai:${r.path}`, path: r.path, from: f.excerpt, to: r.text, kind: "ai_rewrite" };
+  }
+  return { ...review, ai: true, ai_summary_pt: out.summary_pt };
+}
+
+// ---------- Respostas de formulário com IA (só quando o motor local não sabe; sempre verificadas) ----------
+export async function answerQuestionSmart(question, profile, job, letter) {
+  const local = answerQuestion(question, profile, job, letter);
+  if (local || !client) return local;
+  const q = typeof question === "string" ? { label: question } : question;
+  const cls = classifyQuestion(q.label, q);
+  if (cls.owner === "form" || ["metrics", "cover_letter"].includes(cls.kind)) return null;
+  const options = (q.options || []).map((o) => (typeof o === "string" ? o : o.label));
+  const schema = z.object({ answer: options.length ? z.enum([...options, "UNKNOWN"]) : z.string(), grounded: z.boolean() });
+  let out;
+  try {
+    out = await structured(schema, `${profileBlock(profile)}\n${jobBlock(job)}
+Answer this application-form question for the candidate, in English, in at most 3 sentences, using ONLY facts from the profile. If the profile does not clearly answer it, answer "UNKNOWN" and grounded=false.
+Question: ${q.label}${options.length ? `\nOptions: ${options.join(" | ")}` : ""}`, "low");
+  } catch { return null; }
+  if (!out.grounded || out.answer === "UNKNOWN" || !out.answer) return null;
+  if (!options.length && (isPortuguese(out.answer) || !verifyClaims(out.answer, profile, { job }).ok || lintText(out.answer, { kind: "answer" }).some((f) => f.severity === "high"))) return null;
+  return { answer: out.answer, source: "cv", confidence: "medium", kind: cls.kind, ai: true };
 }

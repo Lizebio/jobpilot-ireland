@@ -60,6 +60,7 @@ ${sec("Professional Experience", (cv.experience || []).filter((e) => e.bullets?.
 <div class="meta">${e.start ? `${esc(e.start)} – ${esc(e.end || "Present")}` : esc(e.end)}</div></div>
 <ul>${(e.bullets || []).map((b) => `<li>${esc(b)}</li>`).join("")}</ul></div>`).join(""))}
 ${sec("Projects", (cv.projects || []).map((pr) => `<div class="item"><span class="role">${esc(pr.name)}</span>${pr.link ? ` — ${link(pr.link)}` : ""}<div>${esc(pr.description)}</div></div>`).join(""))}
+${sec("Volunteering & Other Experience", (cv.additional || []).map((x) => `<div class="item"><span class="role">${esc(x.title)}</span><div>${esc(x.text)}</div></div>`).join(""))}
 ${sec("Education", (cv.education || []).map((e) => `<div class="item row"><div><span class="role">${esc(e.degree)}</span> — ${esc(e.school)}</div><div class="meta">${esc(e.start)}${e.start || e.end ? " – " : ""}${esc(e.end)}</div></div>`).join(""))}
 ${sec("Certifications", cv.certifications?.length ? `<ul>${cv.certifications.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : "")}
 ${sec("Languages", cv.languages?.length ? `<p style="margin:0">${cv.languages.map(esc).join(" · ")}</p>` : "")}

@@ -18,7 +18,7 @@ test("detecta sponsorship de visto", () => {
 test("match maior para vagas alinhadas ao perfil", () => {
   const a = heuristicMatch(profile, dev), b = heuristicMatch(profile, barista);
   assert.ok(a.match_score > b.match_score, `${a.match_score} > ${b.match_score}`);
-  assert.ok(a.keywords_matched.includes("react"));
+  assert.ok(a.keywords_matched.some((k) => k.toLowerCase() === "react"), a.keywords_matched.join(", "));
 });
 
 test("quem precisa de sponsorship tem match baixo em vaga que exige permissão", () => {
