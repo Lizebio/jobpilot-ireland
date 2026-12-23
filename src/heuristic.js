@@ -1,10 +1,10 @@
 // Lógica sem IA, pura (sem dependências): roda no servidor Node e no navegador (versão GitHub Pages).
 // O anúncio é lido por seção (requisitos pesam mais que o texto institucional) e o perfil vira um índice de provas:
 // o CV e a carta só usam o que o perfil prova, reorganizado e com ajustes seguros de texto (nada inventado).
-import { TERM, FAMILY_NOUN, IMPLIES, PT_TITLES, LANG_PT, LEVEL_PT, isPortuguese } from "./lexicon.js";
+import { TERM, FAMILY_NOUN, IMPLIES, PT_TITLES, PT_DEGREES, PT_SKILLS, LANG_PT, LEVEL_PT, VERBS, PAST_TO_PRESENT, isPortuguese } from "./lexicon.js";
 import {
   analyzeJob, indexProfile, evidenceOf, findTerms, familyOf, titleSim, yearsIn, normaliseBullet, startsWithVerb, hasNumber, hasResult,
-  fixDateText, roleSpan, estimatePages, lintText, verifyClaims, hashStr, lower, words, detectVisa, enRole,
+  fixDateText, roleSpan, estimatePages, lintText, verifyClaims, hashStr, lower, words, detectVisa, enRole, fixWords, normaliseText, careerYears, aiStyle,
 } from "./jobtext.js";
 export { detectVisa } from "./jobtext.js";
 
@@ -35,7 +35,7 @@ export function scoreText(text, terms) {
 const TEXT = (x) => (typeof x === "string" ? x : x?.name || x?.text || "");
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
-const lowerFirst = (s) => (s && !/^[A-Z]{2}/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const lowerFirst = (s) => (s && !/^([A-Z]{2}|I\b|I')/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 const list = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 const article = (w) => (/^(hour|honest|heir|mba|msc|sql|seo|faq|nhs)/i.test(w) ? "an" : /^(uni|use|eu|one)/i.test(w) ? "a" : /^[aeio]/i.test(w) ? "an" : "a");
 const coName = (c) => String(c || "").replace(/\s*\(([^)]*)\)\s*$/, "").trim();
@@ -87,12 +87,27 @@ export function heuristicMatch(profile, job, ctx = {}) {
   if (languages_missing.length) { score = Math.min(score, 20); blockers.push("language"); }
   if ((visa === "needs_sponsorship" || visa === "stamp3") && A.visa === 0) { score = Math.min(score, 15); blockers.push("visa"); }
   if (stamp2Clash) { score -= 12; blockers.push("stamp2_hours"); }
-  else if (visa === "stamp2" && A.hours.kind === "part_time") score += 6;
+  else if (visa === "stamp2" && A.hours.kind === "part_time") score += 10;
+  else if (visa === "stamp2" && A.hours.kind !== "part_time" && !A.studentsOk) score -= 4;
+  // Senioridade: vaga sênior/gestão para quem é estudante ou tem pouca experiência.
   const lead = P.terms.has("leadership");
-  if ((A.seniority === "senior" || A.seniority === "lead") && yearsIn(P, {}).years < 3 && !lead) score -= 10;
-  // Área diferente do perfil não passa de 50; cargo de diretoria sem nenhum cargo de gestão no perfil perde 15.
-  const otherArea = title < 0.5;
-  if (otherArea) score = Math.min(score, 50);
+  const totalYears = yearsIn(P, {}).years;
+  const managedBefore = (profile.experience || []).some((e) => /manager|head|director|lead|supervisor|gerente|coordenador|coordinator|chefe|encarregad/i.test(e.role || ""));
+  const mgrTitle = /\b(manager|head|director|lead|principal)\b/i.test(A.cleanTitle || A.title || "") && !/\b(account|customer success|success|community|social media|office|project|case|store|shift|assistant|duty) manager\b/i.test(A.cleanTitle || A.title || "");
+  const student = visa === "stamp2";
+  let seniorityGap = false;
+  if ((A.seniority === "senior" || A.seniority === "lead") && totalYears < 3 && !lead) { score -= student ? 22 : 15; seniorityGap = true; }
+  else if (mgrTitle && !managedBefore && (student || totalYears < 3)) { score -= student ? 25 : 15; seniorityGap = true; }
+  // Inglês: vaga pede inglês fluente/profissional e o perfil mostra nível intermediário ou básico.
+  const eng = P.languages.find((l) => /^(english|inglês|ingles)$/i.test(String(l.name).trim()));
+  const weakEnglish = eng && eng.known && !eng.professional;
+  const needsEnglish = /(fluent|fluency|excellent|strong|native|business|professional|outstanding|superb|advanced|exceptional)[^.\n]{0,40}\benglish\b|\benglish\b[^.\n]{0,25}(fluen|c1|c2|native|proficien)|communication skills/i.test(job?.description || "")
+    || ["cs", "support", "sales", "office", "hr", "legal", "marketing", "tech", "data", "finance"].includes(A.family);
+  if (weakEnglish && needsEnglish) { score -= ["cs", "support", "sales", "office", "hr", "legal", "marketing"].includes(A.family) ? 20 : 12; blockers.push("english_level"); }
+  // Área diferente do perfil não passa de 50 (e bloqueia o envio automático); um trabalho fora do CV na mesma área conta.
+  const bankFit = (profile.knowledgeBank || []).some((k) => { const f = familyOf(k.text || ""); return f && A.family && !/volunt/i.test(k.text) && titleSim(A.family, f) >= 0.6; });
+  const otherArea = title < 0.5 && !bankFit;
+  if (otherArea) { score = Math.min(score, 50); if (A.family || title < 0.3) blockers.push("off_field"); }
   const exec = /\b(head of|director|vp|vice president|chief)\b/i.test(A.title);
   if (exec && !(profile.experience || []).some((e) => /manager|head|director|lead|supervisor|gerente|coordenador|coordinator/i.test(e.role || ""))) score -= 15;
   const matched = terms.filter((t) => t.has >= 0.5);
@@ -101,6 +116,8 @@ export function heuristicMatch(profile, job, ctx = {}) {
   const extra = [
     languages_missing.length ? ` A vaga exige ${languages_missing.map(cap).join(", ")} fluente.` : "",
     otherArea ? " O cargo é de uma área diferente da sua." : "",
+    seniorityGap ? " A vaga é para um nível acima da sua experiência atual." : "",
+    weakEnglish && needsEnglish ? " A vaga pede inglês fluente e seu perfil mostra nível intermediário." : "",
     stamp2Clash ? " A vaga parece ser de tempo integral: com Stamp 2, confirme se aceitam até 20h por semana nas aulas." : "",
     A.yearsMin && yrs.exact && yrs.years < A.yearsMin ? ` Pede ${A.yearsMin}+ anos; seu perfil mostra cerca de ${Math.floor(yrs.years)}.` : "",
   ].join("");
@@ -114,22 +131,86 @@ export function heuristicMatch(profile, job, ctx = {}) {
     summary: sum + extra,
     // Campos novos (opcionais para quem consome)
     family: A.family, title_fit: Math.round(title * 100) / 100, coverage: Math.round(coverage * 100) / 100,
-    years: { need: A.yearsMin, have: yrs.years, exact: yrs.exact }, languages_missing, blockers,
+    years: { need: A.yearsMin, have: yrs.years, exact: yrs.exact }, languages_missing, blockers, seniority_gap: seniorityGap,
     required_missing: missing.filter((t) => t.required).map((t) => t.label),
   };
 }
 
 // ---------- CV sob medida ----------
 const ACTIVITY = /volunt|community|associa|club|church|igreja|event|projeto|project|charity|ngo|ong\b/i;
+// Nível do idioma em português → inglês, palavra por palavra ("intermediário (B1)" → "Intermediate (B1)").
+const levelEn = (lv) => {
+  const t = String(lv || "").trim();
+  if (LEVEL_PT[lower(t)]) return LEVEL_PT[lower(t)];
+  return t.split(/(\s+|[(),/])/).map((w) => LEVEL_PT[lower(w)] || w).join("");
+};
 function cleanLanguages(langs) {
   return (langs || []).map((l) => {
     const name0 = typeof l === "string" ? l.replace(/\s*\(.*$/, "") : l.name || "", level0 = typeof l === "string" ? (l.match(/\((.*)\)/)?.[1] || "") : l.level || "";
     const name = LANG_PT[lower(name0).trim()] || name0.trim();
-    const level = LEVEL_PT[lower(level0).trim()] || level0.trim();
-    return { name, level };
-  }).filter((l) => l.name);
+    const lv = levelEn(level0);
+    return { name: cap(name), level: lv ? cap(lv) : "" };
+  }).filter((l) => l.name && !isPortuguese(`${l.name} ${l.level}`));
 }
 const langLine = (l) => (l.level ? `${l.name} (${l.level.replace(/\s*\(\s*/g, ", ").replace(/\)/g, "")})` : l.name);
+// Cargo em português: tradução conhecida; "Atendente / Barista" usa a parte em inglês.
+function roleEn(role, fam) {
+  const r = String(role || "").trim();
+  if (!r || !isPortuguese(r)) return null;
+  const parts = r.split(/\s*[/|,&]\s*|\s+e\s+/).map((x) => x.trim()).filter(Boolean);
+  const enPart = parts.length > 1 && parts.find((x) => !isPortuguese(x) && familyOf(x));
+  if (enPart) return enPart;
+  const direct = enRole(r, fam);
+  if (direct) return direct;
+  for (const x of parts) { const t = enRole(x, fam); if (t) return t; }
+  return parts.find((x) => !isPortuguese(x) && x.length > 2) || null;
+}
+// Formação em português com equivalente conhecido ("Ensino Médio completo" → "Secondary school…").
+function degreeEn(d) {
+  const t = String(d || "").trim();
+  if (!isPortuguese(t)) return t;
+  const hit = PT_DEGREES.find(([re]) => re.test(t));
+  if (!hit) return null;
+  const rest = t.replace(hit[0], "").replace(/\b(completo|completa|incompleto|cursando)\b/gi, "").trim();
+  const out = /in$/.test(hit[1]) ? (rest && !isPortuguese(rest) ? `${hit[1]} ${rest}` : hit[1].replace(/\s+in$/, "")) : hit[1];
+  return isPortuguese(out) ? null : out;
+}
+const SMALL = new Set(["and", "or", "of", "for", "with", "to", "in", "on", "the", "a", "an", "&"]);
+const titleCase = (s) => (/[A-Z].*\s[a-z]/.test(s) && !/[A-Z]{2}/.test(s.split(/\s+/).slice(1).join(" ")) ? s.split(/\s+/).map((w, i) => (i && SMALL.has(lower(w)) ? lower(w) : w.charAt(0).toUpperCase() + w.slice(1))).join(" ") : s);
+const GER = { run: "running", plan: "planning", set: "setting", cut: "cutting", ship: "shipping", map: "mapping", log: "logging", win: "winning", model: "modelling", label: "labelling", begin: "beginning", travel: "travelling", cancel: "cancelling", sit: "sitting" };
+const gerund = (b) => GER[b] || (/ie$/.test(b) ? b.slice(0, -2) + "ying" : /[^aeiouy]e$/.test(b) && !/(ee|ye|oe)$/.test(b) ? b.slice(0, -1) + "ing" : b + "ing");
+const baseOf = (w) => { const x = lower(w); return VERBS[x] ? x : PAST_TO_PRESENT[x] || null; };
+// "Led onboarding for 12 accounts" → "leading onboarding for 12 accounts".
+function gerundClause(text) {
+  const m = String(text || "").match(/^([A-Za-z]+)\b(.*)$/);
+  const b = m && baseOf(m[1]);
+  if (!b) return null;
+  return `${gerund(b)}${m[2].replace(/\band ([a-z]+)\b/, (all, v) => (VERBS[v] || PAST_TO_PRESENT[v] ? `and ${gerund(baseOf(v))}` : all))}`;
+}
+// Item do perfil → oração para carta/resumo: sem ";", sem abreviação de painel ("60+ tickets/day" → "60+ tickets a day").
+function proseClause(text) {
+  let t = normaliseText(String(text || "")).replace(/\.$/, "").replace(/^(promoted|appointed|selected|hired|awarded|recognised|recognized|nominated|chosen|invited)\b/i, (m) => `was ${lower(m)}`);
+  const [a, ...rest] = t.split(/\s*;\s*/);
+  t = a;
+  if (rest.length && startsWithVerb(rest[0])) t += `, and ${lowerFirst(rest[0])}`;
+  else if (rest.length && /^(adopted|used|now used|rolled out)\b/i.test(rest[0])) t += `, and it was ${lowerFirst(rest[0])}`;
+  return t.replace(/~\s*/g, "about ").replace(/\/(day|week|month|hour|year)\b/g, " a $1").replace(/\be-mail\b/gi, "email").replace(/\s+/g, " ").trim();
+}
+// Perfil por tipo de vaga: ordem das seções, tamanho e número de competências.
+const ARCH_OF = { hosp_front: "hands", kitchen: "hands", cleaning: "hands", logistics: "hands", retail: "hands", security: "hands", construction: "hands", care: "care", childcare: "care",
+  cs: "client", support: "client", sales: "client", data: "analytic", finance: "analytic", ops: "analytic", tech: "tech", office: "office", hr: "office", legal: "office", marketing: "office" };
+const ARCH_CFG = {
+  hands: { pages: 1.1, skills: 8, best: 4, other: 3, order: ["summary", "skills", "certifications", "experience", "additional", "languages", "education", "projects"] },
+  care: { pages: 2, skills: 8, best: 5, other: 3, order: ["summary", "certifications", "skills", "experience", "additional", "education", "languages", "projects"] },
+  client: { pages: 2, skills: 12, best: 6, other: 4, order: ["summary", "skills", "experience", "additional", "projects", "education", "certifications", "languages"] },
+  analytic: { pages: 2, skills: 12, best: 6, other: 4, order: ["summary", "skills", "experience", "projects", "education", "certifications", "additional", "languages"] },
+  tech: { pages: 2, skills: 14, best: 6, other: 4, order: ["summary", "skills", "experience", "projects", "education", "certifications", "additional", "languages"] },
+  office: { pages: 2, skills: 10, best: 5, other: 3, order: ["summary", "skills", "experience", "education", "certifications", "additional", "projects", "languages"] },
+};
+const MASTER_ORDER = ["summary", "skills", "experience", "projects", "additional", "education", "certifications", "languages"];
+const personKey = (p) => lower(p?.personal?.email || p?.personal?.name || "");
+// Layout fixo por pessoa (3 opções, todas de uma coluna e com títulos padrão).
+export const cvLayout = (profile) => ({ variant: hashStr(personKey(profile) || "x") % 3 });
 
 export function heuristicTailor(profile, job, ctx = {}) {
   const p = profile || {};
@@ -140,6 +221,7 @@ export function heuristicTailor(profile, job, ctx = {}) {
   const weight = new Map(terms.map((t) => [t.id, t.weight]));
   const free = terms.filter((t) => t.id.startsWith("free:"));
   const blockers = new Set(), advice = [], changes = [];
+  const seed = hashStr(`${personKey(p)}|${job?.external_id || job?.id || job?.title || ""}`);
   const rel = (text) => {
     if (!A) return 0;
     let r = 0;
@@ -147,8 +229,12 @@ export function heuristicTailor(profile, job, ctx = {}) {
     for (const f of free) if (lower(text).includes(lower(f.label))) r += f.weight;
     return r;
   };
-  const score = (b) => rel(b) + 0.35 * (hasNumber(b) ? 1 : 0) + 0.2 * (startsWithVerb(b) ? 1 : 0) + 0.15 * (hasResult(b) ? 1 : 0) - 0.2 * (words(b).length > 32 ? 1 : 0);
   const ptFound = [];
+  const fams = [...P.families.entries()].sort((a, b) => b[1] - a[1]);
+  const jobFam = A?.family || null;
+  const fam = jobFam && [...P.families.keys()].some((f) => titleSim(jobFam, f) >= 0.6) ? ([...P.families.keys()].includes(jobFam) ? jobFam : fams.find(([f]) => titleSim(jobFam, f) >= 0.6)[0]) : fams[0]?.[0] || null;
+  const arch = ARCH_OF[jobFam || fam] || "client";
+  const cfg = A ? ARCH_CFG[arch] : { pages: 2, skills: 16, best: 4, other: 4, order: MASTER_ORDER };
 
   // Experiências em ordem cronológica inversa (quando todas têm data).
   const exp0 = (p.experience || []).map((e, i) => ({ e, i, span: roleSpan(e) }));
@@ -157,123 +243,243 @@ export function heuristicTailor(profile, job, ctx = {}) {
     const current = span.current;
     const pool = [];
     const take = (b, kind, k) => {
-      const n = normaliseBullet(b, { current });
+      const n = normaliseBullet(normaliseText(b), { current });
       if (!n.text) return;
       if (isPortuguese(n.text)) { ptFound.push(`experience.${i}.${kind}.${k}`); return; }
       if (n.changed.length) changes.push({ path: `experience.${i}.${kind}.${k}`, kinds: n.changed });
-      pool.push({ text: n.text, kind, k, s: score(n.text), r: rel(n.text) });
+      const ids = [...findTerms(n.text).keys()].filter((id) => weight.has(id));
+      const frees = free.filter((f) => lower(n.text).includes(lower(f.label))).map((f) => f.id);
+      const base = 0.35 * (hasNumber(n.text) ? 1 : 0) + 0.2 * (startsWithVerb(n.text) ? 1 : 0) + 0.15 * (hasResult(n.text) ? 1 : 0) - 0.2 * (words(n.text).length > 32 ? 1 : 0) + (kind === "bullets" ? 0.05 : 0);
+      pool.push({ text: n.text, kind, k, ids: [...ids, ...frees], base, r: rel(n.text) });
     };
     (e.bullets || []).forEach((b, k) => take(b, "bullets", k));
     if (A) (e.hidden || []).forEach((b, k) => take(b, "hidden", k));
     return { e, i, span, pool: A ? pool.filter((x) => x.kind === "bullets" || x.r > 0) : pool };
   });
   const recent = pools.filter((x) => x.span.current || (x.span.endedMonthsAgo ?? 0) < 36 || x.span.b === null);
-  const top3 = (x) => [...x.pool].sort((a, b) => b.s - a.s).slice(0, 3).reduce((n, y) => n + y.r, 0);
+  const top3 = (x) => [...x.pool].sort((a, b) => b.r - a.r).slice(0, 3).reduce((n, y) => n + y.r, 0);
   const best = A ? [...recent].sort((x, y) => top3(y) - top3(x))[0] : pools[0];
-  const experience = pools.map((x) => {
+  // Seleção por cobertura: cada item vale pelo que a vaga pede e ainda não apareceu.
+  const covered = new Set();
+  const wOf = (id) => weight.get(id) ?? free.find((f) => f.id === id)?.weight ?? 0;
+  const pick = (pool, n) => {
+    if (!A) return pool.slice(0, n);
+    const left = pool.map((y, idx) => ({ ...y, idx })), out = [];
+    while (out.length < n && left.length) {
+      let bi = 0, bv = -Infinity;
+      left.forEach((c, k) => {
+        const v = c.ids.reduce((s, id) => s + wOf(id) * (covered.has(id) ? 0.35 : 1), 0) + c.base;
+        if (v > bv + 1e-9 || (Math.abs(v - bv) < 1e-9 && c.idx < left[bi].idx)) { bv = v; bi = k; }
+      });
+      const c = left.splice(bi, 1)[0];
+      c.ids.forEach((id) => covered.add(id));
+      out.push(c);
+    }
+    return out;
+  };
+  const order = A ? [best, ...pools.filter((x) => x !== best)] : pools;
+  const chosen = new Map();
+  for (const x of order) {
+    if (!x) continue;
     const old = (x.span.endedMonthsAgo ?? 0) > 120;
     const sim = A ? titleSim(A.family, familyOf(x.e.role)) : 1;
-    const n = x === best ? 6 : old ? (A ? 1 : 2) : A ? (sim >= 1 ? 4 : sim >= 0.6 ? 3 : 2) : 4;
-    const ranked = A ? x.pool.map((y, idx) => ({ ...y, idx })).sort((a, b) => b.s - a.s || a.idx - b.idx) : x.pool;
-    let role = String(x.e.role || "").trim();
-    // Cargo em português com tradução conhecida: usa o equivalente irlandês mais próximo da vaga.
-    const to = enRole(role, A?.family);
-    if (to) {
-      changes.push({ kind: "title_translated", from: role, to, path: `experience.${x.i}.role` });
-      role = to;
-    } else if (role && isPortuguese(role)) ptFound.push(`experience.${x.i}.role`);
+    const n = !A ? 4 : x === best ? cfg.best : old ? 1 : sim >= 1 ? cfg.other : sim >= 0.6 ? Math.max(2, cfg.other - 1) : 2;
+    chosen.set(x, pick(x.pool, n).map((y) => y.text));
+  }
+  // Muitos empregos: fica o que é recente (até 15 anos) ou da área, no máximo 8 (10 sem vaga). O resto sai deste CV.
+  const maxRoles = A ? 8 : 10;
+  const keepPool = pools.filter((x, k) => k < 3 || (x.span.endedMonthsAgo ?? 0) <= 180 || (A && titleSim(A.family, familyOf(x.e.role)) >= 1 && (x.span.endedMonthsAgo ?? 0) <= 240)).slice(0, maxRoles);
+  const dropped = pools.length - keepPool.length;
+  if (dropped > 0) advice.push(`${dropped} ${dropped > 1 ? "empregos antigos ficaram" : "emprego antigo ficou"} fora deste CV para caber em ${cfg.pages > 1.5 ? "2 páginas" : "1 página"}.`);
+  const experience = keepPool.map((x) => {
+    let role = normaliseText(String(x.e.role || "").trim(), { dash: false });
+    const to = roleEn(role, A?.family);
+    if (to) { changes.push({ kind: "title_translated", from: role, to, path: `experience.${x.i}.role` }); role = to; }
+    else if (role && isPortuguese(role)) ptFound.push(`experience.${x.i}.role`);
     return {
-      company: x.e.company || "", role, location: x.e.location || "", start: fixDateText(x.e.start || ""), end: fixDateText(x.e.end || "") || (x.e.start ? "Present" : ""),
-      bullets: ranked.slice(0, n).map((y) => y.text),
+      company: normaliseText(x.e.company || "", { dash: false }), role, location: x.e.location || "", start: fixDateText(x.e.start || ""), end: fixDateText(x.e.end || "") || (x.e.start ? "Present" : ""),
+      bullets: chosen.get(x) || [],
     };
   });
 
-  // “Fora do CV”: atividades viram seção própria; nunca entram num emprego que não é delas.
-  const additional = A ? (p.knowledgeBank || []).filter((k) => k.text && ACTIVITY.test(k.text) && !isPortuguese(k.text))
-    .map((k) => ({ k, r: rel(`${k.text} ${(k.tags || []).join(", ")}`) })).filter((x) => x.r > 0).sort((a, b) => b.r - a.r).slice(0, 2)
-    .map(({ k }) => ({ title: "", text: normaliseBullet(k.text).text })) : [];
+  // Carreira de outra área, mas um trabalho fora do CV é da área da vaga (ex.: barista para vaga de cozinha): o CV começa por ele.
+  const sideCV = A && ["hands", "care"].includes(arch) ? sideJobFor(p, A.family) : null;
+  const sideLeadCV = !!sideCV && titleSim(A.family, sideCV.fam) > Math.max(0, ...(p.experience || []).map((e) => titleSim(A.family, familyOf(roleEn(e.role, A.family) || e.role))));
+  // Fora do CV: voluntariado e trabalhos avulsos que combinam com a vaga viram seção própria, nunca entram num emprego.
+  const bankFam = (k) => familyOf(k.text);
+  const additional = A ? (p.knowledgeBank || []).filter((k) => k.text && !isPortuguese(k.text) && (ACTIVITY.test(k.text) || bankFam(k)))
+    .map((k) => ({ k, r: rel(`${k.text} ${(k.tags || []).join(", ")}`) + (A.family && bankFam(k) && titleSim(A.family, bankFam(k)) >= 0.6 ? 1 : 0) }))
+    .map((x) => (sideLeadCV && x.k === sideCV.k ? { ...x, r: x.r + 100 } : x))
+    .filter((x) => x.r > 0).sort((a, b) => b.r - a.r).slice(0, 2)
+    .map(({ k }) => {
+      if (sideLeadCV && k === sideCV.k) return { title: `${cap(sideCV.role)}${sideCV.part ? " (part-time)" : ""}`, text: `Worked ${sideCV.part || "as " + article(sideCV.role) + " " + sideCV.role}${sideCV.when ? ` during my ${sideCV.when}` : ""}${sideCV.facts.length ? `, including ${list(sideCV.facts)}` : ""}.`, kind: "relevant" };
+      return { title: "", text: normaliseBullet(normaliseText(k.text).replace(/\s*\((stamp|visto)[^)]*\)/gi, "")).text, kind: ACTIVITY.test(k.text) && !bankFam(k) ? "volunteer" : "work" };
+    }) : [];
 
-  // Competências: as que a vaga pede e o perfil prova primeiro, com a grafia da pessoa.
-  const own = (p.skills || []).map(TEXT).map((s) => s.trim()).filter((s) => s && s.length <= 40);
+  // Competências: o que a vaga pede e o perfil prova, depois o resto que é da mesma área; nada fora da área.
+  const own = (p.skills || []).map(TEXT).map((s) => normaliseText(s.trim(), { dash: false })).filter((s) => s && s.length <= 40);
   own.filter(isPortuguese).forEach((s) => ptFound.push(`skills:${s}`));
   const ownEn = own.filter((s) => !isPortuguese(s));
   const ownIds = ownEn.map((s) => [...findTerms(s).keys()]);
   const kindOf = (s, ids) => (ids.length ? TERM[ids[0]].kind : "tool");
+  const certIds = new Set((p.certifications || []).flatMap((c) => [...findTerms(TEXT(c)).keys()]));
+  const sameField = !A || !A.family || [...P.families.keys()].some((f) => titleSim(A.family, f) >= 1);
+  const inAd = (s) => !!A && new RegExp(`(?<![A-Za-z0-9])${escRe(s)}(?![A-Za-z0-9])`, s.length <= 3 ? "" : "i").test(job?.description || "");
+  // Competência sem termo conhecido (ex.: "Go" sozinho): entra se o anúncio cita ou se a vaga é da mesma área da pessoa.
+  const near = (ids, s = "") => !A || !A.family || (ids.length ? ids.some((id) => (TERM[id]?.fams || []).some((f) => f === A.family || (arch !== "hands" && titleSim(A.family, f) >= 0.6))) || inAd(s) : sameField || inAd(s));
   const skills = [];
-  const push = (s) => { if (s && !skills.some((x) => lower(x) === lower(s))) skills.push(s); };
+  const push = (s) => { if (s && !skills.some((x) => lower(x) === lower(s))) skills.push(titleCase(s)); };
   if (A) for (const t of terms) {
-    if (t.has < 0.5 || t.kind === "lang" || t.kind === "cert" || (t.kind === "soft" && !t.where.includes("req"))) continue;
+    if (t.has < 0.5 || t.kind === "lang" || (t.kind === "soft" && !t.where.includes("req"))) continue;
+    if (t.kind === "cert" && (arch !== "hands" && arch !== "care" || certIds.has(t.id))) continue;
     if (t.id.startsWith("free:")) { push(t.label); continue; }
     const k = ownIds.findIndex((ids) => ids.includes(t.id));
     if (k >= 0) push(ownEn[k]);
     else if ((P.terms.get(t.id) || []).some((e) => ["bullet", "hidden", "bank", "project", "tech"].includes(e.kind)) && !["hospitality", "retail"].includes(t.id)) push(t.label);
   }
-  ownEn.forEach((s, k) => { const kd = kindOf(s, ownIds[k]); if (kd !== "soft" && kd !== "lang") push(s); });
-  let softLeft = A ? 1 : 3;
+  ownEn.forEach((s, k) => { const kd = kindOf(s, ownIds[k]); if (kd !== "soft" && kd !== "lang" && (!A || near(ownIds[k], s) || free.some((f) => lower(f.label) === lower(s)))) push(s); });
+  // Vagas de mão na massa: certificados práticos e o que um trabalho fora do CV na mesma área prova (caixa, HACCP…).
+  if (A && arch === "hands") {
+    (p.certifications || []).map(TEXT).filter((c) => /manual handling|haccp|first aid|safe ?pass|food safety|forklift|psa|garda vett|fire (safety|warden)/i.test(c) && !isPortuguese(c)).forEach((c) => push(c.replace(/\s*\(.*\)$/, "")));
+    (p.knowledgeBank || []).filter((k) => k.text && !isPortuguese(k.text) && familyOf(k.text) && titleSim(A.family, familyOf(k.text)) >= 0.6 && !/volunt/i.test(k.text))
+      .forEach((k) => [...findTerms(k.text).keys()].filter((id) => TERM[id] && !["soft", "lang"].includes(TERM[id].kind) && !["hospitality", "retail"].includes(id)
+        && (titleSim(A.family, familyOf(k.text)) >= 1 || (TERM[id].fams || []).includes(A.family) || weight.has(id))).forEach((id) => push(TERM[id].label)));
+  }
+  if (A && skills.length < 5 && arch !== "hands") ownEn.forEach((s, k) => { const kd = kindOf(s, ownIds[k]); if (kd !== "soft" && kd !== "lang" && skills.length < 6) push(s); });
+  let softLeft = !A ? 3 : arch === "hands" ? Math.max(1, 6 - skills.length) : 1;
   ownEn.forEach((s, k) => { if (kindOf(s, ownIds[k]) === "soft" && softLeft-- > 0) push(s); });
-  const skillsOut = skills.slice(0, A ? 14 : 16);
+  const skillsOut = skills.slice(0, cfg.skills);
 
-  // Família que o CV vai “vender”: a da vaga se a pessoa tem, senão a mais forte dela.
-  const fams = [...P.families.entries()].sort((a, b) => b[1] - a[1]);
-  const fam = A && A.family && [...P.families.keys()].some((f) => titleSim(A.family, f) >= 0.6) ? ([...P.families.keys()].includes(A.family) ? A.family : fams.find(([f]) => titleSim(A.family, f) >= 0.6)[0]) : fams[0]?.[0] || null;
-  const engRole = (experience.find((e) => e.role && !isPortuguese(e.role)) || {}).role || "";
+  // Anos: uma conta só por área (a mesma em todas as versões do CV desta pessoa).
+  const yrs = careerYears(P, jobFam || fam);
+  const engRoles = experience.filter((e) => e.role && !isPortuguese(e.role));
+  const closest = A ? [...engRoles].sort((a, b) => titleSim(A.family, familyOf(b.role)) - titleSim(A.family, familyOf(a.role)))[0] : engRoles[0];
+  const anchor = closest && (!A || titleSim(A.family, familyOf(closest.role)) >= 0.6) ? closest : engRoles[0];
+  const curJob = experience.find((e) => /present/i.test(e.end) && e.role && !isPortuguese(e.role)) || engRoles[0];
 
-  let headline = String(p.personal?.headline || "").trim();
+  // Título: o da pessoa quando é da mesma área da vaga; senão cargo real + anos + um diferencial.
+  const langsAll = cleanLanguages(p.languages);
+  const fluent = langsAll.filter((l) => P.languages.find((x) => lower(LANG_PT[lower(x.name)] || x.name) === lower(l.name))?.fluent);
+  const langsMatter = !A || /(language|speak|fluen|portuguese|spanish|bilingual|multilingual)/i.test(job?.description || "") || ["support", "cs", "retail", "hosp_front", "sales"].includes(A.family);
+  let headline = normaliseText(String(p.personal?.headline || "").trim(), { dash: false });
   if (isPortuguese(headline)) { ptFound.push("personal.headline"); headline = ""; }
-  if (A && headline) { const hf = familyOf(headline); if (hf && A.family && titleSim(A.family, hf) < 0.6) headline = ""; }
-  if (!headline) headline = fam && skillsOut.length >= 2 ? `${FAMILY_NOUN[fam]} | ${skillsOut.slice(0, 2).join(" · ")}` : engRole || (p.targetRoles || []).find((r) => !isPortuguese(r)) || "";
+  if (A && headline) { const hf = familyOf(headline); if (!hf || !A.family || titleSim(A.family, hf) < 1) headline = ""; }
+  if (!headline && sideLeadCV) {
+    const noun = `${cap(sideCV.role)}${sideCV.fam === "hosp_front" && !/front/i.test(sideCV.role) ? " and front-of-house" : ""} experience`;
+    const shortCerts = [...(/haccp/i.test(sideCV.text) ? ["HACCP"] : []),
+      ...(p.certifications || []).map(TEXT).filter((c) => !isPortuguese(c) && !/in progress|cursando/i.test(c) && /manual handling|haccp|first aid|safe ?pass|food safety|forklift|psa/i.test(c)).map((c) => c.replace(/\s*\(.*\)$/, "").replace(/\s+(certificate|certification|training)$/i, ""))];
+    const av = /immediate|imediat|^now$/i.test(String(p.ireland?.availableFrom || "")) ? "Available immediately" : "";
+    headline = [...new Set([noun, ...shortCerts.slice(0, 2), av].filter(Boolean))].join(" | ");
+  }
+  if (!headline) {
+    const certRel = (p.certifications || []).map(TEXT).filter((c) => !isPortuguese(c) && [...findTerms(c).keys()].some((id) => weight.has(id))).map((c) => c.replace(/\s*\((19|20)\d{2}\)$/, ""));
+    const av = String(p.ireland?.availableFrom || "");
+    const diff = arch === "hands" && certRel.length ? certRel[0] : langsMatter && fluent.length >= 2 ? `${list(fluent.map((l) => l.name))}` : /immediate|imediat/i.test(av) && arch === "hands" ? "Available immediately" : "";
+    const yp = yrs.years >= 2 ? `${yrs.years} years in ${yrs.noun}` : yrs.total >= 2 ? `${yrs.total} years' experience` : "";
+    const roleT = anchor?.role || (p.targetRoles || []).find((r) => !isPortuguese(r)) || "";
+    const parts = [];
+    for (const x of [roleT, yp, diff]) if (x && !parts.some((y) => lower(y).includes(lower(x)) || lower(x).includes(lower(y)))) parts.push(x);
+    headline = parts.join(" | ");
+  }
 
-  // Resumo: o da pessoa quando está em inglês e fala da área; senão, montado só com fatos.
+  // Resumo: o da pessoa quando está em inglês, é da mesma área e não tem cara de IA; senão, montado só com fatos.
   const allow = [];
-  const sumOwn = String(p.summary || "").trim();
+  const sumOwn = normaliseText(fixWords(String(p.summary || "").trim()).text);
   let summary = sumOwn;
   const ownOk = sumOwn && !isPortuguese(sumOwn) && words(sumOwn).length >= 20 && words(sumOwn).length <= 110
     && !lintText(sumOwn, { kind: "cv" }).some((f) => f.severity === "medium" || f.severity === "blocker")
-    && (!A || [...findTerms(sumOwn).keys()].some((id) => weight.has(id)) || familyOf(sumOwn) === A.family);
+    && (!A || (P.families.has(A.family) && ([...findTerms(sumOwn).keys()].some((id) => weight.has(id)) || familyOf(sumOwn) === A.family)));
   if (sumOwn && isPortuguese(sumOwn)) ptFound.push("summary");
   if (!ownOk) {
-    const y = yearsIn(P, { fam, strict: true });
-    const N = y.exact ? Math.floor(y.years) : 0;
-    if (N >= 1) allow.push(N);
+    const v = (salt, n) => hashStr(`${seed}|${salt}`) % n;
+    const N = yrs.years >= 1 ? yrs.years : 0, T = yrs.total;
+    if (N) allow.push(N);
+    if (T) allow.push(T);
     const descs = [...new Set(pools.filter((x) => !fam || titleSim(fam, familyOf(x.e.role)) >= 0.6).map((x) => coDescriptor(x.e.company)).filter((d) => d && !isPortuguese(d)))].slice(0, 2);
-    const noun = fam ? `${FAMILY_NOUN[fam]} professional` : engRole ? cap(engRole) : "Professional";
-    const s1 = N >= 1 ? `${noun} with ${N} year${N > 1 ? "s" : ""}' experience${descs.length ? ` in ${list(descs)}` : ""}.` : `${noun}${descs.length ? ` with experience in ${list(descs)}` : ""}.`;
-    const hard = skillsOut.filter((s) => { const ids = [...findTerms(s).keys()]; return !ids.length || (!["soft", "lang"].includes(TERM[ids[0]].kind) && !["hospitality", "retail"].includes(ids[0])); }).slice(0, 3);
-    const s2 = hard.length >= 2 ? `Hands-on with ${list(hard)}.` : "";
-    let s3 = "";
+    const R = anchor?.role ? (/[A-Z]{2}/.test(anchor.role) ? anchor.role : cap(anchor.role)) : "";
+    const cur = curJob && /present/i.test(curJob.end) ? curJob : null;
+    let s1 = "";
+    if (R && N >= 1) s1 = [
+      `${R} with ${N} year${N > 1 ? "s" : ""} in ${yrs.noun}${descs.length ? `, across ${list(descs)}` : ""}.`,
+      cur && coName(cur.company) ? `${N} year${N > 1 ? "s" : ""} in ${yrs.noun}, currently ${article(lower(cur.role))} ${/[A-Z]{2}/.test(cur.role) ? cur.role : lower(cur.role)} at ${coName(cur.company)}.` : `${R} with ${N} year${N > 1 ? "s" : ""} in ${yrs.noun}.`,
+      cur && coName(cur.company) ? `${cap(cur.role)} at ${coName(cur.company)}, with ${N} year${N > 1 ? "s" : ""} in ${yrs.noun} so far.` : `${R} with ${N} year${N > 1 ? "s" : ""} in ${yrs.noun}.`,
+    ][v("s1", 3)];
+    else if (R && T >= 1) s1 = `${R} with ${T} year${T > 1 ? "s" : ""} of work experience${descs.length ? ` in ${list(descs)}` : ""}.`;
+    else if (R) s1 = `${R}${descs.length ? ` with experience in ${list(descs)}` : ""}.`;
+    let s2 = "";
     for (const x of experience) {
-      const b = x.bullets.find((b) => hasNumber(b) && startsWithVerb(b) === "past" && (!A || rel(b) > 0));
-      if (b) { s3 = `At ${coName(x.company) || "my last job"}, ${lowerFirst(b)}.`; break; }
+      const b = x.bullets.find((b) => hasNumber(b) && startsWithVerb(b) && (!A || rel(b) > 0));
+      if (!b) continue;
+      const g = gerundClause(proseClause(b)), co = coName(x.company);
+      s2 = g && co ? [`Recent work at ${co} includes ${g}.`, `Highlights at ${co} include ${g}.`, `At ${co}, that has meant ${g}.`][v("s2", 3)]
+        : co ? `At ${co}, ${lowerFirst(proseClause(b))}.` : "";
+      break;
     }
-    const langs = cleanLanguages(p.languages).filter((l) => l.level);
-    const s4 = langs.length >= 2 ? `Languages: ${list(langs.map(langLine))}.` : "";
-    summary = [s1, s2, s3, s4].filter(Boolean).join(" ");
+    const tools = skillsOut.filter((s) => { const ids = [...findTerms(s).keys()]; return ids.length ? TERM[ids[0]].kind === "tool" : !/\s/.test(s) && /[A-Z]/.test(s); }).slice(0, 3);
+    const doms = skillsOut.map((s) => [...findTerms(s).keys()][0]).filter((id) => id && ["domain", "cert"].includes(TERM[id].kind) && !["hospitality", "retail", "customer_success"].includes(id)).map((id) => TERM[id].phrase).slice(0, 2);
+    const s3 = tools.length >= 2 && arch !== "hands" ? [`Comfortable with ${list(tools)}.`, `Works day to day with ${list(tools)}.`, `Tools: ${list(tools)}.`][v("s3", 3)]
+      : doms.length >= 2 ? [`Experience with ${list(doms)}.`, `Used to ${doms[0]} and ${doms[1]} in busy settings.`][v("s3b", 2) && arch === "hands" ? 1 : 0] : "";
+    const others = langsAll.filter((l) => !fluent.includes(l) && l.level);
+    const s4 = langsMatter && fluent.length >= 2 ? `Fluent in ${list(fluent.map((l) => l.name))}${others.length ? `, with some ${list(others.map((l) => `${l.name} (${l.level.replace(/\s*\(\s*/g, ", ").replace(/\)/g, "")})`))}` : ""}.` : "";
+    const av = String(p.ireland?.availableFrom || "");
+    const s5 = arch === "hands" && /immediate|imediat|^now$/i.test(av) ? "Available to start immediately." : arch === "hands" && p.ireland?.visaStatus === "stamp2" ? "Available up to 20 hours a week during term and full-time in the holidays." : "";
+    if (sideLeadCV) {
+      // Primeiro o trabalho da área da vaga; depois o emprego atual como prova de constância e cuidado com clientes.
+      const a1 = `${cap(`${sideCV.part ? `${sideCV.part} ` : ""}${sideCV.role}`)} experience${sideCV.when ? ` during my ${sideCV.when}` : ""}${sideCV.facts.length ? `, including ${list(sideCV.facts)}` : ""}.`;
+      const cj = curJob && /present/i.test(curJob.end) ? curJob : null;
+      const cb = cj && cj.bullets.find((b) => hasNumber(b) && startsWithVerb(b));
+      const g = cb && gerundClause(proseClause(cb));
+      const yc = cj ? careerYears(P, familyOf(cj.role)) : yrs;
+      if (yc.years) allow.push(yc.years);
+      const a2 = cj && coName(cj.company) ? `Currently ${article(lower(cj.role))} ${/[A-Z]{2}/.test(cj.role) ? cj.role : lower(cj.role)} at ${coName(cj.company)}${yc.years ? ` (${yc.years} year${yc.years > 1 ? "s" : ""} in ${yc.noun})` : ""}${g ? `, ${g}` : ""}.` : "";
+      const hc = (p.certifications || []).map(TEXT).filter((c) => !isPortuguese(c) && !/in progress|cursando/i.test(c) && /manual handling|first aid|safe ?pass|forklift|psa/i.test(c));
+      const a3 = hc.length ? `${list(hc.map((c) => c.replace(/\s*\((\d{4})\)$/, " training ($1)")))} completed.` : "";
+      summary = [a1, a2, a3, s4, s5].filter(Boolean).join(" ");
+    } else summary = [s1, s2, s3, s4, s5].filter(Boolean).join(" ");
   }
 
   const projects = (p.projects || []).filter((pr) => !isPortuguese(pr.description || ""))
     .map((pr, idx) => ({ pr, idx, s: rel(`${pr.name} ${pr.description} ${(pr.tech || []).join(" ")}`) }))
+    .filter((x) => !A || arch !== "hands" || x.s > 0)
     .sort((a, b) => b.s - a.s || a.idx - b.idx).slice(0, 3)
-    .map(({ pr }) => ({ name: pr.name || "", description: pr.description || "", link: pr.link || "" }));
-  const education = (p.education || []).map((e) => ({ school: e.school || "", degree: e.degree || "", start: fixDateText(e.start || ""), end: fixDateText(e.end || "") }));
-  education.forEach((e, k) => { if (isPortuguese(e.degree)) ptFound.push(`education.${k}.degree`); });
-  const certifications = (p.certifications || []).map(TEXT).filter(Boolean);
-  certifications.forEach((c, k) => { if (isPortuguese(c)) ptFound.push(`certifications.${k}`); });
-  const languages = cleanLanguages(p.languages).map(langLine);
+    .map(({ pr }) => ({ name: normaliseText(pr.name || "", { dash: false }), description: normaliseText(pr.description || ""), link: pr.link || "" }));
+  const education = [];
+  (p.education || []).forEach((e, k) => {
+    const deg = degreeEn(normaliseText(e.degree || "", { dash: false }));
+    if (deg === null) { ptFound.push(`education.${k}.degree`); return; }
+    const end = fixDateText(e.end || "");
+    const school = normaliseText(e.school || "", { dash: false }).replace(new RegExp(`,?\\s*\\(?${escRe(end || "@@")}\\)?\\s*$`), "").trim();
+    if (deg !== e.degree) changes.push({ kind: "degree_translated", from: e.degree, to: deg, path: `education.${k}.degree` });
+    education.push({ school, degree: deg, start: fixDateText(e.start || ""), end });
+  });
+  const certifications = [];
+  (p.certifications || []).map(TEXT).forEach((c, k) => { if (!c) return; if (isPortuguese(c)) ptFound.push(`certifications.${k}`); else certifications.push(normaliseText(c, { dash: false })); });
+  if (A) certifications.sort((a, b) => rel(b) - rel(a));
+  (p.languages || []).forEach((l, k) => { const name = typeof l === "string" ? l : `${l.name} ${l.level || ""}`; if (!cleanLanguages([l]).length && String(name).trim()) ptFound.push(`languages.${k}`); });
+  const languages = langsAll.map(langLine);
 
   const cv = { headline, summary, skills: skillsOut, experience, projects, education, certifications, languages, additional };
-  // Máximo de 2 páginas: corta primeiro dos empregos mais antigos.
-  for (let guard = 0; estimatePages(cv) > 2 && guard < 60; guard++) {
-    const victim = [...cv.experience].reverse().find((e) => e.bullets.length > 1);
+  // Tamanho: 1 página para vagas de mão na massa, 2 para as outras. Corta primeiro dos empregos mais antigos.
+  const minFor = (e) => (e === experience.find((x) => x.bullets.length) ? 2 : 1);
+  for (let guard = 0; estimatePages(cv) > cfg.pages && guard < 80; guard++) {
+    const victim = [...cv.experience].reverse().find((e) => e.bullets.length > minFor(e));
     if (victim) victim.bullets.pop();
     else if (cv.projects.length) cv.projects.pop();
-    else if (cv.additional.length) cv.additional.pop();
+    else if (cv.additional.length > 1) cv.additional.pop();
+    else if (cfg.pages >= 2 && cv.additional.length) cv.additional.pop();
     else break;
   }
+  const order0 = sideLeadCV ? ["summary", "skills", "certifications", "additional", "experience", "languages", "education", "projects"] : cfg.order;
+  cv.sections = order0.filter((k) => (k === "summary" ? !!cv.summary : (cv[k] || []).length));
+  cv.layout = cvLayout(p);
+  cv.archetype = A ? arch : null;
 
   if (ptFound.length) {
     blockers.add("pt_text");
     const roles = ptFound.filter((x) => /\.role$/.test(x)).map((x) => p.experience[+x.split(".")[1]]?.role);
-    advice.push(`Há texto em português no perfil (${ptFound.length} ${ptFound.length > 1 ? "trechos" : "trecho"}). Ele ficou fora do CV ou precisa ser traduzido antes do envio.`);
+    const inCv = roles.length;
+    advice.push(inCv ? `Há texto em português no perfil (${ptFound.length} ${ptFound.length > 1 ? "trechos" : "trecho"}). O cargo em português ainda aparece no CV: traduza antes de enviar.`
+      : `Há texto em português no perfil (${ptFound.length} ${ptFound.length > 1 ? "trechos" : "trecho"}). Esses trechos ficaram fora deste CV; traduza para eles entrarem.`);
     for (const r of roles) { const opt = PT_TITLES.find(([re]) => re.test(String(r).trim()))?.[1]; if (opt) advice.push(`Cargo “${r}”: em inglês use ${opt.map((o) => `“${o}”`).join(" ou ")}.`); }
   }
   // Perguntas “você tem?” para o que a vaga pede e o perfil só sugere.
@@ -287,6 +493,7 @@ export function heuristicTailor(profile, job, ctx = {}) {
   }
   if (m) {
     if (m.languages_missing.length) advice.push(`A vaga exige ${m.languages_missing.map(cap).join(", ")} fluente. Sem isso, a candidatura dificilmente avança.`);
+    if (m.blockers.includes("off_field")) advice.push("Esta vaga é de outra área. O CV mostra o que você tem de parecido, mas o envio automático fica bloqueado.");
     if (m.keywords_missing.length) advice.push(`A vaga pede: ${m.keywords_missing.join(", ")}. Se você tem experiência real com isso, adicione no perfil (aba “Fora do CV”) e gere de novo.`);
     if (!m.keywords_missing.length && !m.languages_missing.length) advice.push("O CV cobre o que a vaga pede. Revise o resumo e baixe o PDF.");
   }
@@ -294,6 +501,7 @@ export function heuristicTailor(profile, job, ctx = {}) {
   if (!check.ok) blockers.add("claims");
   return {
     ...cv,
+    pt_bullets: ptFound.filter((x) => /^experience\.\d+\.bullets\./.test(x)).length,
     keywords_matched: m?.keywords_matched || [], keywords_missing: m?.keywords_missing || [], match_score: m?.match_score ?? 0,
     advice, coverage: m?.coverage ?? null, prompts, blockers: [...blockers], changes, family: A?.family || fam || null, claims: check.issues,
   };
@@ -311,112 +519,510 @@ export function workRightsLine(visa) {
 }
 
 // ---------- Carta ----------
+// Detalhes do anúncio que só esta vaga tem: unidade/cidade no título, equipe, uma tarefa concreta, produto citado várias vezes.
+const PLACE_IN_TITLE = /(dublin|cork|galway|limerick|waterford|kilkenny|wexford|sligo|athlone|drogheda|dundalk|bray|kildare|meath|wicklow|tralee|tullamore|ennis|naas|swords|navan|carlow|mullingar|letterkenny|monkstown|dunboyne|kilmacanogue|sallynoggin|blanchardstown|tallaght|sandyford|liffey|portlaoise|castlebar|clonmel|killarney|maynooth|leixlip|shannon|avoca|beacon|belgard|eastgate)/i;
+const CUT = /\s+(following|in line with|in accordance|to ensure|so that|as required|when trained|using|across|ensuring|where|while|including|such as|with a|with special|by|through|via|as per|as directed|as needed|at all times|within)\b|[,;:(]/i;
+export function adDetails(job, A) {
+  const title = String(job?.title || "");
+  const pieces = title.split(/\s+[-–—|]\s+/).slice(1).map((x) => x.trim());
+  const site = pieces.find((x) => PLACE_IN_TITLE.test(x) && !/\d+\s*h|week|time|ftc|contract/i.test(x)) || "";
+  const tm = String(A.cleanTitle || "").match(/,\s*([^,]{2,40})$/);
+  const team = tm && tm[1].split(/\s+/).length <= 4 && !ROLE_RE.test(tm[1]) && !/speaking|speaker|remote|hybrid|emea|europe|ireland|dublin/i.test(tm[1]) ? tm[1].trim() : "";
+  const resp = [];
+  for (const line of [...(A.responsibilities || []), ...A.sections.req.map((l) => l.replace(/^[•·▪●◦*\-–]\s*/, ""))]) {
+    const g = gerundClause(line.replace(/^(you will|you'll|to)\s+/i, "").replace(/^\w/, (c) => c.toUpperCase()));
+    if (!g) continue;
+    let ph = g.split(CUT)[0].trim();
+    const w = ph.split(/\s+/);
+    // Só tarefas que terminam naturalmente em até 8 palavras: frase cortada no meio não entra na carta.
+    if (w.length > 8) continue;
+    for (let g2 = 0; g2 < 4; g2++) ph = ph.replace(/\s+(and|or|of|to|for|the|a|an|in|on|with|at|by|from|our|your|their|any|all)$/i, "");
+    if (ph.split(/\s+/).length < 3 || /\b(we|our|us)\b/i.test(ph)) continue;
+    ph = ph.replace(/[.!?]+$/, "");
+    // "preparing and send…" (segundo verbo sem -ing) e "tracking record" (era substantivo) ficam de fora.
+    const andV = ph.match(/\b(and|or) ([a-z]+)\b/)?.[2];
+    if (andV && !/ing$/.test(andV) && (VERBS[andV] || PAST_TO_PRESENT[andV] || /(ate|ise|ize|ify)$/.test(andV))) continue;
+    if (/^\w+ing (and|or) (?!\w+ing\b)(?!the\b|a\b|an\b)[a-z]+\b/.test(ph) && !/^\w+ing (and|or) [a-z]+ (and|of|for)\b/.test(ph) || /^(tracking record|proving|evidencing)\b/i.test(ph)) continue;
+    if (/(ate|ive|ful|ous|ible|able|ent|ant)$/i.test(ph.split(/\s+/).pop()) && !/(estate|climate|candidate|update|equipment|management|department|restaurant|client|event|content|payment|incident|shipment|replenishment|assortment|environment|accident|resident|patient|student|tenant|merchant|consultant|assistant|account)$/i.test(ph)) continue;
+    if (aiStyle(ph).length || /[—]/.test(ph) || /^(ensuring|maintaining|adhering|complying|following|being|having|working|providing|performing|carrying|undertaking|assisting with|supporting)\b/i.test(ph)) continue;
+    if (/\b(sense|initiative|ability|attitude|willingness|duties|tasks)\b/i.test(ph) || /ing$/.test(ph.split(/\s+/).pop()) && ph.split(/\s+/).length > 2 && !/(training|cleaning|handling|clothing|bedding|signage|packaging|ordering|stocking)$/i.test(ph)) continue;
+    resp.push({ phrase: lowerFirst(ph), ids: [...findTerms(ph).keys()] });
+    if (resp.length >= 6) break;
+  }
+  const co = lower(A.company || "");
+  const STOP = /^(the|we|you|our|if|as|in|at|for|and|with|this|what|who|how|why|job|about|ireland|dublin|irish|eu|please|key|your|it|to|a|an|of|on|be|are|is|all|day|one|here|ready|together|they|us|join|role|team|experience|skills|strong|excellent|must|will|can|may|equal|description|english|monday|friday|ai|cs|hr|it|uk|emea|ltd|inc|company|board|management|benefits|responsibilities|requirements|qualifications)$/i;
+  const cnt = {};
+  for (const m of String(job?.description || "").matchAll(/(?<![.!?•]\s|^)\b([A-Z][a-zA-Z0-9+]{1,}(?:\s[A-Z][a-zA-Z0-9+]+){0,1})\b/gm)) {
+    const k = m[1];
+    if (STOP.test(k.split(" ")[0]) || co.includes(lower(k)) || findTerms(k).size || PLACE_IN_TITLE.test(k)) continue;
+    cnt[k] = (cnt[k] || 0) + 1;
+  }
+  const product = Object.entries(cnt).filter(([, n]) => n >= 4).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+  return { site, team, resp, product };
+}
+
+// "Worked as a barista part-time during the MSc (Stamp 2): cash handling, HACCP training" → "worked as a barista part-time during the MSc, which included cash handling and HACCP training".
+function bankClause(text) {
+  let t = normaliseText(String(text || "")).replace(/\.$/, "").replace(/\s*\((stamp [^)]*|visto[^)]*)\)/gi, "");
+  const vol = t.match(/^volunteer(?:ed)? (at|with|for) ([^:]+):\s*(.+)$/i);
+  if (vol) return `volunteer ${vol[1].toLowerCase()} ${vol[2]}, where I ${lowerFirst(vol[3])}`;
+  const first = t.split(/\s+/)[0] || "";
+  if (!(baseOf(first) || /^[A-Z][a-z]+ed$/.test(first))) return "";
+  t = t.replace(/:\s*([^.]+)$/, (m, l) => `, which included ${l.replace(/\s*\(([^)]+)\)/, (x, y) => ` (${y.replace(/,\s*/g, ", ")})`).replace(/,\s*([^,()]+)$/, " and $1")}`);
+  return lowerFirst(t);
+}
+
+// Trabalho fora do CV ("Worked as a barista part-time during the MSc (Stamp 2): cash handling, HACCP training") em partes:
+// cargo, meio período, quando, onde e o que fazia. Serve para frases com tempo verbal certo, no CV e na carta.
+function parseSide(text) {
+  const t = normaliseText(String(text || "")).replace(/\.$/, "").replace(/\s*\((stamp [^)]*|visto[^)]*)\)/gi, "");
+  if (/^volunt/i.test(t)) return null;
+  const role = t.match(/\b(?:as|como) (?:an? )?([a-z][a-z -]{2,30}?)(?=\s+(?:part[- ]time|full[- ]time|during|while|at|in|for|on)\b|\s*[:,(]|$)/i)?.[1]?.trim();
+  if (!role || isPortuguese(role)) return null;
+  const part = /part[- ]time/i.test(t) ? "part-time" : "";
+  const when = t.match(/\b(?:during|while (?:doing|studying for|completing|studying)) (?:the |my |an? )?([^:,(]+?)(?=\s*[:,(]|$)/i)?.[1]?.trim() || "";
+  const at = t.match(/\bat ([A-Z][^:,(]+?)(?=\s*[:,(]| during| while|$)/)?.[1]?.trim() || "";
+  const facts = (t.split(/:\s*/)[1] || "").split(/,\s*|\s+and\s+/).map((x) => x.trim()).filter((x) => x && x.length < 40);
+  return { role: lower(role), part, when, at, facts, text: t };
+}
+// Frase no passado, natural: "During my MSc I also worked part-time as a barista, which included cash handling and HACCP training."
+function sideSentence(sd, { also = false, v = 0 } = {}) {
+  const a = also ? "also " : "", job = `worked${sd.part ? ` ${sd.part}` : ""} as ${article(sd.role)} ${sd.role}${sd.at ? ` at ${sd.at}` : ""}`;
+  const inc = sd.facts.length ? `, which included ${list(sd.facts)}` : "";
+  if (sd.when && v % 2 === 0) return `During my ${sd.when} I ${a}${job}${inc}.`;
+  if (sd.when) return `I ${a}${job} while studying for my ${sd.when}${inc}.`;
+  return `I have ${a}${job.replace(/^worked/, "worked")}${inc}.`;
+}
+// Melhor trabalho fora do CV (não voluntário) da mesma área da vaga.
+function sideJobFor(p, fam) {
+  if (!fam) return null;
+  for (const k of p?.knowledgeBank || []) {
+    const f = k.text && !isPortuguese(k.text) ? familyOf(k.text) : null;
+    if (!f || titleSim(fam, f) < 0.6) continue;
+    const sd = parseSide(k.text);
+    if (sd) return { ...sd, fam: f, k, ids: [...findTerms(k.text).keys()] };
+  }
+  return null;
+}
+
 // Partes da carta (também usadas nas respostas de triagem): ponte “a vaga pede X → eu fiz Y”, sempre com fatos do perfil.
+// Cada parte tem várias versões; a escolha depende da pessoa e da vaga, então duas pessoas na mesma vaga não mandam a mesma carta.
 export function letterParts(profile, job, ctx = {}) {
   const p = profile || {};
   const P = ctx.P || indexProfile(p), A = ctx.A || analyzeJob(job);
-  const h = hashStr(job?.external_id || job?.id || `${job?.title}|${job?.company}`);
-  const co = brand(job?.company), title = A.cleanTitle || job?.title || "";
+  const try_ = ctx.attempt || 0;
+  const seed = `${personKey(p)}|${job?.external_id || job?.id || `${job?.title}|${job?.company}`}|${try_}`;
+  const pickV = (arr, salt) => arr[hashStr(`${seed}|${salt}`) % arr.length];
+  const D = ctx.D || adDetails(job, A);
+  const co = normaliseText(brand(job?.company) || ""), title = normaliseText(A.cleanTitle || job?.title || "");
+  const core = D.team ? title.replace(new RegExp(`,\\s*${escRe(D.team)}$`), "") : title;
   const exp = p.experience || [];
   const spans = exp.map((e) => roleSpan(e));
   const latestIdx = exp.length ? spans.map((s, i) => [s, i]).sort((a, b) => (b[0].b ?? -1) - (a[0].b ?? -1))[0][1] : -1;
   const roleTxt = (r) => (/[A-Z]{2}/.test(r) ? r : lower(r));
-  const opener = [
-    `I'd like to apply for the ${title} role${co ? ` at ${co}` : ""}.`,
-    `I'm applying for the ${title} position${co ? ` at ${co}` : ""}.`,
-    `Please accept my application for the ${title} role${co ? ` at ${co}` : ""}.`,
-  ][h % 3];
+  const roleOf = (i) => { const e = exp[i] || {}; return (isPortuguese(e.role || "") ? roleEn(e.role, A.family) : e.role) || ""; };
+  const where = `${D.team ? ` on the ${D.team} team` : ""}${co ? ` at ${co}` : ""}${D.site && !lower(co).includes(lower(D.site)) ? ` in ${D.site.replace(/^avoca\s+/i, "")}` : ""}`;
+  const opener = pickV([
+    `I'd like to apply for the ${core} role${where}.`,
+    `I'm applying for the ${core} position${where}.`,
+    `Please consider me for the ${core} role${where}.`,
+    `I saw the ${core} vacancy${where} and would like to be considered.`,
+    `I'm writing about the ${core} job${where}.`,
+    `This is my application for the ${core} role${where}.`,
+    `I'd like to be considered for the ${core} position${where}.`,
+  ], "open");
   let intro = "";
   if (latestIdx >= 0) {
     const e = exp[latestIdx], s = spans[latestIdx];
-    const d = coDescriptor(e.company), city = String(e.location || "").split(",")[0].trim();
-    const er = isPortuguese(e.role || "") ? enRole(e.role, A.family) : e.role;
-    if (er) {
+    const d = coDescriptor(e.company), city = String(e.location || "").split(",")[0].trim(), c = coName(e.company);
+    const er = roleOf(latestIdx);
+    if (er && !isPortuguese(er)) {
       const r = roleTxt(er.trim());
-      const at = `${coName(e.company) ? ` at ${coName(e.company)}` : ""}${d && !isPortuguese(d) ? `, a ${d} company` : ""}${city && !isPortuguese(city) ? ` in ${city}` : ""}`;
-      intro = s.current ? `I currently work as ${article(r)} ${r}${at}.`
-        : `Most recently I worked as ${article(r)} ${r}${at}${e.start ? ` (${String(e.start).match(/\d{4}/)?.[0] || e.start}–${String(e.end).match(/\d{4}/)?.[0] || e.end})` : ""}.`;
+      const at = `${c ? ` at ${c}` : ""}${d && !isPortuguese(d) ? `, a ${d} company` : ""}${city && !isPortuguese(city) ? ` in ${city}` : ""}`;
+      const yrsHere = s.exact ? Math.floor((s.b - s.a) / 12) : 0;
+      intro = s.current ? pickV([
+        `I currently work as ${article(r)} ${r}${at}.`,
+        `At the moment I'm ${article(r)} ${r}${at}.`,
+        yrsHere >= 2 ? `For the past ${yrsHere} years I've worked as ${article(r)} ${r}${at}.` : `I'm currently ${article(r)} ${r}${at}.`,
+        `I work as ${article(r)} ${r}${at}.`,
+      ], "intro")
+        : pickV([
+          `Most recently I worked as ${article(r)} ${r}${at}${e.start ? ` (${String(e.start).match(/\d{4}/)?.[0] || e.start} to ${String(e.end).match(/\d{4}/)?.[0] || e.end})` : ""}.`,
+          `My most recent job was as ${article(r)} ${r}${at}.`,
+          `Until ${String(e.end).match(/\d{4}/)?.[0] || "recently"}, I worked as ${article(r)} ${r}${at}.`,
+        ], "intro");
     }
   }
   // Ponte: o que a vaga mais pede x a melhor prova do perfil (frase começando com verbo).
   const proofs = [], used = new Set();
-  const core = (t) => t.weight * (t.required ? 1.2 : 1) * (TERM[t.id]?.fams.includes(A.family) ? 1.3 : 1);
-  for (const t of A.terms.filter((t) => t.kind !== "soft" && t.kind !== "lang").sort((a, b) => core(b) - core(a))) {
+  const coreW = (t) => t.weight * (t.required ? 1.2 : 1) * (TERM[t.id]?.fams.includes(A.family) ? 1.3 : 1);
+  for (const t of A.terms.filter((t) => t.kind !== "soft" && t.kind !== "lang").sort((a, b) => coreW(b) - coreW(a))) {
     if (proofs.length >= 2) break;
     const ev = (P.terms.get(t.id) || []).filter((e) => (e.kind === "bullet" || e.kind === "hidden") && !used.has(e.text) && !isPortuguese(e.text))
       .sort((a, b) => b.recency - a.recency || (hasNumber(b.text) ? 1 : 0) - (hasNumber(a.text) ? 1 : 0));
     for (const e of ev) {
       const cur = spans[e.role]?.current;
-      const n = normaliseBullet(e.text, { current: cur }).text;
+      const n = normaliseBullet(normaliseText(e.text), { current: cur }).text;
       if (!startsWithVerb(n)) continue;
       used.add(e.text);
-      proofs.push({ term: t, clause: lowerFirst(n), role: e.role, current: cur });
+      proofs.push({ term: t, clause: lowerFirst(proseClause(n)), role: e.role, current: cur, ids: [...findTerms(n).keys()] });
       break;
     }
   }
+  // Trabalho fora do CV da mesma área da vaga (ex.: barista durante o mestrado) vale como prova para vagas de outra área do CV.
+  const bankItem = (p.knowledgeBank || []).find((k) => k.text && !isPortuguese(k.text) && familyOf(k.text) && A.family && titleSim(A.family, familyOf(k.text)) >= 0.6);
+  const bankSent = bankItem ? bankClause(bankItem.text) : "";
+  const famProof = proofs.some((x) => A.family && titleSim(A.family, familyOf(exp[x.role]?.role)) >= 0.6);
+  const bankUsed = !!bankSent && !famProof;
+  // Carreira principal de outra área, mas um trabalho fora do CV é da área da vaga: a carta começa por ele.
+  const side = sideJobFor(p, A.family);
+  const mainSim = Math.max(0, ...exp.map((e, i) => (A.family ? titleSim(A.family, familyOf(roleOf(i))) : 0)));
+  const sideLead = !!side && titleSim(A.family, side.fam) > mainSim;
+  const sideV = hashStr(`${seed}|side`) % 2;
+  // Frase do trabalho fora do CV com o tempo verbal certo (passado para trabalho, presente para voluntariado).
+  const bankLine = (also) => (side && bankItem === side.k ? sideSentence(side, { also, v: sideV }) : `${also ? "I also" : "I"} ${bankSent}.`);
+  const atCo = (i) => { const c = coName(exp[i]?.company); const r = roleOf(i); return c ? `At ${c}` : r ? `As ${article(roleTxt(r))} ${roleTxt(r)}` : "In my last job"; };
+  // Detalhe do anúncio: só quando há uma prova que responde a ele, e a prova vem logo depois.
+  const a0 = proofs[0];
+  const proofIds = sideLead ? side.ids : bankUsed && bankItem ? [...findTerms(bankItem.text).keys()] : a0 ? a0.ids : [];
+  const respPick = D.resp.find((r) => r.ids.some((id) => proofIds.includes(id))) || null;
+  const detailFirst = !!respPick;
+  const detail = respPick ? pickV([`The ad mentions ${respPick.phrase}.`, `I see the job involves ${respPick.phrase}.`, `I noticed the role includes ${respPick.phrase}.`], "detail") : "";
+  // Sem detalhe: um motivo honesto (o trabalho atual é da mesma área).
+  const latestFit = latestIdx >= 0 && A.family && titleSim(A.family, familyOf(roleOf(latestIdx))) >= 0.6;
+  const reason = !detail && !sideLead && latestFit && intro ? pickV(["The job is close to what I do now.", "It's very close to the work I already do.", "This is the kind of work I do now."], "reason") : "";
   const bridge = [];
-  if (proofs.length) {
-    const [a, b] = proofs, ea = exp[a.role], c1 = coName(ea.company) || "my last job";
-    const v = h % 3 === 1 && !a.current ? 0 : h % 3;
-    bridge.push([
-      `You mention ${a.term.phrase} as a key part of the role. At ${c1}, I ${a.clause}.`,
-      `${cap(a.term.phrase)} is central to this role, and it's a big part of my work at ${c1}: I ${a.clause}.`,
-      `The ad asks for ${a.term.phrase}. In my ${roleTxt((isPortuguese(ea.role || "") ? enRole(ea.role, A.family) : ea.role) || "last")} job at ${c1}, I ${a.clause}.`,
-    ][v === 2 && (!ea.role || (isPortuguese(ea.role) && !enRole(ea.role))) ? 0 : v]);
-    if (b) bridge.push(`I also ${b.clause}${b.role !== a.role && coName(exp[b.role].company) ? ` at ${coName(exp[b.role].company)}` : ""}.`);
+  let reliability = "";
+  if (sideLead) {
+    bridge.push(sideSentence(side, { v: sideV }));
+    // O emprego atual vem depois, como prova de constância e cuidado com clientes.
+    if (latestIdx >= 0) {
+      const e = exp[latestIdx], r = roleTxt(roleOf(latestIdx)), c = coName(e.company), city = String(e.location || "").split(",")[0].trim();
+      const b1 = (e.bullets || []).map((x) => normaliseBullet(normaliseText(x), { current: spans[latestIdx].current }).text).find((x) => startsWithVerb(x) && hasNumber(x) && !isPortuguese(x));
+      if (r && !isPortuguese(r)) {
+        const at = `${c ? ` at ${c}` : ""}${city && !isPortuguese(city) ? ` in ${city}` : ""}`;
+        const now = spans[latestIdx].current;
+        reliability = now ? pickV([
+          `I currently work as ${article(r)} ${r}${at}. It's a different field, but it means looking after customers every day${b1 ? `: I ${lowerFirst(proseClause(b1))}` : ""}.`,
+          `My main job is as ${article(r)} ${r}${at}. The work is different, but the focus on customers is the same${b1 ? `, and I ${lowerFirst(proseClause(b1))}` : ""}.`,
+        ], "rel") : `Most recently I worked as ${article(r)} ${r}${at}${b1 ? `, where I ${lowerFirst(proseClause(b1))}` : ""}.`;
+      }
+    }
+  } else if (bankUsed) {
+    const vol = !(side && bankItem === side.k);
+    bridge.push(vol ? pickV([`Outside work, ${lowerFirst(bankLine(false))}`, bankLine(false)], "bank") : bankLine(false));
+    if (proofs[0]) bridge.push(`${atCo(proofs[0].role)}, I ${proofs[0].clause}.`);
+  } else if (proofs.length && detail) {
+    const [a, b] = proofs;
+    bridge.push(`${atCo(a.role)}, I ${a.clause}.`);
+    if (b) bridge.push(b.role !== a.role ? `${atCo(b.role)}, I ${b.clause}.` : `I also ${b.clause}.`);
+  } else if (proofs.length) {
+    const [a, b] = proofs;
+    const T = a.term.phrase;
+    const forms = [
+      `You mention ${T} as a key part of the role. ${atCo(a.role)}, I ${a.clause}.`,
+      ...(a.current ? [`${cap(T)} is a big part of this job, and of mine at ${coName(exp[a.role]?.company) || "my current employer"}: I ${a.clause}.`] : []),
+      `The ad asks for ${T}. ${atCo(a.role)}, I ${a.clause}.`,
+      `On ${T}: ${lowerFirst(atCo(a.role))}, I ${a.clause}.`,
+      `Much of the role is about ${T}. ${atCo(a.role)}, I ${a.clause}.`,
+      `${cap(T)} comes up a lot in the ad. ${atCo(a.role)}, I ${a.clause}.`,
+    ].filter((x) => !(detailFirst && /^The ad /.test(x)));
+    bridge.push(pickV(forms, "bridge"));
+    if (b) {
+      const other = b.role !== a.role;
+      bridge.push(pickV([
+        `I also ${b.clause}${other && coName(exp[b.role]?.company) ? ` at ${coName(exp[b.role].company)}` : ""}.`,
+        other ? `${atCo(b.role)}, I ${b.clause}.` : `Another example: I ${b.clause}.`,
+        other ? `Earlier, ${lowerFirst(atCo(b.role))}, I ${b.clause}.` : `I also ${b.clause}.`,
+      ], "bridge2"));
+    }
   } else {
     const has = A.terms.filter((t) => t.kind !== "soft" && t.kind !== "lang" && evidenceOf(P, t.id).has >= 0.85).slice(0, 3).map((t) => t.phrase);
-    if (has.length) bridge.push(`My experience covers ${list(has)}.`);
+    if (has.length >= 2) bridge.push(pickV([`My experience covers ${list(has)}.`, `I have worked with ${list(has)}.`], "nobridge"));
   }
+  // Mais contexto, só se a carta ficar curta: o emprego anterior e um trabalho fora do CV que combina com a vaga.
+  const extra = [];
+  const hands = ["hands", "care"].includes(ARCH_OF[A.family]);
+  // Certificado que a vaga cita (ou de segurança/higiene para vagas de mão na massa).
+  const certs = (p.certifications || []).map(TEXT).filter((c) => c && !isPortuguese(c) && !/in progress|em andamento|cursando/i.test(c));
+  const certHit = certs.filter((c) => [...findTerms(c).keys()].some((id) => A.terms.some((t) => t.id === id)) || (hands && /manual handling|haccp|safe ?pass|first aid|food safety|psa|garda vett/i.test(c)));
+  const certPhrase = (c) => { const y = c.match(/\s*\((\d{4})\)$/)?.[1], n = c.replace(/\s*\(\d{4}\)$/, ""); return /certificate|certification|diploma|licen[cs]e|award|card|pass\b/i.test(n) ? `the ${n}${y ? ` (${y})` : ""}` : `${n} training${y ? ` (${y})` : ""}`; };
+  if (certHit.length) extra.push(pickV([`I hold ${list(certHit.map(certPhrase))}.`, `I also have ${list(certHit.map(certPhrase))}.`], "cert").replace(/^I hold (\w+ \w+ training)/, "I have $1"));
+  // O emprego atual, quando ainda não apareceu como prova: mostra ritmo e responsabilidade reais.
+  if (latestIdx >= 0 && !proofs.some((x) => x.role === latestIdx) && !reliability) {
+    const b1 = (exp[latestIdx].bullets || []).map((x) => normaliseBullet(normaliseText(x), { current: spans[latestIdx].current }).text).find((x) => startsWithVerb(x) && hasNumber(x) && !isPortuguese(x));
+    const past = (x) => !!PAST_TO_PRESENT[lower(x.split(/\s+/)[0])];
+    if (b1) extra.push(pickV([`In my current job I ${lowerFirst(proseClause(b1))}.`, past(b1) ? `In my current role I ${lowerFirst(proseClause(b1))}.` : `Day to day, I ${lowerFirst(proseClause(b1))}.`, `${atCo(latestIdx)}, I ${lowerFirst(proseClause(b1))}.`], "cur"));
+    const b2 = b1 && (exp[latestIdx].bullets || []).map((x) => normaliseBullet(normaliseText(x), { current: spans[latestIdx].current }).text).find((x) => x !== b1 && startsWithVerb(x) && hasNumber(x) && !isPortuguese(x) && !proofs.some((pr) => pr.clause === lowerFirst(proseClause(x))));
+    if (b2 && !hands) extra.push(`I also ${lowerFirst(proseClause(b2))}.`);
+  }
+  const prevIdx = spans.map((s, i) => [s, i]).filter(([, i]) => i !== latestIdx).sort((x, y) => (y[0].b ?? -1) - (x[0].b ?? -1))[0]?.[1];
+  if (prevIdx !== undefined && latestIdx >= 0) {
+    const e2 = exp[prevIdx], s2 = spans[prevIdx], c2 = coName(e2.company), r2 = roleOf(prevIdx), city2 = String(e2.location || "").split(",")[0].trim();
+    const y2 = s2.exact ? Math.max(1, Math.round((s2.b - s2.a) / 12)) : 0;
+    const usedRole = proofs.some((x) => x.role === prevIdx);
+    const b2 = !usedRole && (e2.bullets || []).map((x) => normaliseBullet(normaliseText(x), { current: false }).text).find((x) => startsWithVerb(x) && hasNumber(x) && !isPortuguese(x));
+    if (c2 && r2 && !isPortuguese(r2) && !usedRole) extra.push(`Before that, I spent ${y2 ? `${y2 === 1 ? "a year" : `${y2} years`}` : "time"} as ${article(roleTxt(r2))} ${roleTxt(r2)} at ${c2}${city2 && !isPortuguese(city2) ? ` in ${city2}` : ""}${b2 ? `, where I ${lowerFirst(proseClause(b2))}` : ""}.`);
+  }
+  if (bankSent && !bankUsed && !sideLead) extra.push(bankLine(true));
+  else if (sideLead && bankItem && bankItem !== side.k) extra.push(`Outside work, ${lowerFirst(bankLine(false))}`);
+  // Formação que combina com a vaga (vagas de escritório, análise e tecnologia).
+  const edu = (p.education || []).find((e) => e.degree && !isPortuguese(e.degree) && ([...findTerms(`${e.degree}`).keys()].some((id) => A.terms.some((t) => t.id === id)) || (familyOf(e.degree) && titleSim(A.family, familyOf(e.degree)) >= 0.6)))
+    || (p.education || []).find((e) => e.degree && e.school && !isPortuguese(e.degree) && /^(msc|ma|mba|bsc|ba|beng|meng|bachelor|master|phd|higher diploma|hdip)\b/i.test(e.degree));
+  const degTxt = (d) => d.replace(/^(MSc|MA|BSc|BA|MBA|PhD|BEng|MEng|HDip|Higher Diploma|Diploma|Certificate)\s+(?!in\b|of\b)/, "$1 in ");
+  if (edu && !hands) extra.push(`I ${/present|current|atual/i.test(edu.end || "") ? "am completing" : "completed"} ${article(edu.degree)} ${degTxt(edu.degree)} at ${edu.school}${/\d{4}/.test(edu.end || "") ? ` in ${String(edu.end).match(/\d{4}/)[0]}` : ""}.`);
   // Logística: idiomas, direito ao trabalho, horas (Stamp 2), início, onde mora. Só o que é verdade.
   const logistics = [];
   const langs = cleanLanguages(p.languages).filter((l) => l.level);
+  const fmtLv = (lv) => lower(lv).replace(/\s*\(\s*/g, ", ").replace(/\)/g, "").replace(/\b(ielts|toefl|c1|c2|b1|b2|a1|a2)\b/g, (x) => x.toUpperCase());
+  const engPro = P.languages.some((l) => /^(english|inglês|ingles)$/i.test(String(l.name).trim()) && l.professional) || !P.languages.some((l) => /^(english|inglês|ingles)$/i.test(String(l.name).trim()));
   if (langs.length >= 2 && (/(language|speak|fluen|portuguese|spanish|bilingual)/i.test(job?.description || "") || ["support", "cs", "retail", "hosp_front", "sales"].includes(A.family)))
-    logistics.push(`I speak ${list(langs.map((l) => `${l.name} (${l.level.replace(/^(native|nativo|fluent|advanced|intermediate|basic)$/i, (x) => lower(x)).replace(/\s*\(\s*/g, ", ").replace(/\)/g, "")})`))}.`);
+    logistics.push(pickV([
+      `I speak ${list(langs.map((l) => `${l.name} (${fmtLv(l.level)})`))}.`,
+      ...(engPro ? [`Languages are a strength: ${list(langs.map((l) => `${l.name} (${fmtLv(l.level)})`))}.`] : []),
+    ], "lang"));
   const visa = p.ireland?.visaStatus;
-  if (visa === "stamp2" && A.hours.kind === "part_time" && A.hours.perWeek && A.hours.perWeek <= 20)
-    logistics.push(`I'm a student on Stamp 2, so I can work up to 20 hours a week during term and up to 40 hours during holidays; the ${A.hours.perWeek} hours a week in this role fit within that.`);
-  else if (workRightsLine(visa)) logistics.push(workRightsLine(visa));
+  const rights = {
+    stamp1g: ["I hold Stamp 1G, which lets me work full-time in Ireland without sponsorship", "I'm on Stamp 1G, so I can work full-time here without sponsorship", "My Stamp 1G means I can work full-time without needing sponsorship"],
+    stamp4: ["I hold Stamp 4, so I don't need sponsorship", "I'm on Stamp 4 and can work without restrictions or sponsorship"],
+    eu: ["As an EU citizen, I can work in Ireland without sponsorship", "I'm an EU citizen, so no sponsorship is needed"],
+    stamp1: ["I currently hold a Stamp 1 employment permit"],
+    stamp2: ["I'm a student on Stamp 2, so I can work up to 20 hours a week during term and up to 40 hours during holidays"],
+  }[visa];
+  const parts = [];
+  if (visa === "stamp2" && A.hours.kind === "part_time" && A.hours.perWeek && A.hours.perWeek <= 20) parts.push(`I'm a student on Stamp 2, so I can work up to 20 hours a week during term and up to 40 hours during holidays; the ${A.hours.perWeek} hours a week in this role fit within that`);
+  else if (rights) parts.push(pickV(rights, "rights"));
   const av = String(p.ireland?.availableFrom || "").trim();
-  if (/immediate|imediat|^now$|agora|right away/i.test(av)) logistics.push("I can start immediately.");
-  else if (av && !/notice|aviso|week|semana|month|m[eê]s/i.test(av) && !isPortuguese(av)) logistics.push(`I'm available from ${av}.`);
+  const start = /immediate|imediat|^now$|agora|right away/i.test(av) ? pickV(["I can start straight away", "I'm free to start immediately", "I could start right away"], "start")
+    : av && !/notice|aviso|week|semana|month|m[eê]s/i.test(av) && !isPortuguese(av) ? `I'm available from ${av}` : "";
   const home = String(p.personal?.location || "").replace(/,?\s*ireland$/i, "").trim();
   const homeCity = lower(home.split(/[\s,]+/)[0] || "");
-  if (home && homeCity.length > 2 && lower(A.location).includes(homeCity)) logistics.push(`I live in ${home}.`);
-  const close = [
+  const lives = home && homeCity.length > 2 && lower(A.location).includes(homeCity) ? pickV([`I live in ${home}`, `I'm based in ${home}`], "home") : "";
+  // Frases curtas separadas: ritmo de gente, não de bloco gerado.
+  const tail = [lives, start].filter(Boolean).map((x) => `${cap(x)}.`);
+  const joined = lives && start && hashStr(`${seed}|join`) % 3 === 0 ? [`${cap(lives)} and ${lowerFirst(start)}.`] : tail;
+  if (parts.length || joined.length) logistics.push([parts.length ? `${parts[0]}.` : "", ...joined].filter(Boolean).join(" "));
+  const close = pickV([
     "Thank you for considering my application. I'd be glad to talk about the role.",
     "I'd welcome the chance to discuss the role, and thank you for your time.",
     "I'd be happy to talk further. Thank you for considering my application.",
-  ][(h >>> 3) % 3];
-  return { opener, intro, bridge, logistics, close, title, company: co, proofs };
+    "Thanks for reading. I'd be glad to answer any questions.",
+    "Thank you for your time. I'd welcome a chance to talk.",
+    "I'd be glad to hear from you. Thank you for considering my application.",
+    "Thank you for reading my application. I'm happy to talk whenever suits.",
+  ], "close");
+  const langAny = langs.length >= 2 && !logistics.some((x) => /speak|Languages/.test(x)) ? `I speak ${list(langs.map((l) => `${l.name} (${fmtLv(l.level)})`))}.` : "";
+  return { opener, intro: sideLead ? "" : intro, reason, detail, bridge, reliability, extra, logistics, close, title, company: co, proofs, langAny, bankUsed: bankUsed || sideLead, sideLead };
 }
 
+const wc = (s) => String(s || "").split(/\s+/).filter(Boolean).length;
 export function heuristicLetter(profile, job, ctx = {}) {
   const name = profile?.personal?.name || "";
-  const L = letterParts(profile, job, ctx);
-  const paras = [[L.opener, L.intro].filter(Boolean).join(" "), L.bridge.join(" "), L.logistics.join(" "), L.close].filter(Boolean);
+  const P = ctx.P || indexProfile(profile || {}), A = ctx.A || analyzeJob(job);
+  const D = adDetails(job, A);
+  const build = (attempt) => {
+    const L = letterParts(profile, job, { P, A, D, attempt });
+    // Detalhe do anúncio sempre seguido da prova que responde a ele.
+    let p1, p2;
+    if (L.sideLead) {
+      p1 = [L.opener, L.detail, L.bridge[0]];
+      p2 = [L.reliability];
+    } else {
+      p1 = [L.opener, L.intro, L.reason];
+      p2 = L.detail ? [L.detail, ...L.bridge] : [...L.bridge];
+    }
+    p1 = p1.filter(Boolean); p2 = p2.filter(Boolean);
+    const p3 = [], p4 = [...L.logistics];
+    const body = () => {
+      const paras = [p1.join(" "), p2.join(" "), p3.join(" "), [p4.join(" "), L.close].filter(Boolean).join(" ")].filter(Boolean);
+      return `Dear Hiring Manager,\n\n${paras.join("\n\n")}\n\nKind regards,\n${name}`;
+    };
+    // Entre 150 e 220 palavras: acrescenta contexto real se faltar; corta o que é opcional se sobrar.
+    for (const x of L.extra) if (wc(body()) < 160) p3.push(x);
+    if (wc(body()) < 150 && L.langAny) p4.unshift(L.langAny);
+    while (wc(body()) > 225 && p3.length) p3.pop();
+    if (wc(body()) > 225 && p2.length > 1) p2.pop();
+    return { L, body: body() };
+  };
+  // Várias combinações de frases (sempre as mesmas para a mesma pessoa e vaga); fica a primeira sem marca de texto de IA.
+  let out = null, best = Infinity;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const r = build(attempt);
+    const lint = lintText(r.body, { kind: "letter", job });
+    const high = lint.filter((f) => f.severity === "high" && f.id !== "letter.length").length;
+    const style = lint.filter((f) => f.severity === "medium" && /^eng\.(ai_|cliche)/.test(f.id)).length;
+    const claims = verifyClaims(r.body, profile, { job, P, allowNumbers: [A.hours.perWeek].filter(Boolean) });
+    const n = wc(r.body);
+    const cost = (claims.ok ? 0 : 100) + high * 10 + style * 3 + (n < 150 ? (150 - n) / 10 : n > 220 ? (n - 220) / 10 : 0);
+    if (cost < best) { best = cost; out = r; }
+    if (cost === 0) break;
+  }
   return {
-    subject: `Application: ${L.title}${name ? ` – ${name}` : ""}`,
-    body: `Dear Hiring Manager,\n\n${paras.join("\n\n")}\n\nKind regards,\n${name}`,
+    subject: `Application: ${out.L.title}${name ? ` – ${name}` : ""}`,
+    body: out.body,
+    meta: { proofs: out.L.proofs.length + (out.L.bankUsed ? 1 : 0), detail: !!(D.site || D.team || out.L.detail), words: wc(out.body) },
   };
 }
 
 // Lê um CV em texto (vindo de PDF ou colado) e monta o perfil mestre, sem IA:
 // contato no topo, seções por título (inglês e português), cargos com datas, bullets, formação, idiomas.
 const SECTION = [
-  ["summary", /^(profile|summary|professional summary|about( me)?|personal statement|objective|career objective|resumo( profissional)?|perfil( profissional)?|sobre( mim)?|objetivo)$/],
-  ["skills", /^((key |core |technical )?skills|competencies|core competencies|skills (&|and) tools|tools|technologies|habilidades|competências|competencias|conhecimentos)$/],
+  ["contact", /^(contact|contacts|contato|contact (details|information))$/],
+  ["summary", /^(profile|personal profile|summary|professional summary|about( me| myself)?|personal statement|objective|career objective|resumo( profissional)?|perfil( profissional)?|sobre( mim)?|objetivo)$/],
+  ["skills", /^((key |core |technical |top )?skills|competencies|core competencies|skills (&|and) tools|tools|technologies|habilidades|competências|competencias|conhecimentos)$/],
   ["experience", /^((professional |work |relevant )?experience|employment( history)?|work history|career history|experiência( profissional)?|experiencia( profissional)?|histórico profissional)$/],
   ["education", /^(education|qualifications|academic background|education (&|and) training|formação( acadêmica)?|formacao( academica)?|educação|escolaridade)$/],
   ["certifications", /^(certifications?|certificates|courses|training|licen[cs]es( (&|and) certifications)?|certificações|certificacoes|cursos)$/],
-  ["languages", /^(languages?|idiomas|línguas)$/],
+  ["languages", /^(languages?|language skills|idiomas|línguas)$/],
   ["projects", /^(projects|personal projects|portfolio|projetos)$/],
   ["other", /^(interests|hobbies|references|volunteering|volunteer experience|achievements|awards|interesses|referências|voluntariado)$/],
 ];
-const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|fev|abr|mai|ago|set|out|dez)[a-z]*\\.?";
-const DATE_RANGE = new RegExp(`\\(?\\s*((?:${MONTH}\\s+)?(?:\\d{1,2}/)?\\d{4})\\s*(?:–|-|—|to|até|a)\\s*((?:${MONTH}\\s+)?(?:\\d{1,2}/)?\\d{4}|present|current|now|today|atual|presente|hoje|o momento)\\s*\\)?`, "i");
-const BULLET = /^[•·▪●◦*\-–]\s*/;
-const PLACES_IE = /(dublin|cork|galway|limerick|waterford|kilkenny|wexford|sligo|athlone|drogheda|dundalk|bray|kildare|meath|wicklow|ireland|remote|são paulo|rio de janeiro|brazil|brasil|lisbon|portugal)/i;
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|fev|abr|mai|ago|set|out|dez)[a-zç]*\\.?";
+const DPART = `(?:${MONTH}[\\s/.-]*)?(?:\\d{1,2}[/.])?(?:\\d{1,2}[/.])?(?:19|20)\\d{2}`;
+const DEND = `${DPART}|present|current|currently|now|today|ongoing|atual|atualmente|presente|hoje|o momento|até o momento|o presente`;
+const DATE_RANGE = new RegExp(`[\\[(]?\\s*(${DPART})\\s*(?:–|-|—|to|até|a|ao)\\s*(${DEND})\\s*[\\])]?`, "i");
+const DURATION = /\(\s*(less than a year|\d+\s*(years?|yrs?|months?|mos?|anos?|meses?)[^)]*)\)/gi;
+const BULLET = /^[•·▪●◦■□➢►✓*\-–]\s*/;
+const PLACES_IE = /(dublin|cork|galway|limerick|waterford|kilkenny|wexford|sligo|athlone|drogheda|dundalk|bray|kildare|meath|wicklow|tralee|ennis|naas|swords|ireland|irlanda|remote|são paulo|sao paulo|rio de janeiro|belo horizonte|curitiba|porto alegre|brasília|salvador|recife|fortaleza|brazil|brasil|lisbon|lisboa|porto|portugal|spain|españa|london|uk\b|united kingdom)/i;
+// Palavras que indicam cargo (EN e PT): decidem quem é cargo e quem é empresa num cabeçalho.
+const ROLE_RE = /(?<![\p{L}\d])(manager|engineer|developer|programmer|assistant|associate|specialist|analyst|consultant|coordinator|officer|executive|representative|agent|advisor|adviser|lead|head|director|intern|trainee|apprentice|barista|chef|cook|porter|waiter|waitress|server|cashier|cleaner|housekeeper|operative|driver|courier|technician|administrator|receptionist|accountant|bookkeeper|designer|teacher|tutor|nurse|carer|supervisor|team member|crew|attendant|clerk|owner|founder|freelancer?|volunteer|scientist|architect|recruiter|planner|buyer|merchandiser|stylist|picker|packer|labourer|electrician|plumber|carpenter|security|steward|nanny|childminder|au pair|atendente|vendedor|vendedora|gerente|analista|assistente|auxiliar|estagi[áa]ri[oa]|coordenador|coordenadora|desenvolvedor|desenvolvedora|programador|engenheir[oa]|professor|professora|recepcionista|caixa|gar[çc]om|gar[çc]onete|cozinheir[oa]|repositor|repositora|motorista|entregador|estoquista|faxineir[oa]|cuidador|cuidadora|bab[áa]|t[ée]cnic[oa]|operador|operadora|supervisor[a]?|diretor[a]?|s[óo]ci[oa]|aut[ôo]nom[oa]|promotor[a]?|consultor[a]?)(?![\p{L}\d])/iu;
+const ORG_RE = /(?<![\p{L}\d])(ltd|limited|inc|plc|llc|group|bank|banco|gmbh|s\.?a\.?|ltda|me\b|eireli|caf[ée]|restaurant|restaurante|hotel|store|shop|loja|lojas|supermercado|pagamentos|technologies|technology|solutions|services|university|universidade|college|school|escola|hospital|clinic|cl[íi]nica|company|companhia|associa[çc][ãa]o)(?![\p{L}\d])/iu;
+const DEGREE_RE = /(?<![\p{L}\d])(msc|bsc|ba\b|ma\b|mba|phd|bachelor|master|degree|diploma|certificate|course|leaving cert|qqi|fetac|level \d|higher|postgrad|ensino|gradua[çc][ãa]o|bacharel|licenciatura|mestrado|doutorado|p[óo]s|t[ée]cnico|tecn[óo]logo|curso)(?![\p{L}\d])/iu;
+const MONTHS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// "01/03/2019" ou "03/2019" → "Mar 2019"; "jan/2020" → "Jan 2020"; "Current" → "Present".
+function cleanDate(s) {
+  const t = String(s || "").trim().replace(/[.\s]+$/, "");
+  if (/^(present|current|currently|now|today|ongoing|atual|atualmente|presente|hoje|o momento|até o momento|o presente)$/i.test(t)) return "Present";
+  let m = t.match(/^(\d{1,2})[/.](\d{1,2})[/.]((?:19|20)\d{2})$/);
+  if (m && +m[2] >= 1 && +m[2] <= 12) return `${MONTHS3[+m[2] - 1]} ${m[3]}`;
+  m = t.match(/^(\d{1,2})[/.]((?:19|20)\d{2})$/);
+  if (m && +m[1] >= 1 && +m[1] <= 12) return `${MONTHS3[+m[1] - 1]} ${m[2]}`;
+  m = t.match(/^([a-zç]{3,})\.?[\s/.-]+((?:19|20)\d{2})$/i);
+  if (m) return `${cap(lower(m[1]).slice(0, 3))} ${m[2]}`.replace(/^(Fev|Abr|Mai|Ago|Set|Out|Dez)/, (x) => ({ Fev: "Feb", Abr: "Apr", Mai: "May", Ago: "Aug", Set: "Sep", Out: "Oct", Dez: "Dec" })[x]);
+  return t;
+}
+const LABEL = /^(cargo|fun[çc][ãa]o|posi[çc][ãa]o|position|job title|title|role|empresa|company|employer|empregador|local|location|cidade|per[íi]odo|period|dates?)\s*:\s*/i;
+const isPlaceLine = (l) => /^city\s*:/i.test(l) || (!/:/.test(l) && l.length <= 45 && !/\d/.test(l) && PLACES_IE.test(l) && !ROLE_RE.test(l) && !ORG_RE.test(l) && l.split(/\s+/).length <= 6);
+const isDuration = (l) => /^(\(?\s*)?(less than a year|\d+\s*(years?|yrs?)(\s+\d+\s*(months?|mos?))?|\d+\s*(months?|mos?))\s*\)?$/i.test(l);
+const isNoise = (l) => /^page \d+ of \d+$/i.test(l) || /^-+$/.test(l);
+// Linha que pode ser cabeçalho (cargo, empresa): curta, sem ponto final, não começa com verbo de ação.
+function headerLike(l) {
+  if (!l || BULLET.test(l) || l.length > 95 || /[.;!]$/.test(l) || l.split(/\s+/).length > 12) return false;
+  if (LABEL.test(l)) return true;
+  if (/^[a-zà-ú]/.test(l) && !ROLE_RE.test(l)) return false;
+  const w = lower(l.match(/^[A-Za-zÀ-ú]+/)?.[0] || "");
+  if ((VERB_START.has(w)) && !ROLE_RE.test(l) && !ORG_RE.test(l)) return false;
+  return true;
+}
+const VERB_START = new Set(["built", "led", "managed", "developed", "created", "designed", "handled", "resolved", "trained", "improved", "increased", "reduced", "delivered", "implemented",
+  "introduced", "maintained", "mentored", "migrated", "worked", "helped", "supported", "served", "prepared", "organised", "organized", "ran", "set", "launched", "wrote", "responsible",
+  "manage", "lead", "develop", "build", "handle", "support", "serve", "prepare", "maintain", "work", "help", "coordinated", "processed", "answered", "achieved", "cut", "saved",
+  "repunha", "preparava", "atendia", "controlava", "entregas", "abertura", "atendimento", "bati", "vendas", "fazia", "trabalhei", "realizei", "atuei", "responsável"]);
+const roleScore = (s) => (ROLE_RE.test(s) || PT_TITLES.some(([re]) => re.test(s.trim())) ? 2 : 0) - (ORG_RE.test(s) ? 1 : 0);
+// Cabeçalho de 1 a 3 linhas → { role, company, location }.
+function parseHead(lines, { degree = false } = {}) {
+  const out = { role: "", company: "", location: "" };
+  let parts = [];
+  for (let l of lines) {
+    l = l.replace(DURATION, "").replace(/\s*[·•|,–-]\s*$/, "").trim();
+    const lab = l.match(LABEL);
+    if (lab) {
+      const v = l.slice(lab[0].length).trim(), k = lower(lab[1]);
+      if (/^(cargo|fun|posi|position|job title|title|role)/.test(k)) out.role = v;
+      else if (/^(empresa|company|employer|empregador)/.test(k)) out.company = v;
+      else if (/^(local|location|cidade)/.test(k)) out.location = v;
+      continue;
+    }
+    if (/^city\s*:/i.test(l)) { out.location = l.replace(/^city\s*:\s*/i, "").replace(/\s*\|\s*country\s*:\s*/i, ", "); continue; }
+    parts.push(l);
+  }
+  // Uma linha só: separa por " - ", " | ", " — ", " at ", " @ ", " na ", " em ".
+  if (parts.length === 1) parts = parts[0].split(/\s+[—–|]\s+|\s+-\s+|\s+@\s+|\s+at\s+(?=[A-Z])|\s+na\s+(?=[A-Z])|\s+em\s+(?=[A-Z])|\t+|\s{3,}/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length === 1 && !degree && /,/.test(parts[0])) {
+    // "Barista, Café do Ponto, São Paulo"
+    const c = parts[0].split(/,\s*/);
+    if (c.length >= 2 && roleScore(c[0]) > 0) parts = [c[0], c.slice(1).join(", ")];
+  }
+  // Local no fim de uma parte ("Café do Ponto, São Paulo").
+  if (degree && parts.length === 1 && /,/.test(parts[0])) {
+    const c = parts[0].split(/,\s*/), i = c.findIndex((x, k) => k > 0 && /universit|universid|college|school|escola|institut|faculdade|col[ée]gio|academy|academia/i.test(x));
+    if (i > 0) parts = [c.slice(0, i).join(", "), c.slice(i).join(", ")];
+    else if (c.length === 2 && DEGREE_RE.test(c[0]) && !DEGREE_RE.test(c[1]) && c[1].split(/\s+/).length <= 6 && !PLACES_IE.test(c[1])) parts = [c[0], c[1]];
+  }
+  parts = parts.map((p) => {
+    if (isPlaceLine(p) && p.split(/,\s*/).every((x) => PLACES_IE.test(x))) { if (!out.location) out.location = p; return ""; }
+    const c = p.split(/,\s*/);
+    if (c.length > 1 && isPlaceLine(c.at(-1)) && !out.location) { out.location = c.slice(1).filter((x) => isPlaceLine(x)).join(", "); return c.filter((x) => !isPlaceLine(x)).join(", "); }
+    return p;
+  }).filter((p) => p && !(isPlaceLine(p) && (out.location ||= p)));
+  const score = degree ? (s) => (DEGREE_RE.test(s) ? 2 : 0) - (/universit|universid|college|school|escola|institut|faculdade|col[ée]gio/i.test(s) ? 1 : 0) : roleScore;
+  if (parts.length) {
+    let ri = 0;
+    if (parts.length >= 2 && score(parts[1]) > score(parts[0])) ri = 1;
+    if (!out.role) out.role = parts[ri];
+    const rest = parts.filter((_, i) => i !== ri);
+    if (!out.company && rest.length) out.company = rest.join(", ");
+    else if (out.role && out.role !== parts[ri] && !out.company) out.company = parts[ri];
+  }
+  if (out.role && !out.company && !degree && parts.length === 1 && score(out.role) < 0) { out.company = out.role; out.role = ""; }
+  return out;
+}
+// Seção de experiência/formação em blocos ancorados na linha de data (LinkedIn, Europass, Word, CV em português).
+function parseBlocks(lines, { degree = false } = {}) {
+  const L = lines.filter((l) => !isNoise(l));
+  const isDateLine = (l) => { const m = l.match(DATE_RANGE); return !!m && l.replace(m[0], "").replace(DURATION, "").trim().length <= 100; };
+  const kind = L.map((l) => (BULLET.test(l) ? "bullet" : isDateLine(l) ? "date" : isDuration(l) ? "dur" : "text"));
+  const dates = kind.map((k, i) => (k === "date" ? i : -1)).filter((i) => i >= 0);
+  if (!dates.length) return null;
+  const used = new Set(), jobs = [];
+  let group = null;
+  for (const d of dates) {
+    const dm = L[d].match(DATE_RANGE);
+    const restLine = L[d].replace(dm[0], " ").replace(DURATION, " ").replace(/^[\s\[\](),|·–-]+|[\s\[\](),|·–-]+$/g, "").replace(/\s+/g, " ").trim();
+    const head = [], headIdx = [];
+    // Para trás: até 2 linhas de cabeçalho (pulando a duração total do LinkedIn).
+    let j = d - 1, got = 0, grouped = false;
+    while (j >= 0 && got < 2 && !used.has(j) && kind[j] !== "date" && kind[j] !== "bullet") {
+      if (kind[j] === "dur") { used.add(j); grouped = true; j--; continue; }
+      if (!headerLike(L[j])) break;
+      head.unshift(L[j]); headIdx.unshift(j); got++; j--;
+    }
+    if (restLine && !(isPlaceLine(restLine) && head.length)) head.push(restLine);
+    else if (restLine && isPlaceLine(restLine)) head.push(restLine);
+    let k = d + 1;
+    // Para a frente (Europass: data primeiro, depois cargo e empresa).
+    if (!head.length || (head.length === 1 && isPlaceLine(head[0]))) {
+      let g = 0;
+      while (k < L.length && g < 2 && kind[k] === "text" && headerLike(L[k]) && !DATE_RANGE.test(L[k])) {
+        if (isPlaceLine(L[k]) && g) break;
+        head.push(L[k]); used.add(k); k++; g++;
+      }
+    }
+    // Linhas de local, duração ou rótulo logo depois da data.
+    while (k < L.length && kind[k] !== "date" && (isPlaceLine(L[k]) || kind[k] === "dur" || (LABEL.test(L[k]) && !/^(per[íi]odo|period|dates?)\s*:/i.test(L[k]) && headerLike(L[k])))) { head.push(L[k]); used.add(k); k++; }
+    headIdx.forEach((i) => used.add(i)); used.add(d);
+    const h = parseHead(head, { degree });
+    // Vários cargos na mesma empresa (PDF do LinkedIn): a empresa vem uma vez, com a duração total embaixo.
+    if (grouped && h.company) group = h.company;
+    else if (!h.company && group) h.company = group;
+    else if (h.company) group = null;
+    jobs.push({ ...h, start: cleanDate(dm[1]), end: cleanDate(dm[2]), from: k, headStart: headIdx[0] ?? d });
+  }
+  // Itens: o que fica entre o fim de um cabeçalho e o começo do próximo.
+  jobs.forEach((jb, n) => {
+    const stop = n + 1 < jobs.length ? jobs[n + 1].headStart : L.length;
+    const items = [];
+    for (let i = jb.from; i < stop; i++) {
+      if (used.has(i)) continue;
+      const l = L[i], b = BULLET.test(l);
+      const prev = items.at(-1);
+      if (!b && prev && !/[.;!?:]$/.test(prev) && /^[a-zà-ú(]/.test(l)) items[items.length - 1] = `${prev} ${l}`;
+      else items.push(l.replace(BULLET, "").trim());
+    }
+    jb.items = items.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x.length > 2);
+  });
+  return jobs;
+}
 
 export function heuristicImport(text) {
   // Mantém a grafia usada no próprio CV ("Zendesk", "SQL"), não a do dicionário.
@@ -424,7 +1030,7 @@ export function heuristicImport(text) {
     const esc = t.replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
     return text.match(new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i"))?.[0] || t;
   };
-  const lines = text.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const lines = String(text || "").replace(/\u00a0/g, " ").split(/\n+/).map((l) => l.replace(/[ \u2009\u200b]+/g, " ").replace(/\s*\t\s*/g, "\t").trim()).filter(Boolean).filter((l) => !isNoise(l));
   const headKey = (l) => {
     const t = l.replace(/[:：]$/, "").trim().toLowerCase();
     if (t.length > 40) return null;
@@ -433,80 +1039,105 @@ export function heuristicImport(text) {
   // Topo (antes da primeira seção) e as seções.
   const sections = {}; const top = [];
   let cur = null;
+  const at = []; // [linha, seção]
   for (const l of lines) {
     const k = headKey(l);
     if (k) { cur = k; sections[k] = sections[k] || []; continue; }
+    at.push([l, cur]);
     (cur ? sections[cur] : top).push(l);
   }
-
+  const isContact = (l) => /@|\+\d|linkedin|github|https?:|\d{3}[\s.-]?\d{3}/i.test(l);
+  const nameLike = (l) => /^[\p{L}' .-]{3,50}$/u.test(l) && l.split(" ").length >= 2 && l.split(" ").length <= 5 && !headKey(l) && !ROLE_RE.test(l) && !PLACES_IE.test(l) && !/\(/.test(l);
   // Contato.
   const email = text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/)?.[0] || "";
-  const phone = (text.match(/(\+\d{1,3}[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}/g) || []).find((x) => x.replace(/\D/g, "").length >= 9 && !/^(19|20)\d{2}\s*[–-]/.test(x))?.trim() || "";
+  const phone = (text.match(/(\(?\+\d{1,3}\)?[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}/g) || []).find((x) => x.replace(/\D/g, "").length >= 9 && !/^(19|20)\d{2}\s*[–-]/.test(x))?.trim().replace(/^\(?\+353\)?[\s.-]*0?(\d{2})[\s.-]*(\d{3})[\s.-]*(\d{4})$/, "+353 $1 $2 $3") || "";
   const linkedin = text.match(/(https?:\/\/)?([\w]+\.)?linkedin\.com\/in\/[\w-]+\/?/i)?.[0] || "";
   const github = text.match(/(https?:\/\/)?github\.com\/[\w-]+/i)?.[0] || "";
-  const isContact = (l) => /@|\+\d|linkedin|github|https?:|\d{3}[\s.-]\d{3}/i.test(l);
-  const name = top.find((l) => /^[\p{L}' .-]{3,50}$/u.test(l) && l.split(" ").length >= 2 && l.split(" ").length <= 5 && !headKey(l)) || "";
-  const afterName = top.slice(top.indexOf(name) + 1);
-  const headline = afterName.find((l) => !isContact(l) && l.length < 110 && !/^work authori[sz]ation/i.test(l) && !/^(visa|stamp)/i.test(l)) || "";
-  const contactLine = top.find(isContact) || "";
-  const location = contactLine.split(/[·|•,]/).map((x) => x.trim()).find((x) => PLACES_IE.test(x) && !/@/.test(x)) || "";
+  let name = top.find((l) => nameLike(l) && !isContact(l)) || "";
+  let headline = "", location = "";
+  if (name) {
+    const afterName = top.slice(top.indexOf(name) + 1);
+    headline = afterName.find((l) => !isContact(l) && l.length < 110 && !/^work authori[sz]ation/i.test(l) && !/^(visa|stamp|nationality|address|phone|email)/i.test(l) && !isPlaceLine(l)) || "";
+  } else {
+    // PDF do LinkedIn: a coluna lateral vem antes; nome, título e cidade ficam logo antes de "Summary"/"Experience".
+    const hIdx = lines.findIndex((l) => ["summary", "experience"].includes(headKey(l)));
+    const before = lines.slice(Math.max(0, hIdx - 4), hIdx);
+    const ni = before.findIndex((l) => nameLike(l) && !isContact(l));
+    if (ni >= 0) {
+      name = before[ni];
+      const tail = before.slice(ni + 1);
+      headline = tail.find((l) => !isPlaceLine(l) && !isContact(l)) || "";
+      location = tail.find((l) => isPlaceLine(l)) || "";
+      for (const k of Object.keys(sections)) sections[k] = sections[k].filter((l) => !before.slice(ni).includes(l));
+    }
+  }
+  const contactLines = [...top.filter(isContact), ...top.filter((l) => isPlaceLine(l) || /^address\s*:/i.test(l))];
+  if (!location) location = contactLines.flatMap((l) => l.replace(/^address\s*:\s*/i, "").split(/\s*[·|•]\s*/)).map((x) => x.trim())
+    .find((x) => PLACES_IE.test(x) && !/@/.test(x)) || "";
+  location = location.replace(/,?\s*(county|co\.)\s+dublin/i, "").replace(/\birlanda\b/i, "Ireland").trim();
 
   // Resumo.
   const summary = (sections.summary?.join(" ") || lines.find((l) => l.length > 80 && !isContact(l)) || "").slice(0, 900);
 
-  // Competências: lista da seção + dicionário.
-  const listed = (sections.skills || []).join(" · ").split(/\s*[·•|;,]\s*|\s{2,}/).map((x) => x.replace(BULLET, "").trim())
-    .filter((x) => x && x.length <= 40 && !/:$/.test(x)).map((x) => x.replace(/^[^:]{2,25}:\s*/, ""));
-  const dict = SKILL_DICT.filter((t) => hasTerm(norm(text), t)).map(original).map((x) => (x === x.toLowerCase() ? x.replace(/\b\w/g, (c) => c.toUpperCase()) : x));
-  const skills = [...new Map([...listed, ...dict].map((x) => [x.toLowerCase(), x])).values()].slice(0, 30).map((name) => ({ name }));
+  // Competências: lista da seção + dicionário (com tradução das mais comuns em português).
+  const listed = (sections.skills || []).join(" · ").split(/\s*[·•|;,]\s*|\s{2,}|\t/).map((x) => x.replace(BULLET, "").trim())
+    .filter((x) => x && x.length <= 40 && !/:$/.test(x)).map((x) => x.replace(/^[^:]{2,25}:\s*/, "")).map((x) => PT_SKILLS[lower(x)] || x);
+  const dict = SKILL_DICT.filter((t) => !["english", "portuguese", "spanish", "french", "german", "italian"].includes(t) && hasTerm(norm(text), t)).map(original).map((x) => (x === x.toLowerCase() ? x.replace(/\b\w/g, (c) => c.toUpperCase()) : x));
+  const skills = [...new Map([...listed, ...dict].filter((x) => !isPortuguese(x) || !PT_SKILLS[lower(x)]).map((x) => [x.toLowerCase(), x])).values()].slice(0, 30).map((name) => ({ name }));
 
-  // Experiência: cabeçalho (cargo — empresa, local, datas) + bullets.
-  const experience = [];
-  const parseHeader = (l) => {
-    const dm = l.match(DATE_RANGE);
-    let rest = (dm ? l.replace(dm[0], "") : l).replace(/[|,–—-]\s*$/, "").trim();
-    let role = rest, company = "", loc = "";
-    const parts = rest.split(/\s+[—–|]\s+|\s+-\s+|\s+at\s+|\s+@\s+|\s+na\s+|\s+em\s+/i);
-    if (parts.length >= 2) { role = parts[0]; company = parts.slice(1).join(" – "); }
-    const cl = company.split(/,\s*/);
-    if (cl.length > 1 && PLACES_IE.test(cl.at(-1))) { loc = cl.pop(); company = cl.join(", "); }
-    return { role: role.trim(), company: company.trim(), location: loc.trim(), start: dm?.[1] || "", end: dm?.[2] ? dm[2].replace(/^(current|now|today|atual|presente|hoje|o momento)$/i, "Present") : "" };
-  };
-  for (const l of sections.experience || []) {
-    const isBullet = BULLET.test(l);
-    const looksHeader = !isBullet && (DATE_RANGE.test(l) || (/\s[—–|]\s|\sat\s/.test(l) && l.length < 120 && !/\.$/.test(l)));
-    if (looksHeader) { experience.push({ ...parseHeader(l), bullets: [], hidden: [], tech: [] }); continue; }
-    const e = experience.at(-1);
-    if (!e) continue;
-    if (isBullet || !e.bullets.length) e.bullets.push(l.replace(BULLET, ""));
-    else if (!e.company && !e.bullets.length) e.company = l;
-    else e.bullets[e.bullets.length - 1] += " " + l; // linha quebrada continua o bullet anterior
+  // Experiência: blocos ancorados nas datas; sem datas, cabeçalho "cargo — empresa" na mesma linha.
+  let experience = (parseBlocks(sections.experience || []) || []).map((j) => ({ role: j.role, company: j.company, location: j.location, start: j.start, end: j.end, bullets: j.items, hidden: [], tech: [] }));
+  if (!experience.length) {
+    const parseHeader = (l) => { const h = parseHead([l]); return { ...h, start: "", end: "" }; };
+    for (const l of sections.experience || []) {
+      const isBullet = BULLET.test(l);
+      const looksHeader = !isBullet && /\s[—–|]\s|\sat\s/.test(l) && l.length < 120 && !/\.$/.test(l);
+      if (looksHeader) { experience.push({ ...parseHeader(l), bullets: [], hidden: [], tech: [] }); continue; }
+      const e = experience.at(-1);
+      if (!e) continue;
+      if (isBullet || !e.bullets.length) e.bullets.push(l.replace(BULLET, ""));
+      else e.bullets[e.bullets.length - 1] += " " + l;
+    }
   }
   experience.forEach((e) => { e.bullets = e.bullets.map((b) => b.trim()).filter((b) => b.length > 2).slice(0, 8); e.tech = SKILL_DICT.filter((t) => e.bullets.some((b) => hasTerm(norm(b), t))).map(original).slice(0, 6); });
 
   // Formação.
-  const education = (sections.education || []).filter((l) => !BULLET.test(l) || l.length < 120).map((l) => {
-    const h = parseHeader(l.replace(BULLET, ""));
-    const single = !h.start && l.match(/\b(19|20)\d{2}\b/)?.[0];
-    return { degree: h.role, school: h.company, start: h.start, end: h.end || single || "" };
+  let education = (parseBlocks(sections.education || [], { degree: true }) || []).map((j) => ({ degree: j.role, school: j.company, start: j.start, end: j.end }));
+  if (!education.length) education = (sections.education || []).filter((l) => !BULLET.test(l) || l.length < 120).map((l) => {
+    const single = l.match(/\b(19|20)\d{2}\b/)?.[0] || "";
+    const clean = l.replace(BULLET, "").replace(/[,(\s–-]*\b(19|20)\d{2}\b\)?\s*$/, "").trim();
+    const h = parseHead([clean], { degree: true });
+    return { degree: h.role, school: h.company, start: "", end: single };
   }).filter((e) => e.degree).slice(0, 6);
+  education = education.filter((e) => e.degree).slice(0, 6);
 
   const certifications = (sections.certifications || []).map((l) => l.replace(BULLET, "").trim()).filter((l) => l.length > 2).slice(0, 12);
-  const languages = (sections.languages || []).join(" · ").split(/\s*[·•|;,]\s*/).map((x) => x.replace(BULLET, "").trim()).filter(Boolean).map((x) => {
+  const LANG_WORD = /^(english|portuguese|spanish|french|german|italian|dutch|polish|irish|mandarin|chinese|arabic|russian|japanese|ingl[êe]s|portugu[êe]s|espanhol|franc[êe]s|alem[ãa]o|italiano|holand[êe]s|japon[êe]s|mandarim|russo)\b/i;
+  const languages = (sections.languages || []).join(" · ").split(/\s*[·•|;,]\s*|\n/).map((x) => x.replace(BULLET, "").replace(/^mother tongue\(s\)\s*:\s*(.+)$/i, "$1 (Native)").trim()).filter(Boolean).map((x) => {
     const m = x.match(/^([\p{L} ]+?)\s*(?:\((.+)\)|[-–:]\s*(.+))?$/u);
-    return m ? { name: m[1].trim(), level: (m[2] || m[3] || "").trim() } : { name: x, level: "" };
-  }).filter((l) => l.name && l.name.length < 30).slice(0, 6);
+    let name = m ? m[1].trim() : x, level = m ? (m[2] || m[3] || "").trim() : "";
+    const w = name.match(LANG_WORD);
+    if (w && name.length > w[0].length) { level = `${name.slice(w[0].length).trim()}${level ? ` (${level})` : ""}`; name = w[0]; }
+    return { name, level };
+  }).filter((l) => l.name && l.name.length < 30 && (LANG_WORD.test(l.name) || l.name.split(" ").length <= 2)).slice(0, 6);
   const projects = (sections.projects || []).filter((l) => !BULLET.test(l)).slice(0, 4).map((l) => ({ name: l.split(/[—–:-]/)[0].trim(), description: l, link: "", tech: [] }));
 
-  const roleGuess = (headline.split(/[|·,&]/)[0] || experience[0]?.role || "").trim();
+  // Condado de quem mora na Irlanda (a busca começa por ele, não por Dublin).
+  const IE_COUNTY = { dublin: "Dublin", cork: "Cork", galway: "Galway", limerick: "Limerick", waterford: "Waterford", kilkenny: "Kilkenny", wexford: "Wexford", sligo: "Sligo", athlone: "Westmeath",
+    mullingar: "Westmeath", drogheda: "Louth", dundalk: "Louth", bray: "Wicklow", wicklow: "Wicklow", naas: "Kildare", kildare: "Kildare", maynooth: "Kildare", navan: "Meath", meath: "Meath", tralee: "Kerry",
+    killarney: "Kerry", kerry: "Kerry", ennis: "Clare", clare: "Clare", carlow: "Carlow", tullamore: "Offaly", portlaoise: "Laois", letterkenny: "Donegal", donegal: "Donegal", castlebar: "Mayo", mayo: "Mayo",
+    clonmel: "Tipperary", tipperary: "Tipperary", swords: "Dublin", tallaght: "Dublin", blanchardstown: "Dublin", "dún laoghaire": "Dublin", leitrim: "Leitrim", roscommon: "Roscommon", longford: "Longford", cavan: "Cavan", monaghan: "Monaghan", louth: "Louth", laois: "Laois", offaly: "Offaly", westmeath: "Westmeath" };
+  const locWord = lower(location).split(/[\s,]+/).find((w) => IE_COUNTY[w]);
+  const county = locWord && (/ireland|irlanda|\bie\b/i.test(location) || !/brasil|brazil|portugal/i.test(location)) ? IE_COUNTY[locWord] : "";
+  const roleGuess = (headline.split(/[|·,&]| at /)[0] || experience[0]?.role || "").trim();
   const tv = norm(text);
   const visa = /stamp\s*4/.test(tv) ? "stamp4" : /stamp\s*1\s*g/.test(tv) ? "stamp1g" : /stamp\s*2/.test(tv) ? "stamp2" : /stamp\s*3/.test(tv) ? "stamp3" : /stamp\s*1\b/.test(tv) ? "stamp1"
     : /(eu|irish|eea) (citizen|passport)|cidadania (europeia|italiana|portuguesa)|passaporte europeu/.test(tv) ? "eu" : "";
   return {
-    personal: { name, headline, email, phone, location, linkedin, github },
-    ...(visa ? { ireland: { visaStatus: visa } } : {}),
-    targetRoles: [...new Set([roleGuess, experience[0]?.role].filter((r) => r && r.length < 60))].slice(0, 3),
-    summary, skills, experience, education, certifications, languages, projects,
+    personal: { name: name === name.toUpperCase() ? name.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (c) => c.toUpperCase()) : name, headline, email, phone, location, linkedin, github },
+    ...(visa || county ? { ireland: { ...(visa ? { visaStatus: visa } : {}), ...(county ? { counties: [county] } : {}) } } : {}),
+    targetRoles: [...new Set([roleGuess, experience[0]?.role].filter((r) => r && r.length < 60).map((r) => roleEn(r) || r))].slice(0, 3),
+    summary, skills: skills.slice(0, 30), experience, education, certifications, languages, projects,
   };
 }
 

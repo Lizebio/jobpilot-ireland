@@ -4,7 +4,7 @@
 // - normaliseBullet, lintText, verifyClaims: ajustes seguros de texto, clichês e checagem de que nada foi inventado.
 import {
   TAXONOMY, TERM, FAMILIES, JOB_HEADINGS, LANGS, VERBS, PAST_TO_PRESENT, NOUNISH, RESULT_WORDS, CLICHES, FALSE_FRIENDS, UNCOUNTABLE,
-  MISSPELL, UK, LANG_CASE, PT_MONTHS, PT_TITLES, isPortuguese,
+  MISSPELL, UK, UK_CONTEXT, LANG_CASE, PT_MONTHS, PT_TITLES, AI_STYLE, AI_TAIL, LANG_PT, isPortuguese,
 } from "./lexicon.js";
 
 export const lower = (s) => String(s ?? "").toLowerCase();
@@ -272,14 +272,16 @@ export function indexProfile(profile, { today = new Date() } = {}) {
   const languages = (p.languages || []).map((l) => {
     const name = typeof l === "string" ? l.replace(/\s*\(.*$/, "") : l.name || "", level = typeof l === "string" ? (l.match(/\((.*)\)/)?.[1] || "") : l.level || "";
     const lv = lower(level);
-    const fluent = /native|nativ[oa]|mother tongue|materna|fluent|fluente|\bc2\b|\bc1\b|proficient|bilingual|advanced|avançad|ielts ?(7|8|9)|toefl ?(1[01]\d)/.test(lv);
+    const fluent = /native|nativ[oa]|mother tongue|materna|bilíngue|bilingue|fluent|fluente|\bc2\b|\bc1\b|proficient|bilingual|advanced|avançad|ielts ?(7|8|9)|toefl ?(1[01]\d)/.test(lv);
     const professional = fluent || /\bb2\b|upper[- ]intermediate|working proficiency|professional/.test(lv);
     return { name, level, fluent, professional, known: !!lv.trim() };
   });
   for (const l of languages) {
     corpusParts.push(`${l.name} ${l.level}`);
     for (const n of String(l.level).match(/\d[\d.]*/g) || []) numbers.add(n.replace(/\.$/, ""));
-    const id = `lang_${lower(l.name).trim()}`;
+    const en = LANG_PT[lower(l.name).trim()] || l.name;
+    if (en !== l.name) corpusParts.push(lower(en));
+    const id = `lang_${lower(en).trim()}`;
     if (TERM[id]) terms.set(id, [...(terms.get(id) || []), { path: "languages", text: `${l.name} ${l.level}`, kind: "lang", strength: l.professional ? 1 : 0.4, recency: 1 }]);
   }
   const families = new Map();
@@ -314,6 +316,18 @@ export function yearsIn(P, { fam = null, fams = null, termId = null, strict = fa
   return { years: Math.round((total / 12) * 10) / 10, exact: exact && spans.length > 0 };
 }
 
+// Anos numa área ampla (a mesma conta em todas as versões do CV): atendimento, mão na massa, análise, tecnologia, escritório.
+export const AREA = { cs: "client", support: "client", sales: "client", retail: "client", hosp_front: "client", security: "client", office: "office", hr: "office", legal: "office",
+  kitchen: "hands", cleaning: "hands", logistics: "hands", construction: "hands", care: "care", childcare: "care", data: "analytic", ops: "analytic", finance: "analytic", marketing: "office", tech: "tech" };
+export const AREA_NOUN = { client: "customer-facing roles", office: "office and administration roles", hands: "hands-on roles", care: "care roles", analytic: "data and operations roles", tech: "software roles" };
+export function careerYears(P, fam) {
+  const area = AREA[fam] || null;
+  const fams = area ? Object.keys(AREA).filter((f) => AREA[f] === area) : null;
+  const inArea = fams ? yearsIn(P, { fams }) : { years: 0, exact: false };
+  const total = yearsIn(P, {});
+  return { area, noun: area ? AREA_NOUN[area] : "", years: inArea.exact ? Math.floor(inArea.years) : 0, total: total.exact ? Math.floor(total.years) : 0 };
+}
+
 // ---------- Ajustes seguros de texto ----------
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const keepCase = (from, to) => (/^[A-Z]/.test(from) ? cap(to) : to);
@@ -330,7 +344,11 @@ export function fixWords(text) {
   for (const [w, r] of Object.entries(MISSPELL)) swap(new RegExp(`\\b${w}\\b`, "gi"), r, "spelling");
   for (const [w, r] of Object.entries(UNCOUNTABLE)) swap(new RegExp(`\\b${w}\\b`, "gi"), r, "grammar");
   for (const [re, rep, , auto] of FALSE_FRIENDS) if (auto && rep) swap(new RegExp(re.source, "gi"), typeof rep === "function" ? (m) => keepCase(m, rep(m)) : rep, "false_friend");
-  for (const [w, r] of Object.entries(UK)) swap(new RegExp(`\\b${w}\\b`, "gi"), r, "uk_spelling");
+  for (const [w, r] of Object.entries(UK)) {
+    if (UK_CONTEXT[w] && !UK_CONTEXT[w].test(t)) continue;
+    // Nomes próprios e de produto ("Program Manager" em título de vaga americana, "Resume.io") ficam.
+    swap(new RegExp(`(?<![\\w.])${w}(?![\\w.])`, "gi"), (m) => (UK_CONTEXT[w] || /^[a-z]/.test(m) || !/^[A-Z][a-z]/.test(m) || /^[A-Z]/.test(m) ? keepCase(m, r) : m), "uk_spelling");
+  }
   swap(/\b(driving|forklift|full|clean) license\b/gi, (m) => m.replace(/license/i, "licence"), "uk_spelling");
   swap(/\b(training|graduate|loyalty|apprenticeship|exchange|volunteer|development) program(s?)\b/gi, (m) => m.replace(/program/i, "programme"), "uk_spelling");
   swap(new RegExp(`\\b(${LANG_CASE.join("|")})\\b`, "g"), (m) => cap(m), "capitalisation");
@@ -377,6 +395,52 @@ export const startsWithVerb = (t) => {
 export const hasNumber = (t) => /\d/.test(t) || /\b(two|three|four|five|six|seven|eight|nine|ten|dozens?|hundreds?|thousands?)\b/i.test(t);
 export const hasResult = (t) => RESULT_WORDS.test(t);
 
+// ---------- Texto limpo (sem marcas invisíveis nem travessão) ----------
+// Espaços especiais, caracteres invisíveis, aspas curvas e travessão longo viram o equivalente simples.
+export function normaliseText(text, { dash = true } = {}) {
+  let t = String(text ?? "");
+  t = t.replace(/[\u00a0\u2007\u202f\u2009\u200a\u2002\u2003]/g, " ").replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, "");
+  t = t.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u201f\u2033]/g, '"').replace(/\u2026/g, "...");
+  if (dash) {
+    // "A — B" e "A—B" em frase: vírgula. Faixas "2019 – 2021" ficam como estão.
+    t = t.replace(/\s*\u2014\s*/g, ", ").replace(/(\D)\s+[\u2013-]{1,2}\s+(?=\D)/g, (m, a) => `${a}, `);
+  }
+  return t.replace(/,\s*,/g, ",").replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:])/g, "$1").replace(/^[,\s]+/, "").trim();
+}
+
+// Marcas de texto de IA num trecho: [{ excerpt, severity, kind, to? }]. "to" existe quando a troca é segura.
+export function aiStyle(text) {
+  const s = String(text || ""), out = [];
+  for (const [re, sev, rep] of AI_STYLE) {
+    re.lastIndex = 0;
+    const m = re.exec(s);
+    if (!m) continue;
+    const to = rep == null ? undefined : typeof rep === "function" ? rep(m[0]) : rep;
+    out.push({ excerpt: m[0].trim(), severity: sev, kind: "ai", ...(to !== undefined ? { to: keepCase(m[0], to) } : {}) });
+  }
+  for (const [re, sev] of CLICHES) { const m = s.match(re); if (m) out.push({ excerpt: m[0].trim(), severity: sev, kind: "cliche" }); }
+  if (/\u2014/.test(s)) out.push({ excerpt: "—", severity: "high", kind: "dash", to: ", " });
+  AI_TAIL.lastIndex = 0;
+  const tails = s.match(AI_TAIL) || [];
+  if (tails.length) out.push({ excerpt: tails[0].replace(/^,\s*/, ""), severity: tails.length > 1 ? "high" : "med", kind: "tail" });
+  return out;
+}
+// Aplica só as trocas seguras de aiStyle (verbo pomposo → simples, adjetivo vazio sai, travessão → vírgula).
+export function humanise(text) {
+  let t = String(text || "");
+  const changes = [];
+  for (const [re, , rep] of AI_STYLE) {
+    if (rep == null) continue;
+    re.lastIndex = 0;
+    t = t.replace(re, (m) => { const to = keepCase(m, typeof rep === "function" ? rep(m) : rep); if (to !== m) changes.push({ from: m.trim(), to: to.trim() }); return to; });
+  }
+  if (/\u2014/.test(t)) { changes.push({ from: "—", to: "," }); t = t.replace(/\s*\u2014\s*/g, ", "); }
+  // Artigo depois de apagar um adjetivo ("a seamless experience" → "an experience").
+  t = t.replace(/\b(a|A) (?=[aeiouAEIOU](?!u[a-z]|ni|se|ser|sual|tili|ro\b|n?e\b))/g, (m, a) => `${a === "A" ? "An" : "an"} `).replace(/\b(an|An) (?=[b-df-hj-np-tv-zB-DF-HJ-NP-TV-Z])(?!hour|honest|heir|MSc|SQL|SME|SEO|FAQ|NHS)/g, (m, a) => `${a === "An" ? "A" : "a"} `);
+  t = t.replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:])/g, "$1").replace(/^\s*[a-z]/, (c) => c.toUpperCase()).trim();
+  return { text: t, changes };
+}
+
 // ---------- Revisão de texto (clichês, IA, falsos cognatos) ----------
 export function lintText(text, { kind = "cv", path, job } = {}) {
   const s = String(text || ""), out = [];
@@ -387,12 +451,17 @@ export function lintText(text, { kind = "cv", path, job } = {}) {
     const severity = kind === "cv" ? (sev === "high" ? "medium" : sev === "med" ? "low" : "info") : sev === "high" ? "high" : sev === "med" ? "medium" : "low";
     f("eng.cliche", severity, "Frase pronta / cara de texto de IA", m[0].trim(), hint ? `Troque por um fato concreto (${hint}).` : "Corte ou troque por um fato concreto do seu trabalho.");
   }
+  for (const h of aiStyle(s)) {
+    if (h.kind === "cliche") continue;
+    if (h.kind === "dash") { f("eng.ai_tell", kind === "cv" ? "medium" : "high", "Travessão longo (—): marca típica de texto de IA", "—", "Use vírgula ou ponto final."); continue; }
+    const severity = kind === "cv" ? (h.severity === "high" ? "medium" : h.severity === "med" ? "low" : "info") : h.severity === "high" ? "high" : h.severity === "med" ? "medium" : "low";
+    f("eng.ai_style", severity, h.kind === "tail" ? "Frase que termina em “…, ensuring/driving…” (ritmo de texto de IA)" : "Expressão típica de texto de IA", h.excerpt, h.to !== undefined ? `Troque por “${h.to.trim() || "(apagar)"}”.` : "Diga com palavras simples o que você fez e o resultado.", h.to !== undefined ? { to: h.to } : {});
+  }
   for (const [re, , expl, auto] of FALSE_FRIENDS) {
     const m = s.match(re);
     if (m && !auto) f("eng.false_friend", "medium", "Falso cognato", m[0], expl);
   }
   if (kind !== "cv") {
-    if (/—/.test(s)) f("eng.ai_tell", "high", "Travessão longo (—): marca típica de texto de IA", "—", "Use vírgula ou ponto final.");
     if (/!/.test(s)) f("eng.ai_tell", "medium", "Ponto de exclamação em carta formal", "!", "Use ponto final.");
     const sents = s.split(/(?<=[.?!])\s+/).map((x) => words(x).length).filter((n) => n > 2);
     if (sents.length >= 5) {

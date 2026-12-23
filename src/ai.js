@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicInterviewPrep } from "./heuristic.js";
-import { analyzeJob, indexProfile, lintText, verifyClaims, estimatePages } from "./jobtext.js";
+import { analyzeJob, indexProfile, lintText, verifyClaims, estimatePages, normaliseText, humanise, aiStyle } from "./jobtext.js";
 import { isPortuguese } from "./lexicon.js";
 import { reviewCV } from "./review.js";
 import { answerQuestion, classifyQuestion } from "./answers.js";
@@ -133,10 +133,19 @@ Also mentioned: ${other.slice(0, 12).join(", ") || "-"}
 Languages required: ${A.languages.filter((l) => l.req === 2).map((l) => l.lang || l.anyOf?.join("/")).join(", ") || "-"}
 </job_analysis>`;
 }
+// Texto vindo do modelo: sem travessão, sem caracteres invisíveis e com as trocas seguras de “palavra de IA”.
+const clean = (t) => humanise(normaliseText(t)).text;
+const cleanLetter = (body) => String(body || "").split(/\n{2,}/).map((para) => para.split("\n").map((l) => clean(l)).join("\n")).join("\n\n");
+const STYLE_RULES = "Write like a person, in plain Irish/UK English: no em dashes, no buzzwords (leverage, spearhead, seamless, results-oriented, passionate, dynamic, proven track record), no sentences ending in \", ensuring…\" or \", driving…\".";
 // Confere a saída da IA: nada inventado, nada em português, no máximo 2 páginas. Itens com problema saem.
 export function checkAICV(cv, profile, job) {
   const P = indexProfile(profile);
   const problems = [];
+  cv.headline = clean(cv.headline || "");
+  cv.summary = clean(cv.summary || "");
+  for (const e of cv.experience || []) e.bullets = (e.bullets || []).map(clean);
+  for (const a of cv.additional || []) a.text = clean(a.text || "");
+  if (aiStyle(cv.summary).filter((h) => h.kind !== "cliche" && h.severity === "high").length >= 2) problems.push("summary");
   const bad = (txt) => isPortuguese(txt) || !verifyClaims(String(txt), profile, { job, P }).ok;
   for (const e of cv.experience || []) {
     const before = e.bullets.length;
@@ -153,23 +162,25 @@ export async function tailorCV(profile, job) {
   const base = heuristicTailor(profile, job);
   if (!client) return { cv: base, mode: "heuristic" };
   const cv = await structured(TailoredCV, `${profileBlock(profile)}\n${jobBlock(job)}\n${jobHints(job)}
-Write the tailored CV for THIS job, in English. Pick the most relevant experience bullets (also from each experience's "hidden" list), rewrite them to mirror the job's language where truthful, order skills by relevance (required ones first, only skills the profile proves), keep it within 2 pages. Older or unrelated jobs get 1-2 bullets. "advice" must be in Brazilian Portuguese: concrete tips for this application (gaps, what to emphasise in interview).`);
+Write the tailored CV for THIS job, in English. Pick the most relevant experience bullets (also from each experience's "hidden" list), rewrite them to mirror the job's language where truthful, order skills by relevance (required ones first, only skills the profile proves), keep it within 2 pages. Older or unrelated jobs get 1-2 bullets. ${STYLE_RULES} "advice" must be in Brazilian Portuguese: concrete tips for this application (gaps, what to emphasise in interview).`);
   const problems = checkAICV(cv, profile, job);
   // Resumo inventado ou CV longo demais: usa o do motor local (sempre verificável).
   if (problems.includes("summary")) cv.summary = base.summary;
   if (problems.includes("pages") || !(cv.experience || []).some((e) => e.bullets.length)) return { cv: base, mode: "heuristic", fallback: problems };
-  return { cv: { ...cv, coverage: base.coverage, prompts: base.prompts, blockers: base.blockers, family: base.family }, mode: "ai", checks: problems };
+  return { cv: { ...cv, coverage: base.coverage, prompts: base.prompts, blockers: base.blockers, family: base.family, layout: base.layout, sections: base.sections, archetype: base.archetype, pt_bullets: base.pt_bullets }, mode: "ai", checks: problems };
 }
 
 export async function coverLetter(profile, job, cv) {
   if (!client) return { ...heuristicLetter(profile, job), mode: "heuristic" };
   const out = await structured(LetterOut, `${profileBlock(profile)}\n${jobBlock(job)}\n<tailored_cv>${JSON.stringify(cv)}</tailored_cv>
-Write a concise cover letter in English (150-250 words, plain Irish business tone): "Dear Hiring Manager," then one line on the role and what you do now; one paragraph linking the job's top 1-2 requirements to concrete facts (with their real numbers) from the profile; one short paragraph with languages, work permission and availability; a one-line close; "Kind regards," and the name. Don't repeat the CV, don't flatter the company, no clichés. State work-permission status only if the candidate has one (visa status: ${profile.ireland?.visaStatus || "unknown"}). Subject: "Application: <job title> – <candidate name>".`);
+Write a concise cover letter in English (150-250 words, plain Irish business tone): "Dear Hiring Manager," then one line on the role and what you do now; one paragraph linking the job's top 1-2 requirements to concrete facts (with their real numbers) from the profile; one short paragraph with languages, work permission and availability; a one-line close; "Kind regards," and the name. Don't repeat the CV, don't flatter the company, no clichés. ${STYLE_RULES} State work-permission status only if the candidate has one (visa status: ${profile.ireland?.visaStatus || "unknown"}). Subject: "Application: <job title> – <candidate name>".`);
+  out.body = cleanLetter(out.body);
+  out.subject = normaliseText(out.subject || "", { dash: false });
   // Carta com fato inventado, português ou clichê forte: usa a carta do motor local.
   const lint = lintText(out.body, { kind: "letter", job });
   const claims = verifyClaims(out.body, profile, { job });
   if (!claims.ok || lint.some((f) => f.severity === "high")) return { ...heuristicLetter(profile, job), mode: "heuristic", fallback: [...claims.issues.map((i) => i.token), ...lint.filter((f) => f.severity === "high").map((f) => f.excerpt || f.id)] };
-  return { ...out, mode: "ai" };
+  return { ...out, meta: { proofs: 1, detail: true, words: out.body.split(/\s+/).filter(Boolean).length }, mode: "ai" };
 }
 
 export async function importCVText(text) {
@@ -208,12 +219,13 @@ export async function reviewCVSmart(input, opts = {}) {
   let out;
   try {
     out = await structured(RewritesOut, `${profileBlock(input.profile)}\n<weak_bullets>\n${list}\n</weak_bullets>
-Rewrite each weak bullet for an Irish CV: action verb first, keep the same facts, use only numbers already in the profile (if none, don't add any), 8-25 words, English. Return one rewrite per path. summary_pt: 1-2 frases em português do Brasil dizendo o que mais melhora este CV.`, "low");
+Rewrite each weak bullet for an Irish CV: action verb first, keep the same facts, use only numbers already in the profile (if none, don't add any), 8-25 words, English. ${STYLE_RULES} Return one rewrite per path. summary_pt: 1-2 frases em português do Brasil dizendo o que mais melhora este CV.`, "low");
   } catch { return { ...review, ai: false }; }
   const P = indexProfile(input.profile);
   for (const r of out.rewrites) {
     const f = weak.find((x) => x.path === r.path);
-    if (!f || isPortuguese(r.text) || !verifyClaims(r.text, input.profile, { P }).ok) continue;
+    r.text = clean(r.text);
+    if (!f || isPortuguese(r.text) || !verifyClaims(r.text, input.profile, { P }).ok || aiStyle(r.text).some((h) => h.severity === "high")) continue;
     f.suggestion = r.text;
     f.ai = true;
     f.autofix = { id: `ai:${r.path}`, path: r.path, from: f.excerpt, to: r.text, kind: "ai_rewrite" };
@@ -233,10 +245,11 @@ export async function answerQuestionSmart(question, profile, job, letter) {
   let out;
   try {
     out = await structured(schema, `${profileBlock(profile)}\n${jobBlock(job)}
-Answer this application-form question for the candidate, in English, in at most 3 sentences, using ONLY facts from the profile. If the profile does not clearly answer it, answer "UNKNOWN" and grounded=false.
+Answer this application-form question for the candidate, in English, in at most 3 sentences, using ONLY facts from the profile. ${STYLE_RULES} If the profile does not clearly answer it, answer "UNKNOWN" and grounded=false.
 Question: ${q.label}${options.length ? `\nOptions: ${options.join(" | ")}` : ""}`, "low");
   } catch { return null; }
   if (!out.grounded || out.answer === "UNKNOWN" || !out.answer) return null;
+  if (!options.length) out.answer = clean(out.answer);
   if (!options.length && (isPortuguese(out.answer) || !verifyClaims(out.answer, profile, { job }).ok || lintText(out.answer, { kind: "answer" }).some((f) => f.severity === "high"))) return null;
   return { answer: out.answer, source: "cv", confidence: "medium", kind: cls.kind, ai: true };
 }

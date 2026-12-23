@@ -5,6 +5,9 @@
 // Larguras da Helvetica e da Helvetica-Bold (métricas oficiais Adobe), caracteres 32 a 126.
 const W_REG = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
 const W_BOLD = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+// Times-Roman e Times-Bold (métricas oficiais Adobe), caracteres 32 a 126.
+const W_TREG = [250,333,408,500,500,833,778,333,333,333,500,564,250,333,250,278,500,500,500,500,500,500,500,500,500,500,278,278,564,564,564,444,921,722,667,667,722,611,556,722,722,333,389,722,611,889,722,722,556,722,667,556,611,722,722,944,722,722,611,333,278,333,469,500,333,444,500,444,500,444,333,500,500,278,278,500,278,778,500,500,500,500,333,389,278,500,500,722,500,500,444,480,200,480,541];
+const W_TBOLD = [250,333,555,500,500,1000,833,333,333,333,500,570,250,333,250,278,500,500,500,500,500,500,500,500,500,500,333,333,570,570,570,500,930,722,667,722,722,667,611,778,778,389,500,778,667,944,722,778,611,778,722,556,667,722,722,1000,722,722,667,333,278,333,581,500,333,500,556,444,556,444,333,500,556,278,333,556,278,833,556,500,556,556,444,389,333,556,500,722,500,500,444,394,220,394,520];
 // Codificação WinAnsi: o que não existe nela vira o equivalente mais próximo.
 const SPECIAL = { "€": 128, "‚": 130, "„": 132, "…": 133, "‘": 145, "’": 146, "“": 147, "”": 148, "•": 149, "–": 150, "—": 151 };
 const SPECIAL_W = { 128: 556, 130: 222, 132: 333, 133: 1000, 145: 222, 146: 222, 147: 333, 148: 333, 149: 350, 150: 556, 151: 1000 };
@@ -20,19 +23,22 @@ function encode(str) {
   }
   return out;
 }
-function charW(code, bold) {
-  const t = bold ? W_BOLD : W_REG;
+function charW(code, bold, times) {
+  const t = times ? (bold ? W_TBOLD : W_TREG) : bold ? W_BOLD : W_REG;
   if (code >= 32 && code <= 126) return t[code - 32];
-  if (SPECIAL_W[code]) return SPECIAL_W[code];
+  if (SPECIAL_W[code]) return times ? Math.round(SPECIAL_W[code] * 0.9) : SPECIAL_W[code];
   const base = String.fromCharCode(code).normalize("NFD").codePointAt(0);
-  return base >= 32 && base <= 126 ? t[base - 32] : 556;
+  return base >= 32 && base <= 126 ? t[base - 32] : times ? 500 : 556;
 }
-const textW = (s, size, bold) => { let w = 0; for (let i = 0; i < s.length; i++) w += charW(s.charCodeAt(i), bold); return (w / 1000) * size; };
+const textW = (s, size, bold, times) => { let w = 0; for (let i = 0; i < s.length; i++) w += charW(s.charCodeAt(i), bold, times); return (w / 1000) * size; };
+// Data no formato do PDF (D:AAAAMMDDHHmmSS).
+const pdfDate = (d = new Date()) => `D:${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}${String(d.getUTCSeconds()).padStart(2, "0")}Z`;
 const pdfStr = (s) => "(" + s.replace(/[\\()]/g, (c) => "\\" + c) + ")";
 const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255).toFixed(3)).join(" "); };
 
 // Documento A4 simples com quebra de linha e de página.
-export function pdfDoc({ title = "" } = {}) {
+export function pdfDoc({ title = "", author = "", font = "Helvetica" } = {}) {
+  const times = font === "Times";
   const PW = 595.28, PH = 841.89, L = 50, R = 50, T = 46, B = 50, W = PW - L - R;
   const pages = []; let ops = null, y = 0;
   const newPage = () => { ops = []; pages.push(ops); y = PH - T; };
@@ -56,7 +62,7 @@ export function pdfDoc({ title = "" } = {}) {
       const lines = []; let line = [], lw = 0;
       for (const w of words) {
         if (w.br) { lines.push(line); line = []; lw = 0; continue; }
-        const ww = textW(w.t, size, w.bold);
+        const ww = textW(w.t, size, w.bold, times);
         if (w.space && !line.length) continue;
         if (lw + ww > maxW && line.length && !w.space) {
           while (line.length && line.at(-1).space) line.pop();
@@ -85,8 +91,8 @@ export function pdfDoc({ title = "" } = {}) {
       const objs = [];
       const add = (s) => { objs.push(s); return objs.length; };
       const catalog = add(""), pagesId = add("");
-      const f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-      const f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+      const f1 = add(`<< /Type /Font /Subtype /Type1 /BaseFont /${times ? "Times-Roman" : "Helvetica"} /Encoding /WinAnsiEncoding >>`);
+      const f2 = add(`<< /Type /Font /Subtype /Type1 /BaseFont /${times ? "Times-Bold" : "Helvetica-Bold"} /Encoding /WinAnsiEncoding >>`);
       const kids = [];
       for (const p of pages) {
         const content = p.join("\n");
@@ -95,7 +101,8 @@ export function pdfDoc({ title = "" } = {}) {
       }
       objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
       objs[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;
-      const info = add(`<< /Title ${pdfStr(encode(title))} /Producer (StampWise) >>`);
+      // Metadados só com título, autor e data: sem marca de gerador.
+      const info = add(`<< /Title ${pdfStr(encode(title))}${author ? ` /Author ${pdfStr(encode(author))}` : ""} /CreationDate (${pdfDate()}) >>`);
       let out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"; const offs = [];
       objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
       const xref = out.length;
@@ -110,58 +117,77 @@ export function pdfDoc({ title = "" } = {}) {
 }
 
 const VISA = {
-  stamp4: "Stamp 4 – full permission to work in Ireland",
-  eu: "EU/EEA citizen – full right to work in Ireland",
-  stamp1g: "Stamp 1G – full-time permission to work",
-  stamp1: "Stamp 1 – employment permit holder",
-  stamp2: "Stamp 2 – student (20h/week term, 40h holidays)",
+  stamp4: "Stamp 4, full permission to work in Ireland",
+  eu: "EU/EEA citizen, full right to work in Ireland",
+  stamp1g: "Stamp 1G, full-time permission to work",
+  stamp1: "Stamp 1, employment permit holder",
+  stamp2: "Stamp 2, student (20h/week term, 40h holidays)",
 };
 const ACC = "#1d5439", INK = "#111111", SOFT = "#444444";
+// Mesmos três layouts de src/render.js e src/pdf.js (uma coluna, títulos padrão); fixo por pessoa via cv.layout.variant.
+const LAYOUTS = [
+  { font: "Helvetica", accent: "#1d5439", upper: true, rule: true },
+  { font: "Times", accent: "#1f2937", upper: false, rule: true },
+  { font: "Helvetica", accent: "#1f3b57", upper: true, rule: false },
+];
+const ORDER = ["summary", "skills", "experience", "projects", "additional", "education", "certifications", "languages"];
+const additionalTitle = (xs) => (xs.some((x) => x.kind === "relevant") ? "Relevant Experience" : xs.every((x) => x.kind === "volunteer") ? "Volunteering" : xs.every((x) => x.kind === "work") ? "Additional Experience" : "Volunteering & Other Experience");
+// Travessão longo não entra no documento final.
+const plain = (s) => String(s ?? "").replace(/\s*\u2014\s*/g, ", ");
 
 export function cvPdfBytes(cv, profile) {
   const p = profile?.personal || {};
-  const d = pdfDoc({ title: `CV - ${p.name || ""}` });
-  const h2 = (t) => { d.keepTogether(48); d.space(9); d.para([{ t: t.toUpperCase(), bold: true, color: ACC }], { size: 10, gap: 0 }); d.rule(ACC); };
-  d.para([{ t: p.name || "", bold: true, color: ACC }], { size: 20, gap: 2 });
-  if (cv.headline) d.para(cv.headline, { size: 11.5, color: "#333333" });
-  const contact = [p.location, p.phone, p.email, p.linkedin, p.github, p.website].filter(Boolean).join("  ·  ");
+  const LY = LAYOUTS[cv?.layout?.variant ?? 0] || LAYOUTS[0];
+  const name = String(p.name || "").trim();
+  const d = pdfDoc({ title: `${name} CV`.trim(), author: name, font: LY.font });
+  const A = LY.accent;
+  const h2 = (t) => { d.keepTogether(48); d.space(9); d.para([{ t: LY.upper ? t.toUpperCase() : t, bold: true, color: A }], { size: LY.upper ? 10 : 11.5, gap: 0 }); if (LY.rule) d.rule(A); else d.space(4); };
+  d.para([{ t: name, bold: true, color: A }], { size: 20, gap: 2 });
+  if (cv.headline) d.para(plain(cv.headline), { size: 11.5, color: "#333333" });
+  const contact = [p.location, p.phone, p.email, p.linkedin, p.github, p.website].filter(Boolean).join("  |  ");
   if (contact) { d.space(2); d.para(contact, { size: 9.5, color: "#333333" }); }
   const visa = VISA[profile?.ireland?.visaStatus];
   if (visa) d.para([{ t: "Work authorisation: ", bold: true }, { t: visa }], { size: 9.5, color: "#333333" });
-  if (cv.summary) { h2("Profile"); d.para(cv.summary); }
-  const label = (x) => (typeof x === "string" ? x : x?.name || "");
-  if (cv.skills?.length) { h2("Key Skills"); d.para(cv.skills.map(label).filter(Boolean).join("  ·  ")); }
-  const exp = (cv.experience || []).filter((e) => e.bullets?.length || e.role);
-  if (exp.length) {
-    h2("Professional Experience");
-    for (const e of exp) {
-      d.keepTogether(40);
-      d.para([{ t: e.role || "", bold: true }, { t: ` — ${e.company || ""}${e.location ? `, ${e.location}` : ""}` }], { gap: 0.5 });
-      const when = e.start ? `${e.start} – ${e.end || "Present"}` : e.end || "";
-      if (when) d.para(when, { size: 9, color: "#555555", gap: 1.5 });
-      for (const b of e.bullets || []) d.para(`•  ${b}`, { indent: 8, gap: 1 });
-      d.space(5);
-    }
-  }
-  if (cv.projects?.length) { h2("Projects"); for (const pr of cv.projects) { d.para([{ t: pr.name || "", bold: true }, { t: pr.link ? ` — ${pr.link}` : "" }]); if (pr.description) d.para(pr.description, { color: SOFT }); } }
-  if (cv.additional?.length) { h2("Volunteering & Other Experience"); for (const x of cv.additional) { if (x.title) d.para([{ t: x.title, bold: true }]); if (x.text) d.para(x.text, { color: SOFT }); } }
-  if (cv.education?.length) { h2("Education"); for (const e of cv.education) d.para([{ t: e.degree || "", bold: true }, { t: ` — ${e.school || ""}${e.start || e.end ? ` (${[e.start, e.end].filter(Boolean).join(" – ")})` : ""}` }]); }
-  if (cv.certifications?.length) { h2("Certifications"); for (const c of cv.certifications) d.para(`•  ${c}`, { indent: 8 }); }
-  if (cv.languages?.length) { h2("Languages"); d.para(cv.languages.map((l) => (typeof l === "string" ? l : l.level ? `${l.name} (${l.level})` : l.name)).join("  ·  ")); }
+  const label = (x) => plain(typeof x === "string" ? x : x?.name || "");
+  const parts = {
+    summary: () => { if (cv.summary) { h2("Profile"); d.para(plain(cv.summary)); } },
+    skills: () => { if (cv.skills?.length) { h2("Key Skills"); d.para(cv.skills.map(label).filter(Boolean).join("  |  ")); } },
+    experience: () => {
+      const exp = (cv.experience || []).filter((e) => e.bullets?.length || e.role);
+      if (!exp.length) return;
+      h2("Professional Experience");
+      for (const e of exp) {
+        d.keepTogether(40);
+        d.para([{ t: plain(e.role || ""), bold: true }, { t: `${e.company ? ` | ${plain(e.company)}` : ""}${e.location ? `, ${plain(e.location)}` : ""}` }], { gap: 0.5 });
+        const when = e.start ? `${e.start} – ${e.end || "Present"}` : e.end || "";
+        if (when) d.para(when, { size: 9, color: "#555555", gap: 1.5 });
+        for (const b of e.bullets || []) d.para(`•  ${plain(b)}`, { indent: 8, gap: 1 });
+        d.space(5);
+      }
+    },
+    projects: () => { if (cv.projects?.length) { h2("Projects"); for (const pr of cv.projects) { d.para([{ t: plain(pr.name || ""), bold: true }, { t: pr.link ? ` | ${pr.link}` : "" }]); if (pr.description) d.para(plain(pr.description), { color: SOFT }); } } },
+    additional: () => { if (cv.additional?.length) { h2(additionalTitle(cv.additional)); for (const x of cv.additional) { if (x.title) d.para([{ t: plain(x.title), bold: true }]); if (x.text) d.para(plain(x.text), { color: SOFT }); } } },
+    education: () => { if (cv.education?.length) { h2("Education"); for (const e of cv.education) d.para([{ t: plain(e.degree || ""), bold: true }, { t: `${e.school ? `, ${plain(e.school)}` : ""}${e.start || e.end ? ` (${[e.start, e.end].filter(Boolean).join(" – ")})` : ""}` }]); } },
+    certifications: () => { if (cv.certifications?.length) { h2("Certifications"); for (const c of cv.certifications) d.para(`•  ${label(c)}`, { indent: 8 }); } },
+    languages: () => { if (cv.languages?.length) { h2("Languages"); d.para(cv.languages.map((l) => plain(typeof l === "string" ? l : l.level ? `${l.name} (${l.level})` : l.name)).join("  |  ")); } },
+  };
+  const order = [...(cv.sections || []).filter((k) => parts[k]), ...ORDER.filter((k) => !(cv.sections || []).includes(k))];
+  for (const k of order) parts[k]();
   d.space(12); d.para("References available on request.", { size: 9, color: "#555555" });
   return d.bytes();
 }
 
 export function letterPdfBytes(letter, profile) {
   const p = profile?.personal || {};
-  const d = pdfDoc({ title: `Cover letter - ${p.name || ""}` });
+  const name = String(p.name || "").trim();
+  const d = pdfDoc({ title: `${name} Cover Letter`.trim(), author: name });
   d.para([{ t: p.name || "", bold: true, color: ACC }], { size: 16, gap: 2 });
   const contact = [p.location, p.phone, p.email, p.linkedin].filter(Boolean).join("  ·  ");
   if (contact) d.para(contact, { size: 9.5, color: "#333333" });
   d.space(6); d.rule(ACC); d.space(6);
   d.para(new Date().toLocaleDateString("en-IE", { day: "numeric", month: "long", year: "numeric" }), { size: 10, color: SOFT });
   d.space(10);
-  for (const para of String(letter?.body || "").split(/\n{2,}/)) { d.para(para.trim(), { size: 10.5, gap: 2.2, color: INK }); d.space(8); }
+  for (const para of plain(letter?.body || "").split(/\n{2,}/)) { d.para(para.trim(), { size: 10.5, gap: 2.2, color: INK }); d.space(8); }
   return d.bytes();
 }
 

@@ -61,6 +61,38 @@ export const CLICHES = [
   [/\bin today's\b/i, "high"], [/\bi am confident that\b/i, "med"], [/\bthrive\b/i, "med"],
 ];
 
+// ---------- Texto com "cara de IA" (além dos clichês acima) ----------
+// [regex, severidade, troca segura (texto, função ou null = só avisa)]. Troca segura = o sentido não muda.
+export const AI_STYLE = [
+  [/\bspearhead(ed|ing|s)?\b/gi, "high", (m) => ({ spearhead: "lead", spearheads: "leads", spearheaded: "led", spearheading: "leading" })[m.toLowerCase()] || "led"],
+  [/\bleverag(e|ed|es|ing)\b/gi, "high", (m) => ({ leverage: "use", leverages: "uses", leveraged: "used", leveraging: "using" })[m.toLowerCase()] || "used"],
+  [/\butili[sz](e|ed|es|ing)\b/gi, "med", (m) => ({ e: "use", ed: "used", es: "uses", ing: "using" })[m.toLowerCase().replace(/^utili[sz]/, "")] || "use"],
+  [/\bcollaborated cross-functionally with\b/gi, "high", "worked with"], [/\bcross-functionally\b/gi, "high", null],
+  [/\bcultivat(ed|ing) (strong )?relationships\b/gi, "high", (m) => (/ing/i.test(m) ? "building relationships" : "built relationships")],
+  [/\bcultivat(e|ed|es|ing)\b/gi, "high", null], [/\bbest[- ]in[- ]class\s*/gi, "high", ""], [/\bworld[- ]class\s*/gi, "high", ""],
+  [/\bseamless(ly)?\s*/gi, "high", ""], [/\bcutting[- ]edge\s*/gi, "high", ""], [/\bstate[- ]of[- ]the[- ]art\s*/gi, "high", ""],
+  [/\bin order to\b/gi, "low", "to"], [/\bon a daily basis\b/gi, "low", "daily"], [/\bon a weekly basis\b/gi, "low", "weekly"],
+  [/\bresults?[- ](oriented|focused)\b/gi, "high", null], [/\bdetail[- ]driven\b/gi, "high", null], [/\bdata[- ]driven (insights?|decisions?|mindset|approach)\b/gi, "high", null],
+  [/\b(customer|client|people)[- ]centric\b/gi, "high", null], [/\bproven (ability|experience|success|expertise)\b/gi, "high", null],
+  [/\bexceptional (outcomes|results|service|customer|experiences?|value)\b/gi, "high", null], [/\bfast[- ]paced environments?\b/gi, "high", null],
+  [/\bstrategic thinking\b/gi, "med", null], [/\b(a|my) passion for\b/gi, "high", null], [/\bempower(ed|ing|s)?\b/gi, "high", null],
+  [/\bchampion(ed|ing|s)? (the|customer|client|change|initiatives?|feedback)\b/gi, "high", null], [/\btransformative\b/gi, "high", null],
+  [/\bmeticulous(ly)?\b/gi, "high", null], [/\bunwavering\b/gi, "high", null], [/\bcommitment to excellence\b/gi, "high", null],
+  [/\bdriv(e|es|ing|ed|en) (growth|results|success|impact|value|engagement|excellence|innovation)\b/gi, "high", null],
+  [/\bdeliver(ed|ing|s)? (exceptional|outstanding|high-quality|superior)\b/gi, "high", null], [/\balign(s|ed)? (perfectly |closely )?with (your|the company's|my)\b/gi, "high", null],
+  [/\bcontribute to (your|the) (team's |company's )?success\b/gi, "high", null], [/\bmake a (real |positive |meaningful )?difference\b/gi, "med", null],
+  [/\bexcited (about|by) the (opportunity|prospect)\b/gi, "high", null], [/\bkeen eye for detail\b/gi, "med", null],
+  [/\bplay(ed|s|ing)? a (key|pivotal|crucial|vital|instrumental) role\b/gi, "high", null], [/\binstrumental in\b/gi, "high", null],
+  [/\b(crucial|paramount)\b/gi, "med", null], [/\bshowcas(e|ed|es|ing)\b/gi, "high", null], [/\bharness(ed|ing)?\b/gi, "high", null],
+  [/\bunderscor(e|es|ed|ing)\b/gi, "high", null], [/\bboast(s|ed|ing)?\b/gi, "med", null], [/\bvalue[- ]add(ed)?\b/gi, "med", null],
+  [/\bwide (range|array|variety) of\b/gi, "low", null], [/\bskill ?set\b/gi, "low", null], [/\bend[- ]to[- ]end (process|experience|journey|ownership)\b/gi, "med", null],
+  [/\bstreamlin(e|ed|es|ing) (processes|workflows|operations)\b/gi, "med", null], [/\benhanc(e|ed|es|ing) (the )?(customer|client|user) experience\b/gi, "med", null],
+  [/\bfacilitat(e|ed|es|ing) (seamless|effective|cross)/gi, "med", null], [/\bdedicated (professional|team player|individual)\b/gi, "med", null],
+  [/\bdynamic (team|environment|professional|individual)\b/gi, "med", null], [/\bthrives? (in|on)\b/gi, "med", null], [/\bmyriad\b/gi, "high", null], [/\brealm\b/gi, "high", null],
+];
+// Final de frase com particípio ("…, ensuring X", "…, driving Y"): o ritmo mais comum de texto gerado por IA.
+export const AI_TAIL = /,\s+(ensuring|driving|resulting in|leading to|enabling|fostering|empowering|streamlining|enhancing|contributing to|showcasing|demonstrating|highlighting|reflecting)\b/gi;
+
 // ---------- Falsos cognatos e traduções literais (brasileiros) ----------
 // [regex, substituto (texto, função ou null), explicação, autofix seguro?]
 const swapAttend = (m) => m.replace(/attend(ed|ing)?/i, (v) => ({ attend: "serve", attended: "served", attending: "serving" })[v.toLowerCase()] || v);
@@ -106,18 +138,43 @@ export const UK = { organize: "organise", organized: "organised", organizing: "o
   recognize: "recognise", recognized: "recognised", minimize: "minimise", minimized: "minimised", maximize: "maximise", maximized: "maximised",
   summarize: "summarise", summarized: "summarised", utilize: "use", utilized: "used", utilizing: "using", center: "centre", centers: "centres",
   behavior: "behaviour", color: "colour", favorite: "favourite", labor: "labour", catalog: "catalogue", fulfill: "fulfil",
-  enrollment: "enrolment", traveled: "travelled", traveling: "travelling", canceled: "cancelled", modeling: "modelling", labeled: "labelled" };
+  enrollment: "enrolment", traveled: "travelled", traveling: "travelling", canceled: "cancelled", modeling: "modelling", labeled: "labelled",
+  organizes: "organises", optimizes: "optimises", prioritizes: "prioritises", analyzes: "analyses", prioritizing: "prioritising", customize: "customise", customized: "customised",
+  finalize: "finalise", finalized: "finalised", finalizing: "finalising", authorize: "authorise", authorized: "authorised", authorization: "authorisation",
+  synchronize: "synchronise", synchronized: "synchronised", digitize: "digitise", digitized: "digitised", mobilize: "mobilise", mobilized: "mobilised",
+  centralize: "centralise", centralized: "centralised", criticize: "criticise", apologize: "apologise", emphasize: "emphasise", emphasized: "emphasised",
+  familiarize: "familiarise", familiarized: "familiarised", realize: "realise", realized: "realised", categorize: "categorise", categorized: "categorised",
+  modernize: "modernise", modernized: "modernised", normalize: "normalise", normalized: "normalised", stabilize: "stabilise", stabilized: "stabilised",
+  centered: "centred", meter: "metre", meters: "metres", liter: "litre", liters: "litres", theater: "theatre", honor: "honour", honored: "honoured",
+  favor: "favour", favorable: "favourable", neighbor: "neighbour", neighborhood: "neighbourhood", humor: "humour", rumor: "rumour", harbor: "harbour",
+  colors: "colours", behaviors: "behaviours", labeling: "labelling", modeled: "modelled", leveled: "levelled", fueled: "fuelled", counseling: "counselling",
+  counselor: "counsellor", jewelry: "jewellery", defense: "defence", offense: "offence", license: "licence", practiced: "practised", practicing: "practising",
+  program: "programme", programs: "programmes", gray: "grey", aluminum: "aluminium", cozy: "cosy", catalogs: "catalogues", dialog: "dialogue",
+  fulfillment: "fulfilment", installment: "instalment", skillful: "skilful", judgment: "judgement", aging: "ageing", inquiry: "enquiry", inquiries: "enquiries",
+  "cell phone": "mobile phone", "zip code": "postcode", "résumé": "CV", resume: "CV", vacation: "annual leave", "grade school": "primary school", "high school": "secondary school" };
+// "program"/"license" são verbos e substantivos em inglês britânico ("computer program", "to license"); a troca só vale no contexto certo.
+export const UK_CONTEXT = { program: /\b(training|graduate|apprenticeship|loyalty|volunteer|exchange|leadership|mentoring|degree|study|internship|onboarding|wellness|rewards?) program\b/i,
+  programs: /\b(training|graduate|apprenticeship|loyalty|volunteer|exchange|leadership|mentoring|degree|study|internship|onboarding|wellness|rewards?) programs\b/i,
+  license: /\b(driving|driver'?s|full|clean|forklift|security|psa|liquor|valid) license\b/i, resume: /\b(my|your|a|the|updated|send|attach(ed)?) resume\b/i, "résumé": /./, vacation: /\b(on|annual|paid) vacation\b/i };
 
 // ---------- Português ----------
 export const PT_WORDS = new Set(("que com para uma um não nao os na nas nos pelo pela pelos pelas também tambem foi sou tenho atendimento experiência experiencia " +
   "empresa clientes cliente vendas responsável responsavel atuei realizei trabalhei fiz ao à às é mais como por sobre entre atual anos meses curso " +
-  "ensino superior completo cursando gestão gestao equipe atendente auxiliar estoque caixa loja garçom garçonete cozinha limpeza trabalho dos das " +
-  "acostumada acostumado ritmo intenso conhecimento conhecimentos habilidades formação idiomas inglês português espanhol").split(" "));
+  "ensino completo cursando gestão gestao equipe atendente auxiliar estoque caixa loja garçom garçonete cozinha limpeza trabalho dos das " +
+  "acostumada acostumado ritmo intenso conhecimento conhecimentos habilidades formação idiomas inglês português espanhol " +
+  "atendia preparava fazia vendia trabalhava controlava organizava ajudava repunha abertura fechamento vitrine meta metas seguidos bati até dia dias " +
+  "mercadorias produtos validade entregas região cerca pedidos funcionários colegas gerência gerenciei liderei coordenei desenvolvi criei participei " +
+  "auxiliava auxiliei responsável pelo pela onde quando muito muita bem também ainda sempre nunca").split(" "));
+// Terminações típicas do português (verbos no imperfeito/pretérito e substantivos), com tamanho mínimo para não pegar inglês ("Java").
+const PT_MORPH = /^[a-zà-ú]{3,}(ava|avam|ávamos|ei|ou|ção|ções|mente|ando|endo|indo|agem)$/;
+const EN_OK = new Set(["java", "lava", "nevada", "guava", "about", "thou", "sei", "rei", "sushi", "tempo", "commando", "legendo", "message", "passage", "package", "usage", "language", "manage", "village", "image", "stage", "page", "storage", "percentage", "coverage", "average", "mileage", "garage", "voltage", "leverage", "luggage", "baggage", "advantage", "heritage", "dosage", "postage", "cottage", "damage", "engage", "teenage", "voyage"]);
 const PT_OK = new Set(["são", "josé", "café", "joão", "conceição", "antônio", "paulo", "maría", "garcía", "lópez", "méxico", "bogotá", "zürich"]);
 export function ptRatio(s) {
-  const w = String(s || "").toLowerCase().match(/[a-zà-ú]+/g) || [];
+  const w = String(s || "").toLowerCase().replace(/(https?:\/\/|www\.)\S+|\S+\.(com|ie|org|net|io|co)\b\S*/g, " ").match(/[a-zà-ú]+/g) || [];
   if (!w.length) return 0;
-  const hits = w.filter((x) => PT_WORDS.has(x)).length + 0.5 * w.filter((x) => /[ãõçâêôáéíóú]/.test(x) && !PT_OK.has(x) && !PT_WORDS.has(x)).length;
+  const hits = w.filter((x) => PT_WORDS.has(x)).length + 0.5 * w.filter((x) => /[ãõçâêôáéíóú]/.test(x) && !PT_OK.has(x) && !PT_WORDS.has(x)).length
+    + 0.6 * w.filter((x) => x.length >= 5 && !PT_WORDS.has(x) && !EN_OK.has(x) && !/[ãõçâêôáéíóú]/.test(x) && PT_MORPH.test(x)).length
+    + (String(s).match(/(^|\s)e\s(?=[a-zà-ú])/gi) || []).length;
   return hits / w.length;
 }
 export const isPortuguese = (s) => {
@@ -149,6 +206,14 @@ export const PT_DEGREES = [
   [/^mestrado( em)?\b/i, "Master's degree in"], [/^doutorado( em)?\b/i, "PhD in"], [/^t[ée]cnico em\b/i, "Technical diploma in"],
   [/^ensino m[ée]dio\b.*/i, "Secondary school (Leaving Certificate equivalent)"], [/^curso de ingl[êe]s\b/i, "English language course"],
 ];
+// Competências comuns escritas em português → inglês (importação de CV).
+export const PT_SKILLS = { "atendimento ao cliente": "Customer service", atendimento: "Customer service", "atendimento ao público": "Customer service", caixa: "Cash handling",
+  "operação de caixa": "Cash handling", "operador de caixa": "Cash handling", barista: "Barista", "trabalho em equipe": "Teamwork", "trabalho em equipa": "Teamwork",
+  "organização": "Organisation", organizacao: "Organisation", vendas: "Sales", limpeza: "Cleaning", estoque: "Stock control", "controle de estoque": "Stock control",
+  "reposição": "Replenishment", "reposição de mercadorias": "Replenishment", cozinha: "Kitchen work", "liderança": "Team leadership", "comunicação": "Communication",
+  pontualidade: "Punctuality", "pacote office": "Microsoft Office", "informática": "IT skills", "recepção": "Reception", "proatividade": "Initiative",
+  "resolução de problemas": "Problem solving", "negociação": "Negotiation", "gestão de equipe": "Team leadership", "gestão de pessoas": "Team leadership",
+  "excel avançado": "Excel (advanced)", "manipulação de alimentos": "Food hygiene", "latte art": "Latte art", "café espresso": "Espresso", "direção": "Driving" };
 export const PT_MONTHS = { jan: "Jan", fev: "Feb", mar: "Mar", abr: "Apr", mai: "May", jun: "Jun", jul: "Jul", ago: "Aug", set: "Sep", out: "Oct", nov: "Nov", dez: "Dec" };
 export const LANG_PT = { "inglês": "English", ingles: "English", "português": "Portuguese", portugues: "Portuguese", espanhol: "Spanish", "francês": "French",
   frances: "French", "alemão": "German", alemao: "German", italiano: "Italian", "holandês": "Dutch", "japonês": "Japanese", "mandarim": "Mandarin", russo: "Russian" };

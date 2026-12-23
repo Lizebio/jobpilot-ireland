@@ -3,7 +3,7 @@
 import { PT_TITLES, PT_DEGREES, IE_CERTS, IMPLIES, TERM, MARKET_SEED, FAMILY_NOUN, isPortuguese } from "./lexicon.js";
 import {
   indexProfile, evidenceOf, analyzeJob, familyOf, normaliseBullet, fixWords, startsWithVerb, hasNumber, hasResult, parseMonth, roleSpan,
-  fixDateText, estimatePages, lintText, verifyClaims, findTerms, lower, words,
+  fixDateText, estimatePages, lintText, verifyClaims, findTerms, lower, words, aiStyle, humanise,
 } from "./jobtext.js";
 import { heuristicTailor, heuristicMatch, heuristicImport } from "./heuristic.js";
 export { lintText, verifyClaims, estimatePages } from "./jobtext.js";
@@ -15,11 +15,11 @@ export const CATEGORIES = [
 const CHECKS = {
   "ess.name": ["essentials", 3], "ess.email": ["essentials", 3], "ess.phone": ["essentials", 3], "ess.location": ["essentials", 2], "ess.linkedin": ["essentials", 1],
   "ess.rtw": ["essentials", 3], "ess.personal": ["essentials", 3], "ess.length": ["essentials", 2],
-  "ats.text": ["ats", 4], "ats.sections": ["ats", 3], "ats.dates": ["ats", 3], "ats.layout": ["ats", 2], "ats.titles_en": ["ats", 3],
+  "ats.text": ["ats", 4], "ats.sections": ["ats", 3], "ats.dates": ["ats", 3], "ats.layout": ["ats", 2], "ats.titles_en": ["ats", 3], "ats.roles": ["ats", 4],
   "imp.numbers": ["impact", 6], "imp.verbs": ["impact", 5], "imp.results": ["impact", 4], "imp.length": ["impact", 3], "imp.count": ["impact", 3],
   "imp.duties": ["impact", 2], "imp.repeat": ["impact", 1], "imp.hidden": ["impact", 0],
   "eng.pt": ["english", 5], "eng.false_friends": ["english", 3], "eng.spelling": ["english", 2], "eng.uk": ["english", 1], "eng.cliche": ["english", 2],
-  "eng.tense": ["english", 1], "eng.format": ["english", 1],
+  "eng.tense": ["english", 1], "eng.format": ["english", 1], "eng.ai_style": ["english", 4],
   "rel.targets": ["relevance", 3], "rel.market": ["relevance", 8], "rel.job": ["relevance", 8], "rel.summary": ["relevance", 4], "rel.skills": ["relevance", 3], "rel.certs": ["relevance", 2],
   "con.order": ["consistency", 1], "con.range": ["consistency", 2], "con.gaps": ["consistency", 1], "con.formats": ["consistency", 1],
 };
@@ -37,12 +37,15 @@ function contentOf(mode, profile, cv) {
       personal: p.personal || {}, ireland: p.ireland || {}, targetRoles: p.targetRoles || [], headline: cv.headline || "", summary: cv.summary || "",
       skills: (cv.skills || []).map(TEXT), experience: (cv.experience || []).map((e) => ({ ...e, current: spans.find((s) => s.key === `${e.role}|${e.company}`)?.current ?? /present/i.test(e.end || ""), hidden: [] })),
       education: cv.education || [], certifications: (cv.certifications || []).map(TEXT), prefix: "cv",
+      languages: (cv.languages || []).map(TEXT),
+      extra: [...(cv.additional || []).map((x, k) => ({ text: x.text || "", path: `cv.additional.${k}` })), ...(cv.projects || []).map((x, k) => ({ text: x.description || "", path: `cv.projects.${k}` }))],
     };
   }
   return {
     personal: p.personal || {}, ireland: p.ireland || {}, targetRoles: p.targetRoles || [], headline: p.personal?.headline || "", summary: p.summary || "",
     skills: (p.skills || []).map(TEXT), experience: (p.experience || []).map((e) => ({ ...e, bullets: e.bullets || [], hidden: e.hidden || [], current: roleSpan(e).current })),
     education: p.education || [], certifications: (p.certifications || []).map(TEXT), prefix: "",
+    languages: [], extra: [],
   };
 }
 
@@ -134,6 +137,20 @@ export function reviewCV(input = {}, opts = {}) {
     add("ats.titles_en", "high", `Cargo em português: “${r}”`, opts.length ? `Em inglês: ${opts.map((o) => `“${o}”`).join(" ou ")}.` : "Escreva o cargo em inglês.", { path: `experience.${i}.role`, excerpt: r, choices: opts });
   });
 
+  // Cada emprego precisa de cargo e empresa; item com datas ou com o cabeçalho de outro emprego é erro de importação.
+  run("ats.roles");
+  const HEADER_IN_BULLET = /\b(19|20)\d{2}\s*(-|–|—|to|a|até)\s*((19|20)\d{2}|present|current|now|atual|o momento)\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(19|20)\d{2}\s*(-|–|—|to)\s*/i;
+  C.experience.forEach((e, i) => {
+    const hasBody = (e.bullets || []).length || mode !== "master";
+    if (!hasBody) return;
+    const label = e.role || e.company || `experiência ${i + 1}`;
+    if (!String(e.role || "").trim() || /^[—–-]+$/.test(String(e.role).trim())) add("ats.roles", "blocker", `Emprego sem cargo: ${label}`, "Escreva o cargo em inglês (ex.: “Barista”, “Sales Assistant”). Sem cargo, o recrutador não entende o que você fazia.", { path: `experience.${i}.role` });
+    if (!String(e.company || "").trim() || /^[—–-]+$/.test(String(e.company).trim())) add("ats.roles", "blocker", `Emprego sem empresa: ${label}`, "Escreva o nome da empresa. Se foi autônomo, use “Self-employed” ou “Freelance”.", { path: `experience.${i}.company` });
+    (e.bullets || []).forEach((b, k) => {
+      if (HEADER_IN_BULLET.test(String(b))) add("ats.roles", "blocker", "Item com cabeçalho de outro emprego", "Este item tem datas de emprego no meio: parece o cargo/empresa seguinte colado. Separe em outro emprego.", { path: `experience.${i}.bullets.${k}`, excerpt: String(b).slice(0, 160) });
+    });
+  });
+
   // ---------- impact + english nos itens ----------
   const B = C.experience.flatMap((e, i) => (e.bullets || []).map((b, k) => ({ b: String(b), path: `experience.${i}.bullets.${k}`, i, current: e.current })));
   const recentB = B.filter((x) => x.i <= 1);
@@ -187,9 +204,37 @@ export function reviewCV(input = {}, opts = {}) {
   ptCheck(C.summary, mode === "tailored" ? "cv.summary" : "summary", "blocker", "Resumo");
   ptCheck(C.headline, "personal.headline", "high", "Título");
   B.forEach((x) => ptCheck(x.b, x.path, "blocker", "Item de experiência"));
-  C.skills.forEach((s, k) => ptCheck(s, `skills.${k}`, "high", "Competência"));
-  C.education.forEach((e, k) => ptCheck(e.degree, `education.${k}.degree`, "high", "Formação"));
-  C.certifications.forEach((c, k) => ptCheck(c, `certifications.${k}`, "high", "Certificado"));
+  // No CV gerado, qualquer português bloqueia; no perfil, o que o gerador traduz ou deixa de fora é só alerta.
+  const ptSev = mode === "tailored" ? "blocker" : "high";
+  C.skills.forEach((s, k) => ptCheck(s, `skills.${k}`, ptSev, "Competência"));
+  C.education.forEach((e, k) => ptCheck(e.degree, `education.${k}.degree`, ptSev, "Formação"));
+  C.certifications.forEach((c, k) => ptCheck(c, `certifications.${k}`, ptSev, "Certificado"));
+  (C.languages || []).forEach((l, k) => ptCheck(l, `languages.${k}`, ptSev, "Idioma"));
+  (C.extra || []).forEach((x) => ptCheck(x.text, x.path, "blocker", "Trecho do CV"));
+
+  // Texto com cara de IA (resumo, título e itens). Só troca automática quando o sentido não muda.
+  run("eng.ai_style");
+  const aiTexts = [[C.summary, mode === "tailored" ? "cv.summary" : "summary", "Resumo"], [C.headline, "personal.headline", "Título"], ...B.map((x) => [x.b, x.path, "Item"]), ...(C.extra || []).map((x) => [x.text, x.path, "Trecho"])];
+  let aiHits = 0, summaryHits = 0;
+  for (const [txt, path, what] of aiTexts) {
+    if (!txt || isPortuguese(txt)) continue;
+    const hits = aiStyle(txt).filter((h) => h.kind !== "cliche");
+    if (!hits.length) continue;
+    aiHits += hits.length;
+    if (what === "Resumo") summaryHits = hits.length;
+    const highs = hits.filter((h) => h.severity === "high").length;
+    const sev = highs >= 3 ? "high" : highs ? "medium" : "low";
+    const h = humanise(txt);
+    const af = h.text !== txt ? fix(path, txt, h.text, "ai_style") : undefined;
+    add("eng.ai_style", sev, `${what} com cara de texto de IA`, `Troque por palavras simples e fatos: ${hits.slice(0, 4).map((x) => `“${x.excerpt}”${x.to !== undefined ? ` → “${x.to.trim() || "(apagar)"}”` : ""}`).join(", ")}.`,
+      { path, excerpt: String(txt).slice(0, 160), ...(h.text !== txt ? { suggestion: h.text } : {}), autofix: af, hits: hits.map((x) => x.excerpt) });
+  }
+  if (summaryHits >= 3 && mode !== "tailored") {
+    try {
+      const comp = heuristicTailor({ ...(mode === "document" ? profile : input.profile), summary: "" }, null).summary;
+      if (comp) { const f = findings.find((x) => x.id === "eng.ai_style" && /summary$/.test(x.path || "")); if (f) { f.suggestion = comp; f.detail_pt = "Sugestão montada só com fatos do seu perfil."; } }
+    } catch { /* sem sugestão */ }
+  }
   // Resumo, título e competências: grafia e falsos cognatos.
   const textFix = (txt, path) => {
     if (!txt || isPortuguese(txt)) return;
@@ -301,6 +346,7 @@ export function reviewCV(input = {}, opts = {}) {
   }
   let score = Math.round(Object.values(catScore).reduce((a, b) => a + b, 0));
   const blockers = findings.filter((f) => f.severity === "blocker");
+  if (summaryHits >= 3 || aiHits >= 6) score = Math.min(score, 84);
   if (blockers.length) score = Math.min(score, 49);
   findings.sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || (CATEGORIES.findIndex((c) => c[0] === a.category) - CATEGORIES.findIndex((c) => c[0] === b.category)));
   const autofixes = [];
@@ -369,6 +415,9 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
   if (m.languages_missing.length) B("language", `A vaga exige ${m.languages_missing.join(", ")} fluente.`);
   if (m.blockers.includes("visa")) B("visa", "A vaga não oferece permissão de trabalho e você precisa de uma.");
   if (m.blockers.includes("stamp2_hours")) B("stamp2_hours", "Vaga de tempo integral e você tem Stamp 2 (até 20h por semana nas aulas).");
+  if (m.blockers.includes("off_field")) B("off_field", `Vaga de outra área (${FAMILY_NOUN[A.family] || A.cleanTitle || "cargo diferente"}): o envio automático fica só para vagas da sua área.`);
+  if (m.seniority_gap) W("seniority", "A vaga é para um nível acima da sua experiência atual.");
+  if (m.blockers.includes("english_level")) W("english_level", "A vaga pede inglês fluente e seu perfil mostra nível intermediário.");
   if (!A.remote) {
     const jc = countyOf(A.location), mine = new Set([...(p.ireland?.counties || []).map(countyOf), countyOf(per.location)].filter(Boolean));
     if (jc && mine.size && !mine.has(jc)) B("location", `A vaga é em ${A.location} e você procura em ${[...mine].join(", ")}.`);
@@ -377,22 +426,27 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
   if (cv) {
     review = reviewCV({ profile: p, cv, job });
     // Bloqueia o que está no CV de fato; português que ficou fora do CV é só aviso.
+    if (review.findings.some((f) => f.id === "ats.roles" && f.severity === "blocker")) B("cv_structure", review.findings.find((f) => f.id === "ats.roles" && f.severity === "blocker").title_pt + ". Corrija o perfil antes de enviar.");
     if (review.findings.some((f) => f.id === "eng.pt" || f.id === "ats.titles_en")) B("pt_text", "Há texto em português no CV.");
+    else if (cv.pt_bullets > 0) B("pt_text", `${cv.pt_bullets} ${cv.pt_bullets > 1 ? "itens de experiência estão" : "item de experiência está"} em português e ${cv.pt_bullets > 1 ? "ficaram" : "ficou"} fora do CV. Traduza no perfil antes de enviar.`);
     else if ((cv.blockers || []).includes("pt_text")) W("pt_profile", "Parte do seu perfil está em português e ficou fora deste CV.");
+    if ((cv.experience || []).length && !(cv.experience || []).some((e) => (e.bullets || []).length)) B("cv_structure", "O CV ficou sem nenhum item de experiência.");
     if (review.score < 70 || review.findings.some((f) => f.severity === "blocker")) B("cv_score", `Nota do CV para esta vaga: ${review.score}/100 (mínimo 70).`);
     if (estimatePages(cv) > 2.05) B("pages", "O CV passou de 2 páginas.");
-    const vc = verifyClaims(cv, p, { job, P, allowNumbers: (cv.summary || "").match(/\d+(?= years?')/g) || [] });
+    const vc = verifyClaims(cv, p, { job, P, allowNumbers: (cv.summary || "").match(/\d+(?= years?\b)/g) || [] });
     if (!vc.ok) B("claims", `O CV cita algo que não está no perfil: ${vc.issues.slice(0, 3).map((i) => i.token).join(", ")}.`);
   } else B("cv_score", "CV não gerado.");
   const body = letter?.body || "";
   if (body) {
     const lint = lintText(body, { kind: "letter", job });
-    if (lint.some((f) => f.id === "eng.pt")) B("pt_text", "Há texto em português na carta.");
+    if (lint.some((f) => f.id === "eng.pt") || body.split(/(?<=[.!?])\s+|\n+/).some((x) => words(x).length >= 4 && isPortuguese(x))) B("pt_text", "Há texto em português na carta.");
     const high = lint.filter((f) => f.severity === "high" && f.id !== "eng.pt");
     if (high.length) B("letter_lint", `Carta com problema: ${high.map((f) => f.excerpt || f.title_pt).slice(0, 3).join(", ")}.`);
     const vc = verifyClaims(body, p, { job, P, allowNumbers: [A.hours.perWeek].filter(Boolean) });
     if (!vc.ok) B("claims", `A carta cita algo que não está no perfil: ${vc.issues.slice(0, 3).map((i) => i.token).join(", ")}.`);
-    if (!/(You mention|is central to this role|The ad asks for|My experience covers)/.test(body)) W("letter_generic", "A carta não liga a vaga a um fato do seu perfil.");
+    const linked = letter.meta ? letter.meta.proofs > 0 : /(You mention|is central to this role|The ad asks for|My experience covers|The ad mentions|I see the job involves|I noticed the role includes|comes up a lot in the ad|Much of the role is about)/.test(body);
+    if (!linked) W("letter_generic", "A carta não liga a vaga a um fato do seu perfil.");
+    if (words(body) < 120) W("letter_short", "Carta curta: menos de 120 palavras.");
   } else B("letter_lint", "Carta não gerada.");
   for (const a of answers) {
     const val = a?.answer && typeof a.answer === "object" && !Array.isArray(a.answer) ? a.answer.answer : a?.answer;

@@ -3,7 +3,7 @@
 // O lado do formulário (nome, contato, visto, salário, aviso prévio, consentimentos, EEO, idiomas, formação, empregador atual)
 // é do preenchimento automático; aqui ficam texto livre (por que nós, conte, descreva) e sim/não de experiência e anos.
 import { TERM, FAMILY_NOUN, isPortuguese } from "./lexicon.js";
-import { indexProfile, analyzeJob, findTerms, evidenceOf, familyOf, titleSim, yearsIn, normaliseBullet, startsWithVerb, hasNumber, roleSpan, lintText, verifyClaims, lower, words } from "./jobtext.js";
+import { indexProfile, analyzeJob, findTerms, evidenceOf, familyOf, titleSim, yearsIn, normaliseBullet, startsWithVerb, hasNumber, roleSpan, lintText, verifyClaims, lower, words, normaliseText, humanise, hashStr } from "./jobtext.js";
 import { letterParts } from "./heuristic.js";
 
 const FORM_OWNED = /(first|last|full|legal|preferred) name|^name$|e-?mail|phone|mobile|linkedin|website|portfolio url|github|twitter|resume|\bcv\b|upload|attach|authori[sz]ed to work|right to work|work authori|legally (able|permitted|entitled)|eligib\w* to work|immigration|employment permit|work permit|sponsor|visa|stamp\b|citizenship|nationality|where (do you|are you) (currently )?(live|located|based)|current location|country of residence|postal|zip|post ?code|city|relocat|remote|hybrid|on-?site|in[- ]office|office location|days per week|commut|salary|compensation|pay (expectation|range)|rate expectation|notice period|start(ing)? date|earliest|available to start|availability to start|when can you start|hear about|where (did|have) you (hear|see|seen|find)|how did you find|referr|referred|relative|family member|related to|government official|non-?compete|non-?solicit|restrictive|post-employment|export control|sanction|consent|acknowledge|privacy|i (agree|certify|understand|confirm|attest)|terms|policy|recording|notetaker|ai (usage|tools)|whatsapp|future (job|opportunit|openings|roles)|keep (your|my) details|talent (pool|community)|gender|pronoun|ethnic|race|racial|veteran|disabilit|sexual orientation|identify as|lgbt|age range|18 years|legal age|of age|background check|criminal|conviction|driving licen[cs]e|full licence|languages? (do )?you speak|which languages|select all the languages|languages? with professional|degree|university|college|school|graduat|field of study|major|qualification level|highest level of education|current (company|employer|title|job title)|most recent (company|employer|title|job title)|previous (company|employer|job title)|name of your current|who is your current|previously (worked|been employed)|ever (worked|been employed)|worked (for|at) (us|[a-z]+) before|former employee|pronounce|accommodation|adjustments?/i;
@@ -118,7 +118,10 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
   }
   if (cls.owner === "form") return null;
   const P = opts.P || indexProfile(p), A = job ? opts.A || analyzeJob(job) : null;
-  const safe = (text) => {
+  // Toda resposta escrita passa pela limpeza: sem travessão, sem marcas invisíveis, sem palavra de “texto de IA”.
+  const safe = (text0) => {
+    if (!text0) return null;
+    const text = humanise(normaliseText(text0)).text;
     if (!text || isPortuguese(text)) return null;
     if (lintText(text, { kind: "answer" }).some((f) => f.severity === "high")) return null;
     if (!verifyClaims(text, p, { job, P }).ok) return null;
@@ -171,11 +174,21 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
       const L = letterParts(p, job, { P, A });
       if (!L.proofs.length) return null;
       const [a, b] = L.proofs;
-      const co = String(p.experience?.[a.role]?.company || "").replace(/\s*\(.*\)\s*$/, "").trim() || "my last job";
-      const s1 = `The role centres on ${a.term.phrase}${b && b.term.id !== a.term.id ? ` and ${b.term.phrase}` : ""}, which ${b && b.term.id !== a.term.id ? "are" : "is"} ${a.current ? `a big part of my current job at ${co}` : `what I did at ${co}`}.`;
-      const s2 = `For example, I ${a.clause}.`;
+      const co = String(p.experience?.[a.role]?.company || "").replace(/\s*\(.*\)\s*$/, "").trim();
+      const role = String(p.experience?.[a.role]?.role || "").trim();
+      const v = (salt, n) => hashStr(`${lower(p.personal?.email || p.personal?.name || "")}|${job.external_id || job.id || job.title}|${salt}`) % n;
+      const two = b && b.term.id !== a.term.id;
+      const what = `${a.term.phrase}${two ? ` and ${b.term.phrase}` : ""}`;
+      const where = co ? (a.current ? `my current job at ${co}` : `my work at ${co}`) : role && !isPortuguese(role) ? `my work as ${/^[aeio]/i.test(role) ? "an" : "a"} ${lower(role)}` : "my recent work";
+      const s1 = [
+        `The role centres on ${what}, which ${two ? "are" : "is"} ${a.current ? "a big part of " : "what I did in "}${where}.`,
+        `Most of this job is about ${what}, and that is ${a.current ? "what I do every day in" : "what I did in"} ${where}.`,
+        `${what.charAt(0).toUpperCase() + what.slice(1)} ${two ? "are" : "is"} at the core of this role, and ${a.current ? "of" : "was at the core of"} ${where}.`,
+      ][v("m1", 3)];
+      const s2 = [`For example, I ${a.clause}.`, `One example: I ${a.clause}.`, `Recently, I ${a.clause}.`][v("m2", a.current ? 3 : 2)];
       const targets = (p.targetRoles || []).map(familyOf).filter(Boolean);
-      const s3 = A?.family && targets.includes(A.family) ? `It's the kind of role I'm looking for in Ireland${p.ireland?.visaStatus === "stamp2" && A.hours.kind === "part_time" && A.hours.perWeek && A.hours.perWeek <= 20 ? `, and the ${A.hours.perWeek} hours a week fit my Stamp 2 conditions` : ""}.` : "";
+      const hrs = p.ireland?.visaStatus === "stamp2" && A.hours.kind === "part_time" && A.hours.perWeek && A.hours.perWeek <= 20 ? `, and the ${A.hours.perWeek} hours a week fit my Stamp 2 conditions` : "";
+      const s3 = A?.family && targets.includes(A.family) ? [`It's the kind of role I'm looking for in Ireland${hrs}.`, `This is the type of work I want to keep doing in Ireland${hrs}.`][v("m3", 2)] : "";
       return out(safe(fit([s1, s2, s3].filter(Boolean).join(" "), cls, q)), "letter", "medium");
     }
     case "experience_text": case "example": {
@@ -191,7 +204,7 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
       const area = ids.length ? TERM[ids[0]].phrase : FAMILY_NOUN[fam] ? lower(FAMILY_NOUN[fam]) : "this area";
       const s0 = cls.kind === "experience_text" && N >= 1 ? `I have ${N} year${N > 1 ? "s" : ""} of experience with ${area}.` : "";
       const [a, b] = proofs;
-      const s1 = `At ${a.company || "my last job"}, I ${a.clause}.`;
+      const s1 = a.company ? `At ${a.company}, I ${a.clause}.` : `I ${a.clause}.`;
       const s2 = b ? `I also ${b.clause}${b.company && b.company !== a.company ? ` at ${b.company}` : ""}.` : "";
       return out(safe(fit([s0, s1, s2].filter(Boolean).join(" "), cls, q)), "profile", "medium");
     }
