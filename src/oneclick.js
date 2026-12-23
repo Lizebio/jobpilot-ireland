@@ -524,7 +524,10 @@ export function resolveSpec(spec, ctx = {}) {
 // auto = index.auto do feed ({ greenhouse: true, workable: true }): chave de desligar por plataforma, sem nova versão do app.
 export function laneOf(job, { answers = {}, ext = false, server = false, auto = null } = {}) {
   if (job.apply_email && server) return { ok: true, lane: "email" };
+  // Mesmas regras do Turbo (laneJob em public/app.js): vaga para quem é de fora fica de fora; Workable só com o feed ligando.
+  if (job.mm) return { ok: false, why: "A vaga pede alguém de fora da Irlanda ou outro idioma" };
   if (job.oc === "form" && auto && job.ats && auto[job.ats] === false) return { ok: false, why: "O envio automático nesta plataforma está pausado. Use “Abrir e preencher”.", needs: [] };
+  if (job.oc === "form" && job.ats !== "greenhouse" && !(job.ats === "workable" && auto?.workable === true)) return { ok: false, why: "Formulário que o StampWise ainda não envia sozinho" };
   if (job.oc !== "form") return { ok: false, why: job.mm ? "A vaga pede alguém de fora da Irlanda" : job.ats === "lever" ? "O site da vaga exige captcha" : job.ats === "smartrecruiters" ? "O formulário desta empresa ainda não foi analisado" : job.ats ? "Pergunta própria da empresa que só você pode responder" : "Candidatura pelo site da empresa (precisa de cadastro)" };
   if (!ext) return { ok: false, why: "Instale a extensão do StampWise para enviar sozinho", needs: [] };
   const needs = (job.need || []).filter((k) => !hasAnswer(k, answers));

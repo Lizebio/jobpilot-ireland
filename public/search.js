@@ -8,7 +8,19 @@ let worker = null, engine = null, seq = 0, ready = false;
 const pending = new Map(); // id → { resolve, reject, onPart }
 
 function fallback() {
-  if (!engine) engine = import("./search-engine.js").then((m) => m.createEngine(BASE));
+  if (!engine) engine = import("./search-engine.js").then((m) => {
+    const eng = m.createEngine(BASE);
+    // Sem worker, a primeira vez (firstrun.js) também roda aqui.
+    let feedP = null;
+    return { handle: async (msg, reply) => {
+      if (msg.op === "reset") feedP = null;
+      if (msg.op !== "firstRun") return eng.handle(msg, reply);
+      feedP ||= fetch(new URL("feed/index.json", BASE), { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const [feed, { firstRun }] = await Promise.all([feedP, import("./firstrun.js")]);
+      if (!feed) feedP = null;
+      reply({ plan: firstRun(msg.profile || {}, feed, msg.ctx || {}) });
+    } };
+  });
   return engine;
 }
 function deliver(data) {
@@ -78,6 +90,9 @@ export const feedJob = (fid) => call({ op: "job", fid }).then((r) => r.job);
 // Baixa antes a descrição de uma vaga (ao passar o mouse ou tocar no cartão).
 export const prefetchJob = (fid) => { call({ op: "prefetch", fid }).catch(() => {}); };
 export const searchInfo = () => call({ op: "info" });
+// Primeira vez: o plano pronto a partir do CV importado (contrato em src/firstrun.js).
+// ctx: { rawText, answers, hints, server, limit, accept: { near } } → FirstRunPlan
+export const firstRunPlan = (profile, ctx = {}) => call({ op: "firstRun", profile: plain(profile), ctx: plain(ctx) }).then((r) => r.plan);
 // "Baixar vagas para usar sem internet": todas as descrições de uma vez (cerca de 1,5 MB). → { shards }
 export const downloadAllJobs = () => call({ op: "download-all" });
 // Chegou um feed novo: esquece o índice antigo.
