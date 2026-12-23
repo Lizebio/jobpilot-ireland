@@ -1,0 +1,15 @@
+{
+ "sig": {
+  "recaptcha": false,
+  "hcaptcha": false,
+  "turnstile": false,
+  "datadome": true,
+  "forms": 0,
+  "iframes": [
+   "https://geo.captcha-delivery.com/captcha/?initialCid=AHrlqAAAAAMAL7og8sV5Cr8AMwiRjQ%3D%3D&hash=E5A9F170BDF11F4EA91D813241166A&cid=M47Cx9qe6emjrpeKoi9gkXaLenTwHK~qGoVaUJGpaKVhR0iHnphJP2oQK6UwPPuK_J7ztuBPdbKolfPpt7STzpRqTMHJ_y3pJacK8wmar516Z4cGBdREPMMgNxTAInax&t=bv&referer=https%3A%2F%2Fjobs.smartrecruiters.com%2Foneclick-ui%2Fcompany%2FPrimark%2Fpublication%2Fcf4ac8a5-a0fd-4940-b88b-0fd016681bcf%3Fdcr_ci%3DPrimark&s=41252&e=7059cfae91f7ecab0e3799b592d67f346014baa1d7d244c19567fa2a70d861d9d540d73d24b553270e2694dee5adcc6a&dm=cd"
+  ],
+  "h1": "",
+  "bodyText": ""
+ },
+ "fields": []
+}

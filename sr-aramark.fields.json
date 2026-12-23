@@ -1,0 +1,16 @@
+{
+ "sig": {
+  "recaptcha": false,
+  "hcaptcha": false,
+  "turnstile": false,
+  "datadome": true,
+  "forms": 0,
+  "iframes": [
+   "https://geo.captcha-delivery.com/captcha/?initialCid=AHrlqAAAAAMAL7og8sV5Cr8AMwiRjQ%3D%3D&hash=E5A9F170BDF11F4EA91D813241166A&cid=BSlBh5BwvOQO3rgwxvU20ripiORL9NPSt_7cwnMuYZ2038kaEj8xRFHx4S23JVTpKyiwBG68joXliSi8rWPqIOGgukNAGOqyLG~FSfxNv6u3ZY6cAaVR9u~EcPsN0I7V&t=bv&referer=https%3A%2F%2Fjobs.smartrecruiters.com%2Foneclick-ui%2Fcompany%2FAramark%2Fpublication%2F2682f791-8aa8-4d20-9989-9576e8e903d7%3Fdcr_ci%3DAramark&s=41252&e=555dbb31e847497772a53ec19185e60a4c9f76d36a880dfe23618357f9c224f8d0f5116a73402bf68ba7350d2d6aaaf6&dm=cd",
+   ""
+  ],
+  "h1": "",
+  "bodyText": ""
+ },
+ "fields": []
+}
