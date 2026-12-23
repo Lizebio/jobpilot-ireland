@@ -2,13 +2,12 @@
 import { esc, icon, brandLockup, logoMark } from "./ui.js";
 import { landingHtml } from "./landing.js";
 import { mountAuth } from "./auth.js";
-import { liquidEdge } from "./liquid.js";
 import { cvPdfBytes, letterPdfBytes, pdfName, toBase64 } from "./cv-pdf.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $("#app");
-const state = { me: null, profile: null, config: null, sources: [], lastSearch: { job: [], freelance: [] }, selected: new Set() };
+const state = { me: null, profile: null, config: null, sources: [], lastSearch: { job: [], freelance: [] }, selected: new Set(), savedIds: new Set() };
 
 // Nomes simples, sem jargão.
 const STATUS = {
@@ -16,14 +15,20 @@ const STATUS = {
   interview: "Entrevista", offer: "Oferta", hired: "Contratado", rejected: "Não passou", ghosted: "Sem resposta", withdrawn: "Desisti",
 };
 const STATUS_COLOR = { draft: "var(--line-2)", ready: "var(--gold)", applied: "var(--ink)", screening: "#3f7d5c", interview: "var(--moss)", offer: "var(--signal)", hired: "#e9b949", rejected: "#c9c2b1", ghosted: "#b9b4a5", withdrawn: "#ddd6c6" };
-const KANBAN = ["ready", "applied", "screening", "interview", "offer", "hired", "rejected", "ghosted", "withdrawn"];
+// O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
+const BOARD = [
+  ["todo", "Para enviar", ["draft", "ready"]],
+  ["sent", "Enviadas", ["applied"]],
+  ["talk", "Em conversa", ["screening", "interview", "offer", "hired"]],
+  ["closed", "Encerradas", ["rejected", "ghosted", "withdrawn"]],
+];
 const VISA = [
-  ["stamp2", "Stamp 2 — estudante", "Até 20h por semana nas aulas e 40h nas férias"],
-  ["stamp1g", "Stamp 1G — graduado", "Pode trabalhar em tempo integral"],
+  ["stamp2", "Stamp 2 (estudante)", "Até 20h por semana nas aulas e 40h nas férias"],
+  ["stamp1g", "Stamp 1G (graduado)", "Pode trabalhar em tempo integral"],
   ["stamp4", "Stamp 4", "Pode trabalhar em qualquer emprego"],
   ["eu", "Cidadão europeu (UE/EEE)", "Ex.: passaporte italiano ou português"],
-  ["stamp1", "Stamp 1 — com employment permit", "Vinculado a um empregador"],
-  ["stamp3", "Stamp 3 — dependente", "Não permite trabalhar: veja o aviso no perfil"],
+  ["stamp1", "Stamp 1 (com employment permit)", "Vinculado a um empregador"],
+  ["stamp3", "Stamp 3 (dependente)", "Não permite trabalhar: veja o aviso no perfil"],
   ["needs_sponsorship", "Preciso de sponsorship", "Procuro empresa que pague o permit"],
 ];
 const VISA_LABEL = Object.fromEntries(VISA.map(([k, l]) => [k, l]));
@@ -34,9 +39,9 @@ const PLACES = ["Dublin", "Cork", "Galway", "Limerick", "Remote"];
 // Versão do navegador (GitHub Pages): o build define window.JOBPILOT_LOCAL e a "API" roda aqui mesmo.
 const LOCAL = Boolean(window.JOBPILOT_LOCAL);
 const SITE = window.JOBPILOT_SITE || {};
-const local = LOCAL ? await import("./local-api.js") : null;
 // Leitura dos formulários e respostas do envio em 1 clique (o mesmo código do robô diário do feed).
-const OC = await import("./oneclick.js");
+// Os dois módulos baixam em paralelo (o build já põe modulepreload para o grafo inteiro).
+const [local, OC] = await Promise.all([LOCAL ? import("./local-api.js") : null, import("./oneclick.js")]);
 // Avaliação do CV, checagem antes de enviar e respostas que saem do perfil (carregados quando precisa).
 const cvEngine = () => Promise.all([import("./review.js"), import("./answers.js")]).then(([r, a]) => ({ ...r, ...a }));
 const docUrl = (id, kind) => (LOCAL ? `cv.html?id=${id}&kind=${kind}` : `/${kind}/${id}`);
@@ -55,12 +60,28 @@ async function api(path, opts = {}) {
   return data;
 }
 let toastT;
-function toast(msg, err = false) {
-  const t = $("#toast"); t.textContent = msg; t.className = "show" + (err ? " err" : "");
-  clearTimeout(toastT); toastT = setTimeout(() => (t.className = ""), 3800);
+// Aviso curto. Com { action, onAction } vira um aviso com botão (ex.: "Atualizar"), que fica até a pessoa agir.
+function toast(msg, err = false, { action, onAction, sticky = false } = {}) {
+  const t = $("#toast");
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-act">${esc(action)}</button>` : ""}`;
+  t.className = "show" + (err ? " err" : "") + (action ? " act" : "");
+  t.setAttribute("role", err ? "alert" : "status");
+  if (action) t.querySelector(".toast-act").onclick = () => { t.className = ""; onAction?.(); };
+  clearTimeout(toastT); if (!action && !sticky) toastT = setTimeout(() => (t.className = ""), err ? 6000 : 3800);
 }
+// Plural simples, sem "vaga(s)": pl(1, "vaga") = "1 vaga"; pl(3, "vaga") = "3 vagas".
+const pl = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+// Celular/tablet: a extensão do Chrome não existe lá. O envio automático roda no computador.
+const MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 function fail(e) {
+  if (e?.stale) return;
+  // Erro de programa (ex.: a tela mudou no meio de uma ação): nunca mostra a mensagem crua.
+  if (e instanceof TypeError || e instanceof ReferenceError) { console.error(e); if (/of null|of undefined/.test(e.message)) return; return toast("Algo deu errado. Tente de novo.", true); }
   if (e?.upgrade) { refreshMe().catch(() => {}); return showUpgrade(e.message); }
+  if (e?.status === 409 && e.sessionChanged) return openModal(`<h2>Outra conta entrou nesta aba</h2><p class="sub">Você entrou com outra conta em outra aba. Recarregue esta página para continuar. Nada foi gravado.</p><button class="btn primary" onclick="location.reload()">Recarregar</button>`, { narrow: true, refresh: false });
+  if (e?.status === 507) return openModal(`<h2>O espaço deste navegador acabou</h2><p class="sub">Nada novo foi gravado. Baixe um backup agora (ele guarda perfil, vagas e candidaturas). Depois, em Vagas salvas, apague as vagas que você não vai usar.</p>
+    <div class="row">${local ? `<button class="btn primary" id="fullbk">${icon("download")} Baixar backup</button>` : ""}<a class="btn" href="#/jobs" onclick="this.closest('.modal').hidden=true;document.body.style.overflow=''">Abrir Vagas salvas</a></div>`, { narrow: true, refresh: false }),
+    $("#fullbk") && ($("#fullbk").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData()));
   if (!e?.quiet) toast(e?.message || "Algo deu errado. Tente de novo.", true);
 }
 async function busy(btn, fn) {
@@ -111,9 +132,10 @@ document.addEventListener("keydown", (e) => {
 });
 $(".modal-close").innerHTML = icon("x");
 
-const toDate = (d) => new Date(String(d).replace(" ", "T") + (String(d).includes("Z") || String(d).includes("+") ? "" : "Z"));
+// Datas do banco vêm sem fuso ("2026-12-01 10:00:00" = UTC). As do Greenhouse trazem fuso, inclusive negativo ("-05:00").
+const toDate = (d) => { if (d instanceof Date) return d; const s = String(d).trim().replace(" ", "T"); return new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(s) || !/T/.test(s) ? s : s + "Z"); };
 const fmtDate = (d) => (d ? toDate(d).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
-const ago = (d) => { if (!d) return ""; const days = Math.floor((Date.now() - toDate(d)) / 864e5); return days <= 0 ? "hoje" : days === 1 ? "ontem" : `há ${days} dias`; };
+const ago = (d) => { if (!d) return ""; const t = toDate(d).getTime(); if (!Number.isFinite(t)) return ""; const days = Math.floor((Date.now() - t) / 864e5); return days <= 0 ? "hoje" : days === 1 ? "ontem" : `há ${days} dias`; };
 function download(name, text, type = "application/json") {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
@@ -122,9 +144,10 @@ function download(name, text, type = "application/json") {
 const firstName = () => { const n = (state.me?.name || "").trim(); return n && n !== "você" ? esc(n.split(" ")[0]) : ""; };
 const fitClass = (s) => (s >= 70 ? "hi" : s >= 40 ? "mid" : "lo");
 const fitWord = (s) => (s >= 70 ? "Ótimo encaixe" : s >= 40 ? "Encaixe médio" : "Pouco encaixe");
+// Encaixe com a vaga (0 a 100): é sempre "encaixe", nunca "nota". A nota do perfil é outra coisa (Meu perfil).
 function ring(score, size = 54) {
   const r = 23, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, score ?? 0));
-  return `<div class="ring ${fitClass(score ?? 0)}" style="width:${size}px;height:${size}px" title="Compatibilidade com o seu perfil: ${score ?? "–"}%">
+  return `<div class="ring ${fitClass(score ?? 0)}" style="width:${size}px;height:${size}px" title="Encaixe com esta vaga: ${score ?? "–"}%" aria-label="Encaixe com esta vaga: ${score ?? "sem dado"}%">
     <svg viewBox="0 0 54 54" style="width:${size}px;height:${size}px"><circle class="bg" cx="27" cy="27" r="${r}"/><circle class="fg" cx="27" cy="27" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}"/></svg><b>${score ?? "–"}</b></div>`;
 }
 // Visto: o aviso depende de quem está vendo. Quem já pode trabalhar não precisa de alerta vermelho.
@@ -170,7 +193,7 @@ function watchPayment() {
     if (me.pro && (me.plan?.passUntil || null) !== before) {
       clearInterval(payWatch); state.me = me;
       if (!$("#modal").hidden) { $("#modal").hidden = true; document.body.style.overflow = ""; }
-      toast(me.plan?.passUntil ? `Passe ativo até ${fmtDay(me.plan.passUntil)}. Bom proveito!` : "Pro ativado! Obrigado ✓");
+      toast(me.plan?.passUntil ? `Passe ativo até ${fmtDay(me.plan.passUntil)}. Bom proveito!` : "Pro ativado. Obrigado!");
       route();
     }
   };
@@ -185,7 +208,7 @@ function planCard() {
   const used = Math.min(p.creditsUsed, p.freeCredits);
   return `<div class="plan"><div class="row1"><span>Plano grátis</span><span class="free-badge">${p.creditsLeft} restante${p.creditsLeft === 1 ? "" : "s"}</span></div>
     <div class="meter ${p.creditsLeft === 0 ? "hot" : ""}"><i style="width:${(used / Math.max(1, p.freeCredits)) * 100}%"></i></div>
-    <p class="tiny muted" style="margin:0 0 10px">${p.creditsLeft ? `Restam ${p.creditsLeft} candidatura(s) completa(s) com tudo do Pro.` : "Você usou as candidaturas completas grátis."}</p>
+    <p class="tiny muted" style="margin:0 0 10px">${p.creditsLeft ? `Restam ${pl(p.creditsLeft, "candidatura completa", "candidaturas completas")} com tudo do Pro.` : "Você usou as candidaturas completas grátis."}</p>
     <button class="btn gold sm block" data-upgrade>${icon("star")} Conhecer o Pro</button></div>`;
 }
 function showUpgrade(reason = "") {
@@ -195,7 +218,7 @@ function showUpgrade(reason = "") {
   let action;
   if (LOCAL) {
     action = SITE.appUrl ? `<div class="callout"><span>${icon("bulb")}</span><div>O Pro funciona no nosso site com conta. <b>Seus dados vão junto:</b> baixe o backup aqui, crie a conta no Pro e importe em <i>Conta → Trazer dados</i>.</div></div>
-      <div class="row" style="justify-content:center"><button class="btn" id="upbk">${icon("download")} Baixar meu backup</button><a class="btn primary lg" href="${esc(SITE.appUrl)}" target="_blank" rel="noopener">Assinar o Pro — ${esc(price())} ${icon("arrow")}</a></div>`
+      <div class="row" style="justify-content:center"><button class="btn" id="upbk">${icon("download")} Baixar meu backup</button><a class="btn primary lg" href="${esc(SITE.appUrl)}" target="_blank" rel="noopener">Assinar o Pro: ${esc(price())} ${icon("arrow")}</a></div>`
       : `<p class="center muted">Nesta versão de demonstração tudo está liberado.</p>`;
   } else if (passes().some((x) => x.url)) {
     action = `<div class="passes">${passes().filter((x) => x.url).map((x) => `<a class="pass ${x.best ? "best" : ""}" href="${esc(passLink(x))}" target="_blank" rel="noopener" data-pay>
@@ -208,7 +231,7 @@ function showUpgrade(reason = "") {
   }
   openModal(`<div class="up-head"><div class="crown">${icon("star", "lg")}</div><span class="eyebrow">StampWise Pro</span>
       <h2 style="font-size:28px;margin:6px 0 8px">${done ? `Você já preparou ${done} candidatura${done > 1 ? "s" : ""} completa${done > 1 ? "s" : ""}.` : "Candidaturas sob medida, sem limite."}</h2>
-      <p class="sub" style="margin:0 auto 6px">${esc(reason || "Continue gerando CVs e cartas sob medida para cada vaga — é o que faz o recrutador responder.")}</p></div>
+      <p class="sub" style="margin:0 auto 6px">${esc(reason || "Continue gerando CVs e cartas sob medida para cada vaga. É o que faz o recrutador responder.")}</p></div>
     <div class="compare"><div><span class="free-badge">Grátis</span>${list(["Perfil, busca e quadro de candidaturas", "Painel com seus números"])}${list([`Só ${p.freeCredits ?? 3} CVs + cartas sob medida`, "Entrevista e follow-up só nessas"], true)}</div>
       <div class="pro"><span class="pro-badge">${icon("star")} Pro</span>${list(["<b>CV + carta ilimitados</b>", "<b>Modo Turbo</b>: dezenas de vagas de uma vez", "Envio automático por e-mail", "Treino de entrevista e follow-up em todas", "Suporte por e-mail"])}</div></div>
     ${action}
@@ -217,7 +240,7 @@ function showUpgrade(reason = "") {
   $$("[data-pay]").forEach((a) => a.addEventListener("click", () => { $("#paywait").hidden = false; watchPayment(); }));
   if ($("#upcheck")) $("#upcheck").onclick = (e) => busy(e.target, async () => {
     state.me = await api("/api/me");
-    if (state.me.pro) { $("#modal").hidden = true; document.body.style.overflow = ""; toast(state.me.plan?.passUntil ? `Passe ativo até ${fmtDay(state.me.plan.passUntil)} ✓` : "Pro ativado! Obrigado ✓"); route(); }
+    if (state.me.pro) { $("#modal").hidden = true; document.body.style.overflow = ""; toast(state.me.plan?.passUntil ? `Passe ativo até ${fmtDay(state.me.plan.passUntil)}.` : "Pro ativado. Obrigado!"); route(); }
     else toast("O Stripe ainda não confirmou. Costuma levar menos de 1 minuto.", true);
   });
 }
@@ -272,9 +295,10 @@ function showAuth(mode) {
     onReset: (email) => local.removeAccount(email),
     onDone: async () => {
       authCtl = null;
+      offline?.requestPersist?.().catch?.(() => {});
       document.body.classList.remove("is-auth");
       document.body.classList.add("app-enter");
-      setTimeout(() => document.body.classList.remove("app-enter"), 1400);
+      setTimeout(() => document.body.classList.remove("app-enter"), 320);
       history.replaceState(null, "", "#/");
       await boot();
     },
@@ -299,11 +323,25 @@ function countUp(root) {
 }
 
 // ---------- estrutura ----------
+// Sem internet: faixa fixa no topo do conteúdo (vem de offline.js). Some quando a conexão volta.
+const net = { online: navigator.onLine, feedDate: null };
+const netBar = () => net.online ? "" : `<div class="netbar" role="status">${icon("offline")}<span>Sem internet. ${net.feedDate ? `Você vê as vagas de ${esc(net.feedDate)}.` : "Você vê as vagas já baixadas."} CV e carta funcionam normalmente.</span></div>`;
+function setNetwork(online, info = {}) {
+  net.online = online; if (info.feedDate !== undefined) net.feedDate = info.feedDate;
+  const main = $("#main"); if (!main) return;
+  main.querySelector(".netbar")?.remove();
+  if (!online) main.insertAdjacentHTML("afterbegin", netBar());
+}
 const NAV = [
   ["dashboard", "home", "Início"], ["turbo", "bolt", "Modo Turbo"], ["search", "search", "Buscar vagas"], ["pipeline", "board", "Candidaturas"], ["profile", "user", "Meu perfil"],
   ["jobs", "bookmark", "Vagas salvas"], ["freelance", "briefcase", "Freelance"], ["help", "help", "Ajuda"],
 ];
+// Telas que usam layout(). Uma tela que termina de carregar depois que a pessoa já foi para outra
+// (ex.: fechar uma janela redesenha a tela antiga enquanto o Turbo já abriu) é descartada sem tocar no DOM.
+const LAYOUT_VIEWS = new Set(["dashboard", "search", "freelance", "jobs", "pipeline", "turbo", "help", "account", "admin", "profile"]);
+const staleView = (view) => { const cur = location.hash.split("/")[1] || "dashboard"; return LAYOUT_VIEWS.has(cur) && cur !== view; };
 function layout(view, html) {
+  if (state.me && staleView(view)) throw Object.assign(new Error("tela antiga"), { stale: true });
   document.body.classList.remove("is-landing");
   const extra = [["account", "account", LOCAL ? "Meus dados" : "Conta"], ...(state.me.isAdmin ? [["admin", "shield", "Admin"]] : [])];
   const link = (k, ic, l, cls = "nav") => `<a href="#/${k}" class="${cls} ${k === view ? "on" : ""}" data-nav="${k}">${icon(ic)}<span>${l}</span></a>`;
@@ -315,7 +353,7 @@ function layout(view, html) {
         <button class="btn ghost sm" id="logout" title="Sair" aria-label="Sair" style="margin-left:auto">${icon("logout")}</button></div></div></aside>
     <header class="topbar">${brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge" data-upgrade style="border:0;cursor:pointer">${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
-    <main id="main"><svg class="liq-edge" aria-hidden="true" preserveAspectRatio="none"><path/></svg>${html}</main>
+    <main id="main">${netBar()}${html}</main>
     <nav class="tabbar">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}" data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
       <button id="moreb" aria-haspopup="true" class="${["profile", "jobs", "freelance", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
     <div class="sheet" id="sheet"><div>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
@@ -323,7 +361,6 @@ function layout(view, html) {
   if ($("#logout")) $("#logout").onclick = out;
   if ($("#logout2")) $("#logout2").onclick = out;
   countUp($("#main"));
-  liquidEdge($(".liq-edge"));
   linkLabels(app);
   $("#moreb").onclick = () => $("#sheet").classList.add("open");
   $("#sheet").onclick = (e) => { if (e.target.id === "sheet" || e.target.closest("a")) $("#sheet").classList.remove("open"); };
@@ -357,7 +394,7 @@ function pilotCard(ap) {
   if (!ap.enabled) return `<div class="card pilot off"><div class="pilot-ic">${icon("plane", "lg")}</div><div class="pilot-body"><span class="eyebrow">Piloto automático</span>
       <h3>Deixe o StampWise buscar vagas por você, todo dia.</h3>
       <p class="muted" style="margin:0">Ele procura ${ap.roles.length ? `<b>${ap.roles.map(esc).join(", ")}</b>` : "os cargos que você quer"} em ${esc(ap.location || "toda a Irlanda")}, guarda as novas e já deixa o CV e a carta prontos para as de maior encaixe${ap.canSend ? ". Quando a vaga pede o CV por e-mail, ele <b>envia sozinho</b>" : ". Para enviar, use o Modo Turbo"}.</p></div>
-    <div class="pilot-act"><button class="btn primary lg" data-pilot="setup">${icon("sparkle")} Ligar piloto</button></div></div>`;
+    <div class="pilot-act"><button class="btn" data-pilot="setup">${icon("plane")} Ligar piloto</button></div></div>`;
   const nextAt = ap.lastRun ? Math.max(0, ap.everyHours - (Date.now() - toDate(ap.lastRun)) / 36e5) : 0;
   return `<div class="card pilot on"><div class="pilot-ic live">${icon("plane", "lg")}</div><div class="pilot-body">
       <div class="row" style="gap:8px"><span class="eyebrow">Piloto automático</span><span class="live-dot">ligado</span></div>
@@ -370,7 +407,7 @@ async function pilotRun(btn, quiet = false) {
   const r = await api("/api/autopilot/run", { method: "POST", body: quiet ? { auto: true } : {} });
   const s = r.lastSummary;
   const ns = s.sent?.length || 0;
-  toast(ns ? `Piloto: ${ns} candidatura(s) enviada(s) por e-mail ✓` : s.prepared.length ? `Piloto: ${s.prepared.length} candidatura(s) pronta(s) para enviar ✓` : s.newJobs ? `Piloto: ${s.newJobs} vaga(s) nova(s)` : "Piloto: nenhuma vaga nova desde a última busca");
+  toast(ns ? `Piloto: ${pl(ns, "candidatura enviada", "candidaturas enviadas")} por e-mail` : s.prepared.length ? `Piloto: ${pl(s.prepared.length, "candidatura pronta", "candidaturas prontas")} para enviar` : s.newJobs ? `Piloto: ${pl(s.newJobs, "vaga nova", "vagas novas")}` : "Piloto: nenhuma vaga nova desde a última busca");
   await refreshMe().catch(() => {});
   return r;
 }
@@ -387,7 +424,7 @@ async function pilotSetup() {
       <label>Onde</label><select name="location">${[...new Set([ap.location, ...PLACES])].map((p) => `<option ${p === ap.location ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
       <label>Preparar CV + carta para vagas com encaixe a partir de <b id="msv">${ap.minScore}%</b></label>
       <input type="range" name="minScore" min="40" max="95" step="5" value="${ap.minScore}">
-      <label class="check" style="margin-top:16px"><input type="checkbox" name="autoPrepare" ${ap.autoPrepare ? "checked" : ""}> <span>Preparar CV + carta automaticamente (até ${ap.maxPerRun} por dia)${billing ? ` <span class="muted small">— usa suas ${state.me.plan.creditsLeft} candidaturas grátis restantes</span>` : ""}</span></label>
+      <label class="check" style="margin-top:16px"><input type="checkbox" name="autoPrepare" ${ap.enabled && ap.autoPrepare ? "checked" : ""}> <span>Preparar CV + carta automaticamente (até ${ap.maxPerRun} por dia)${billing ? `<br><span class="muted small">Cada CV preparado usa 1 das suas ${state.me.plan.creditsLeft} candidaturas grátis.</span>` : ""}</span></label>
       ${ap.canSend ? `<div class="pilot-send"><label class="check"><input type="checkbox" name="autoSend" ${ap.autoSend ? "checked" : ""}> <span><b>Enviar sozinho</b> quando a vaga pede o CV por e-mail</span></label>
         <p class="tiny muted">Vai do nosso e-mail como <b>“${esc(state.profile?.personal?.name || "Seu nome")} via StampWise”</b>, com a carta no corpo e o CV em PDF anexado. As respostas chegam direto no seu e-mail. Para proteger seu nome: até ${ap.sendMax} por dia, 1 por empresa a cada 30 dias, nunca repete e só para vagas com o encaixe acima. Vagas de formulário saem pelo Modo Turbo, com a extensão.</p></div>`
         : ap.local ? `<p class="tiny muted" style="margin-top:10px">${icon("mail")} Envio automático por e-mail: disponível na versão com servidor.</p>` : ""}
@@ -405,7 +442,7 @@ async function pilotSetup() {
     busy($("#pgo"), async () => {
       await api("/api/autopilot", { method: "PUT", body });
       if (!ap.enabled) await pilotRun();
-      else toast("Piloto atualizado ✓");
+      else toast("Piloto atualizado.");
       $("#modal").hidden = true; document.body.style.overflow = ""; route();
     });
   };
@@ -423,7 +460,7 @@ function strength(p) {
     [Boolean(p.personal?.name && (p.personal?.email || LOCAL) && p.personal?.phone), 12, "Coloque nome, e-mail e telefone", "base"],
     [Boolean(p.ireland?.visaStatus), 10, "Informe sua situação de visto", "base"],
     [(p.targetRoles || []).length > 0, 10, "Diga que tipo de vaga você procura", "base"],
-    [(p.summary || "").length >= 80, 10, "Escreva um resumo de 3–4 linhas", "base"],
+    [(p.summary || "").length >= 80, 10, "Escreva um resumo de 3 ou 4 linhas", "base"],
     [(p.skills || []).length >= 6, 14, "Adicione pelo menos 6 competências", "base"],
     [(p.experience || []).length > 0, 16, "Adicione sua experiência mais recente", "exp"],
     [(p.experience || []).some((e) => (e.bullets || []).some((b) => /\d/.test(b))), 8, "Coloque números nos resultados (ex.: 60 clientes/dia)", "exp"],
@@ -439,7 +476,6 @@ async function viewDashboard() {
   const [s, apps, pilot] = await Promise.all([api("/api/stats"), api("/api/applications"), api("/api/autopilot").catch(() => null)]);
   const due = apps.filter((a) => a.followup_due), ready = apps.filter((a) => a.status === "ready");
   const st = strength(state.profile || {});
-  const prepared = apps.some((a) => a.ai_mode);
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
 
@@ -449,17 +485,11 @@ async function viewDashboard() {
   else if (qWaiting().length) next = { k: "1 passo seu", t: `${qWaiting().length} candidatura${qWaiting().length > 1 ? "s precisam" : " precisa"} de você`, d: "O envio automático parou numa pergunta, num código do e-mail ou esperando você conferir. Resolva e a fila continua.", a: `<a class="btn gold lg" href="#/turbo/envios">Resolver ${icon("arrow")}</a>` };
   else if (ready.length) next = { k: "Próximo passo", t: `Envie ${ready.length === 1 ? "a candidatura pronta" : `as ${ready.length} candidaturas prontas`}`, d: ready.length > 1 ? "O CV e a carta já estão feitos. São vagas pelo site da empresa: no modo manual você abre uma atrás da outra, e a extensão preenche." : "O CV e a carta já estão feitos. Abra, baixe o PDF, envie e marque como enviada.", a: ready.length > 1 ? `<a class="btn gold lg" href="#/turbo/fila">${icon("external")} Modo manual ${icon("arrow")}</a>` : `<a class="btn gold lg" href="#/pipeline/${ready[0].id}">Abrir ${icon("arrow")}</a>` };
   else if (due.length) next = { k: "Próximo passo", t: `Faça follow-up em ${due.length} vaga${due.length > 1 ? "s" : ""}`, d: `Enviadas há ${state.me.followupDays || 7}+ dias sem resposta. Um e-mail curto aumenta muito a chance de retorno.`, a: `<a class="btn gold lg" href="#/pipeline/${due[0].id}">Escrever follow-up ${icon("arrow")}</a>` };
-  else if (!s.applied) next = { k: "Próximo passo", t: "Envie candidaturas sem abrir site nenhum", d: "O Modo Turbo separa as vagas em que o StampWise preenche e envia o formulário sozinho, monta um CV para cada uma e envia.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Abrir o Modo Turbo ${icon("arrow")}</a>` };
-  else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana. Bora para mais!` : "Prepare candidaturas para as melhores vagas", d: "Quem envia de 10 a 15 candidaturas sob medida por semana chega às entrevistas mais rápido.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Rodada Turbo ${icon("arrow")}</a>` };
+  else if (!s.applied) next = MOBILE
+    ? { k: "Próximo passo", t: "Prepare seu primeiro CV sob medida", d: "Escolha uma vaga e o StampWise monta o CV e a carta para ela. O envio automático, sem abrir site nenhum, roda no computador com a extensão do Chrome.", a: `<a class="btn gold lg" href="#/search">${icon("search")} Ver vagas ${icon("arrow")}</a>` }
+    : { k: "Próximo passo", t: "Envie candidaturas sem abrir site nenhum", d: "O Modo Turbo separa as vagas em que o StampWise preenche e envia o formulário por você, monta um CV para cada uma e envia.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Abrir o Modo Turbo ${icon("arrow")}</a>` };
+  else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana.` : "Prepare candidaturas para as melhores vagas", d: "Quem envia de 10 a 15 candidaturas sob medida por semana chega às entrevistas mais rápido.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Rodada Turbo ${icon("arrow")}</a>` };
 
-  const checklist = [
-    [st.score >= 60, "Montar o perfil (60% ou mais)", st.score < 40 ? wizardHref() : "#/profile"],
-    [s.jobsSaved > 0, "Buscar vagas", "#/search"],
-    [prepared, "Preparar o primeiro CV sob medida", "#/jobs"],
-    [s.applied > 0, "Enviar a primeira candidatura", "#/pipeline"],
-    [s.responded > 0, "Receber a primeira resposta", "#/pipeline"],
-  ];
-  const doneN = checklist.filter(([ok]) => ok).length;
   const weeks = [];
   for (let i = 7; i >= 0; i--) {
     const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - i * 7);
@@ -470,28 +500,26 @@ async function viewDashboard() {
   const maxW = Math.max(1, ...weeks.map((w) => w.n));
   const funnel = [["Enviadas", s.applied], ["Responderam", s.responded], ["Entrevistas", s.interviews], ["Ofertas", s.offers]];
   const maxF = Math.max(1, s.applied);
-
+  // Antes do primeiro envio, só o próximo passo: números zerados não ajudam ninguém.
+  const metrics = s.applied > 0;
   layout("dashboard", `
   <div class="pagehead"><div><span class="eyebrow">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</span>
     <h1 style="margin-top:6px">${hello}${firstName() ? `, ${firstName()}` : ""}.</h1>
-    <p class="sub">${s.applied ? `Você enviou <b>${s.applied}</b> candidatura${s.applied > 1 ? "s" : ""} e <b>${s.responded}</b> ${s.responded === 1 ? "empresa respondeu" : "empresas responderam"}.` : "Vamos conseguir sua próxima entrevista. Siga o próximo passo abaixo."}</p></div></div>
-  <div class="card moss next"><div><span class="eyebrow" style="color:#cfe0d3">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
-  ${pilotCard(pilot)}
-  ${doneN < 5 ? `<div class="card"><div class="row"><h3 style="margin:0">Primeiros passos</h3><span class="spacer"></span><span class="eyebrow">${doneN} de 5</span></div>
-    <div class="meter"><i style="width:${doneN * 20}%"></i></div>
-    <div class="steps">${checklist.map(([ok, t, href], i) => `<a class="step ${ok ? "done" : ""}" href="${href}"><span class="dot">${ok ? icon("check") : i + 1}</span><span class="t">${t}</span><span class="go">${ok ? "" : icon("arrow")}</span></a>`).join("")}</div></div>` : ""}
-  <div class="grid g4" style="margin-bottom:16px">
-    <div class="kpi"><span class="eyebrow">Enviadas</span><div class="v" data-count="${s.applied}">${s.applied}</div><div class="h">${s.appliedThisWeek} nos últimos 7 dias</div></div>
-    <div class="kpi"><span class="eyebrow">Responderam</span><div class="v"><span data-count="${s.responseRate}">${s.responseRate}</span><small style="font-size:22px">%</small></div><div class="h">${s.responded} de ${s.applied}${s.avgDaysToResponse ? ` · em ~${s.avgDaysToResponse} dias` : ""}</div></div>
-    <div class="kpi"><span class="eyebrow">Entrevistas</span><div class="v" data-count="${s.interviews}">${s.interviews}</div><div class="h">${s.offers ? `${s.offers} oferta${s.offers > 1 ? "s" : ""} 🎉` : `${s.interviewRate}% das enviadas`}</div></div>
-    <div class="kpi"><span class="eyebrow">Prontas para enviar</span><div class="v" data-count="${s.byStatus.ready}">${s.byStatus.ready}</div><div class="h"><a href="#/pipeline">abrir candidaturas →</a></div></div>
+    ${metrics ? `<p class="sub">Você enviou <b>${pl(s.applied, "candidatura")}</b> e ${s.responded === 1 ? "<b>1</b> empresa respondeu" : `<b>${s.responded}</b> empresas responderam`}.</p>` : ""}</div></div>
+  <div class="card hero next"><div><span class="eyebrow">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
+  ${pilot?.enabled ? pilotCard(pilot) : ""}
+  ${metrics ? `<div class="grid g4" style="margin-bottom:16px">
+    <div class="kpi"><span class="eyebrow">Enviadas</span><div class="v">${s.applied}</div><div class="h">${s.appliedThisWeek} nos últimos 7 dias</div></div>
+    <div class="kpi"><span class="eyebrow">Responderam</span><div class="v">${s.responseRate}<small>%</small></div><div class="h">${s.responded} de ${s.applied}${s.avgDaysToResponse ? ` · em ~${s.avgDaysToResponse} dias` : ""}</div></div>
+    <div class="kpi"><span class="eyebrow">Entrevistas</span><div class="v">${s.interviews}</div><div class="h">${s.offers ? pl(s.offers, "oferta") : `${s.interviewRate}% das enviadas`}</div></div>
+    <div class="kpi"><span class="eyebrow">Prontas para enviar</span><div class="v">${s.byStatus.ready}</div><div class="h"><a href="#/pipeline">Abrir candidaturas</a></div></div>
   </div>
   ${due.length > 1 ? `<div class="card"><h3>${icon("mail")} Hora do follow-up</h3><p class="small muted" style="margin-top:-4px">Enviadas há ${state.me.followupDays || 7}+ dias sem resposta.</p>
     ${due.slice(0, 5).map((a) => `<div class="row" style="padding:10px 0;border-top:1px solid var(--line)"><span><b>${esc(a.title)}</b> <span class="muted">· ${esc(a.company || "")} · enviada ${ago(a.applied_at)}</span></span><span class="spacer"></span><a class="btn sm" href="#/pipeline/${a.id}">Escrever follow-up</a></div>`).join("")}</div>` : ""}
   <div class="grid g2">
     <div class="card"><h3>Candidaturas por semana</h3>
-      ${s.applied ? `<div class="bars">${weeks.map((w) => `<div class="b ${w.now ? "now" : ""} ${w.n ? "" : "zero"}" title="Semana de ${w.label}: ${w.n}">${w.n ? `<span>${w.n}</span>` : ""}<i style="height:${(w.n / maxW) * 100}%"></i></div>`).join("")}</div>
-      <div class="bars-x">${weeks.map((w) => `<div>${w.label}</div>`).join("")}</div>` : `<p class="muted">O gráfico aparece quando você marcar as primeiras candidaturas como enviadas.</p>`}</div>
+      <div class="bars">${weeks.map((w) => `<div class="b ${w.now ? "now" : ""} ${w.n ? "" : "zero"}" title="Semana de ${w.label}: ${w.n}">${w.n ? `<span>${w.n}</span>` : ""}<i style="height:${(w.n / maxW) * 100}%"></i></div>`).join("")}</div>
+      <div class="bars-x">${weeks.map((w) => `<div>${w.label}</div>`).join("")}</div></div>
     <div class="card funnel"><h3>Do envio à oferta</h3>
       ${funnel.map(([l, n]) => `<div class="fr" title="${l}: ${n}"><span>${l}</span><div class="t"><i style="width:${(n / maxF) * 100}%"></i></div><b>${n}</b></div>`).join("")}
       <p class="tiny muted" style="margin-bottom:0">Sem resposta em ${state.me.ghostDays} dias, a candidatura passa para “Sem resposta” sozinha (${s.byStatus.ghosted} até agora).</p></div>
@@ -500,10 +528,11 @@ async function viewDashboard() {
     <div class="grid g2" style="margin-top:14px">
       <div><h3>Por site de vagas</h3>${s.bySource.length ? `<table><tr><th>Fonte</th><th>Enviadas</th><th>Respostas</th></tr>
         ${s.bySource.map((r) => `<tr><td>${esc(sourceLabel(r.source))}</td><td>${r.applied}</td><td>${Math.round((r.responded / r.applied) * 100)}%</td></tr>`).join("")}</table>` : `<p class="muted">Aparece depois das primeiras candidaturas enviadas.</p>`}</div>
-      <div><h3>Encaixe × resposta</h3>${s.scoreBands.length ? `<table><tr><th>Encaixe</th><th>Enviadas</th><th>Respostas</th></tr>
+      <div><h3>Encaixe com a vaga × resposta</h3>${s.scoreBands.length ? `<table><tr><th>Encaixe</th><th>Enviadas</th><th>Respostas</th></tr>
         ${s.scoreBands.map((r) => `<tr><td>${esc(r.band)}</td><td>${r.applied}</td><td>${Math.round((r.responded / r.applied) * 100)}%</td></tr>`).join("")}</table>
         <p class="tiny muted">Vale mais enviar para menos vagas com encaixe alto?</p>` : `<p class="muted">Aparece depois das primeiras candidaturas enviadas.</p>`}</div></div>
-    <div class="row" style="margin-top:10px">${Object.entries(s.byStatus).filter(([k]) => k !== "draft").map(([k, n]) => `<span class="tag"><span class="sdot" style="background:${STATUS_COLOR[k]}"></span>${STATUS[k]}: <b>${n}</b></span>`).join("")}</div></details>`);
+    <div class="row" style="margin-top:10px">${Object.entries(s.byStatus).filter(([k]) => k !== "draft").map(([k, n]) => `<span class="tag"><span class="sdot" style="background:${STATUS_COLOR[k]}"></span>${STATUS[k]}: <b>${n}</b></span>`).join("")}</div></details>`
+  : `${pilot && !pilot.enabled && st.score >= 40 ? `<p class="small muted dash-foot">${icon("plane")} Quer que o StampWise busque vagas todo dia? <button class="linkbtn" data-pilot="setup">Ligar o piloto automático</button></p>` : ""}`}`);
   refreshBadge(apps);
 }
 
@@ -528,7 +557,7 @@ async function viewStart(step = "1") {
         <button class="choice" id="wsample"><span class="ic">${icon("eye", "lg")}</span><b>Só quero ver como funciona</b><span>Usamos um perfil de exemplo (dá para trocar depois).</span></button>
       </div><div id="wpastebox" hidden><textarea id="wtext" rows="10" placeholder="Cole aqui o texto completo do seu CV…"></textarea>
         <div class="row" style="margin-top:12px"><button class="btn primary lg" id="wimport">Ler meu CV ${icon("arrow")}</button></div></div></div>`;
-    const done = async (r) => { state.profile = r.profile; await saveProfile(); toast(r.mode === "ai" ? "CV lido pela IA ✓" : "CV lido ✓ Confira o perfil depois"); location.hash = "#/start/2"; };
+    const done = async (r) => { state.profile = r.profile; await saveProfile(); toast("CV lido. Confira o perfil depois."); location.hash = "#/start/2"; };
     const wpick = (f) => busy($("#wfile").closest(".choice").querySelector("b"), async () => done(await importFile(f)));
     $("#wfile").onchange = () => wpick($("#wfile").files[0]);
     dropFile($(".wizard"), wpick, $("#wfile").closest(".choice"));
@@ -539,7 +568,9 @@ async function viewStart(step = "1") {
     return;
   }
   if (step === "2") {
-    const roles = new Set(p.targetRoles || []), places = new Set(p.ireland?.counties || []);
+    const roles = new Set(p.targetRoles || []), places = new Set(homePlaces(p));
+    const A = p.answers || {};
+    const yn = (k, label, hint) => `<fieldset class="ynq"><legend>${label}</legend>${hint ? `<p class="tiny muted">${hint}</p>` : ""}<div class="seg">${YN.map(([v, l]) => `<label><input type="radio" name="${k}" value="${v}" ${String(A[k]) === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></fieldset>`;
     const draw = () => {
       $("#wroles").innerHTML = [...new Set([...roles, ...ROLE_SUGGESTIONS])].map((r) => `<button type="button" class="chipbtn ${roles.has(r) ? "on" : ""}" data-role="${esc(r)}">${roles.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
       $("#wplaces").innerHTML = PLACES.map((r) => `<button type="button" class="chipbtn ${places.has(r) ? "on" : ""}" data-place="${esc(r)}">${places.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
@@ -553,12 +584,16 @@ async function viewStart(step = "1") {
         <label>Que vagas você procura? <span class="opt">(toque para escolher; pode digitar outra)</span></label><div class="chiprow" id="wroles"></div>
         <div class="row"><input id="wrole" placeholder="Outra vaga, ex.: Receptionist" style="flex:1"><button type="button" class="btn" id="waddrole">${icon("plus")} Adicionar</button></div>
         <label>Onde?</label><div class="chiprow" id="wplaces"></div>
+        <h3 style="margin:28px 0 2px">Duas respostas que liberam mais vagas</h3>
+        <p class="small muted" style="margin:0 0 6px">Quase todo formulário pergunta isso. Responda uma vez e o StampWise usa em todos. Dá para mudar em Meu perfil.</p>
+        ${yn("consent_privacy", "Posso aceitar o aviso de privacidade da empresa e confirmar que suas informações são verdadeiras?", "Sem isso, a maioria das vagas fica fora do envio automático.")}
+        ${yn("declarations", "Você não tem parentes na empresa, não ocupa cargo público e não tem cláusula de não concorrência?", "Se algum for verdade, responda Não: essas vagas vão esperar você.")}
         <div class="row" style="margin-top:26px"><a class="btn ghost" href="#/start">${icon("back")} Voltar</a><span class="spacer"></span><button class="btn primary lg">Continuar ${icon("arrow")}</button></div></form></div>`;
     draw();
     app.onclick = (e) => {
-      const r = e.target.closest("[data-role]"), pl = e.target.closest("[data-place]");
+      const r = e.target.closest("[data-role]"), pc = e.target.closest("[data-place]");
       if (r) { roles.has(r.dataset.role) ? roles.delete(r.dataset.role) : roles.add(r.dataset.role); draw(); }
-      if (pl) { places.has(pl.dataset.place) ? places.delete(pl.dataset.place) : places.add(pl.dataset.place); draw(); }
+      if (pc) { places.has(pc.dataset.place) ? places.delete(pc.dataset.place) : places.add(pc.dataset.place); draw(); }
     };
     const addRole = () => { const v = $("#wrole").value.trim(); if (v) { roles.add(v); $("#wrole").value = ""; draw(); } };
     $("#waddrole").onclick = addRole;
@@ -570,6 +605,8 @@ async function viewStart(step = "1") {
         p.personal = { ...p.personal, name: f.name, phone: f.phone, ...(LOCAL ? { email: f.email } : {}) };
         p.ireland = { ...p.ireland, visaStatus: f.visa || p.ireland?.visaStatus || "", counties: [...places] };
         p.targetRoles = [...roles];
+        p.answers ??= {};
+        for (const k of ["consent_privacy", "declarations"]) if (f[k]) { p.answers[k] = f[k] === "true"; p.answers.updated_at = new Date().toISOString(); }
         await saveProfile(); app.onclick = null;
         if (LOCAL) state.me = await api("/api/me");
         location.hash = "#/start/3";
@@ -577,19 +614,42 @@ async function viewStart(step = "1") {
     };
     return;
   }
-  const st = strength(p);
   const role = p.targetRoles?.[0] || p.personal?.headline || "";
-  app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 3 de 3</span><h1>Tudo pronto${firstName() ? `, ${firstName()}` : ""}. Vamos às vagas.</h1>
-    <div class="card" style="margin-top:22px"><div class="strength"><div class="big">${st.score}%</div><div><b>Seu perfil está ${st.score >= 70 ? "ótimo" : st.score >= 40 ? "bom para começar" : "no começo"}.</b>
-      <p class="muted small" style="margin:4px 0 0">Quanto mais completo, melhores os CVs. Dá para completar a qualquer momento em <i>Meu perfil</i>.</p>
-      ${st.tips.length ? `<ul class="tips">${st.tips.slice(0, 3).map((t) => `<li>${icon("plus")}<a href="#/profile/${t.tab}">${t.text}</a></li>`).join("")}</ul>` : ""}</div></div></div>
-    <label class="choice pilot-opt"><input type="checkbox" id="wpilot" checked><span>${icon("plane", "lg")}</span><div><b>Ligar o piloto automático</b><p class="muted small" style="margin:2px 0 0">Todo dia ele busca ${role ? `vagas de <b>${esc(role)}</b>` : "vagas para você"} e deixa CV + carta prontos para as melhores. Dá para desligar quando quiser.</p></div></label>
-    <div class="row" style="margin-top:22px"><button class="btn primary lg" id="wgo">${icon("search")} Buscar vagas${role ? ` de ${esc(role)}` : ""}</button><a class="btn lg" href="#/profile">Completar meu perfil</a></div></div>`;
+  const roles = (p.targetRoles?.length ? p.targetRoles : role ? [role] : ["Customer Service"]).slice(0, 3);
+  const where = homePlaces(p)[0] || "";
+  const score = profileScore(await cvEngine(), p);
+  app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 3 de 3</span><h1>Tudo pronto${firstName() ? `, ${firstName()}` : ""}.</h1>
+    <div class="wcount" id="wcount" aria-live="polite"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%"></div></div>
+    <label class="choice pilot-opt"><input type="checkbox" id="wpilot"><span>${icon("plane", "lg")}</span><div><b>Ligar o piloto automático</b><p class="muted small" style="margin:2px 0 0">Todo dia ele busca ${role ? `vagas de <b>${esc(role)}</b>` : "vagas para você"} e prepara CV e carta para as melhores.${billing() && !state.me.pro ? ` <b>Cada CV preparado usa 1 das suas candidaturas grátis.</b>` : ""} Dá para desligar quando quiser.</p></div></label>
+    <div class="row" style="margin-top:22px" id="wacts"><button class="btn primary lg" id="wgo">${icon("search")} Ver as vagas</button></div>
+    <p class="small muted" style="margin-top:18px">A nota do seu perfil é <b>${score}</b> de 100. Quanto mais completo, melhores os CVs. <a href="#/profile">Completar depois</a></p></div>`;
   localStorage.setItem(onboardKey(), "1");
-  $("#wgo").onclick = (e) => busy(e.target, async () => {
-    if ($("#wpilot").checked && (p.targetRoles?.length || role)) await api("/api/autopilot", { method: "PUT", body: { enabled: true, roles: p.targetRoles?.length ? p.targetRoles.slice(0, 3) : [role] } }).catch(() => {});
-    state.autoSearch = role || "customer service"; location.hash = "#/search";
-  });
+  const pilotOn = async () => { if ($("#wpilot")?.checked) await api("/api/autopilot", { method: "PUT", body: { enabled: true, roles } }).catch(() => {}); };
+  $("#wgo").onclick = (e) => busy(e.currentTarget, async () => { await pilotOn(); state.autoSearch = role || "customer service"; location.hash = "#/search"; });
+  // Números reais para os cargos e a cidade da pessoa: o mesmo cálculo do Modo Turbo.
+  try {
+    const r = await turboScan(roles, where);
+    const ready = r.lanes.filter((l) => ["ready", "ext"].includes(l.lane)).length, needs = r.lanes.filter((l) => l.lane === "needs").length;
+    if (!$("#wcount")) return;
+    const auto = ready && !MOBILE;
+    $("#wcount").innerHTML = `<p class="wbig"><b>${r.jobs.length}</b> ${r.jobs.length === 1 ? "vaga aberta" : "vagas abertas"} de ${roles.map(esc).join(", ")}${where ? ` em ${esc(where)}` : " na Irlanda"}.</p>
+      ${ready ? `<p class="sub" style="margin:4px 0 0"><b>${ready}</b> ${ready === 1 ? "sai" : "saem"} pelo StampWise, sem abrir site nenhum: o formulário é preenchido e enviado com um CV feito para cada vaga.${needs ? ` Outras ${needs} pedem uma resposta sua antes.` : ""}</p>` : `<p class="sub" style="margin:4px 0 0">Nenhuma delas tem envio automático hoje. Você prepara o CV de cada uma em um toque e envia pelo site da empresa.</p>`}
+      ${ready && MOBILE ? `<p class="callout" style="margin-top:12px">${icon("laptop")}<span>O envio automático roda no computador, no Chrome com a extensão do StampWise. No celular você vê as vagas e prepara os CVs.</span></p>` : ""}`;
+    if (auto) {
+      $("#wacts").insertAdjacentHTML("afterbegin", `<button class="btn primary lg" id="wturbo">${icon("send")} Enviar com StampWise</button>`);
+      $("#wgo").className = "btn lg";
+      $("#wturbo").onclick = (e) => busy(e.currentTarget, async () => { await pilotOn(); state.turboAuto = { roles, location: where }; location.hash = "#/turbo"; });
+    }
+    $("#wgo").innerHTML = `${icon("search")} Ver ${r.jobs.length === 1 ? "a vaga" : `as ${r.jobs.length} vagas`}`;
+  } catch { if ($("#wcount")) $("#wcount").innerHTML = `<p class="sub">Vamos às vagas.</p>`; }
+}
+// Cidade de quem está usando: a do CV (ex.: "Cork, Irlanda") vale mais que o padrão "Dublin" de perfil novo.
+function homePlaces(p) {
+  const c = (p.ireland?.counties || []).filter(Boolean);
+  const loc = String(p.personal?.location || "");
+  const home = PLACES.find((x) => x !== "Remote" && loc.toLowerCase().includes(x.toLowerCase()));
+  if (home && (!c.length || (c.length === 1 && c[0] === "Dublin"))) return [home];
+  return c;
 }
 
 // Arrastar e soltar um arquivo em qualquer ponto da área; destaca o alvo enquanto arrasta.
@@ -625,7 +685,7 @@ async function loadSample(ask = true) {
   state.profile = structuredClone(SAMPLE_PROFILE);
   await saveProfile();
   if (LOCAL) state.me = await api("/api/me");
-  toast("Perfil de exemplo carregado ✓");
+  toast("Perfil de exemplo carregado.");
   return true;
 }
 
@@ -641,7 +701,7 @@ const chips = (label, path, ph, objKey = null, hint = "") => `<div><label>${labe
   <input placeholder="${esc(ph)}" enterkeyhint="done"></div></div>`;
 
 let saveT = null;
-function markSaved(s) { const el = $("#saved"); if (el) { el.className = "saved" + (s === "ok" ? " on" : ""); el.innerHTML = s === "ok" ? `${icon("check")} Salvo` : s === "err" ? "Não salvou — verifique a conexão" : "Salvando…"; } }
+function markSaved(s) { const el = $("#saved"); if (el) { el.className = "saved" + (s === "ok" ? " on" : ""); el.innerHTML = s === "ok" ? `${icon("check")} Salvo` : s === "err" ? "Não salvou. Verifique a conexão." : "Salvando…"; } }
 function queueSave() { clearTimeout(saveT); markSaved("busy"); saveT = setTimeout(flushSave, 700); }
 async function flushSave() {
   if (!saveT) return; clearTimeout(saveT); saveT = null;
@@ -659,7 +719,10 @@ async function viewProfile(tab = "base", reload = false) {
   const p = state.profile;
   p.languages_txt ??= (p.languages || []).map((l) => (typeof l === "string" ? l : [l.name, l.level].filter(Boolean).join(" – ")));
   const st = strength(p);
-  const tabs = [["base", "Dados e Irlanda"], ["exp", `Experiências (${p.experience.length})`], ["bank", `Fora do CV (${p.knowledgeBank.length})`], ["edu", "Formação"], ["review", "Nota do CV"], ["answers", `Respostas (${ANS_KEYS.filter((k) => answersOf(p)[k] !== undefined && answersOf(p)[k] !== "").length}/${ANS_KEYS.length})`], ["import", "Importar CV"]];
+  // Uma nota só para o perfil: a da avaliação do CV (review.js). O que falta preencher vira lista de dicas.
+  const E0 = await cvEngine();
+  const score = profileScore(E0, p);
+  const tabs = [["base", "Dados e Irlanda"], ["exp", `Experiências (${p.experience.length})`], ["bank", `Fora do CV (${p.knowledgeBank.length})`], ["edu", "Formação"], ["review", "Nota do perfil"], ["answers", `Respostas (${ANS_KEYS.filter((k) => answersOf(p)[k] !== undefined && answersOf(p)[k] !== "").length}/${ANS_KEYS.length})`], ["import", "Importar CV"]];
   let body = "";
   if (tab === "base") body = `
     <div class="grid g3">${field("Nome completo", "personal.name")}${field("Título profissional", "personal.headline", "text", "Ex.: Customer Service Representative", "(como você se apresenta)")}${field("Cidade", "personal.location", "text", "Dublin, Ireland")}
@@ -670,7 +733,7 @@ async function viewProfile(tab = "base", reload = false) {
     ${p.ireland.visaStatus === "stamp3" ? `<div class="callout warn">${icon("bulb")}<div><b>Stamp 3 não permite trabalhar na Irlanda.</b> Se o seu parceiro ou parceira tem Critical Skills Employment Permit, você pode pedir o Stamp 1G, que libera o trabalho sem permit. Confira no site do ISD (irishimmigration.ie) antes de se candidatar. Sem uma permissão, o CV não leva linha de visto e as vagas que exigem permissão ficam com encaixe baixo.</div></div>` : ""}
     ${p.ireland.visaStatus === "needs_sponsorship" ? `<div class="callout warn">${icon("bulb")}<div>Vagas que pedem “right to work” ficam com encaixe baixo. Foque em profissões da Critical Skills Occupations List (TI, engenharia, saúde, finanças).</div></div>` : ""}
     <div class="grid g2">${chips("Vagas que você procura", "targetRoles", "Ex.: Customer Service e Enter")}${chips("Onde", "ireland.counties", "Dublin, Cork, Remote… e Enter")}</div>
-    ${field("Resumo profissional", "summary", "textarea", "3–4 linhas: quem você é, sua experiência principal e o que busca. Em inglês.", "(o StampWise adapta para cada vaga)")}
+    ${field("Resumo profissional", "summary", "textarea", "3 ou 4 linhas: quem você é, sua experiência principal e o que busca. Em inglês.", "(o StampWise adapta para cada vaga)")}
     ${chips("Competências", "skills", "Ex.: Zendesk, Excel, HACCP, atendimento… e Enter", "name", "(ferramentas e habilidades)")}
     <div class="grid g2">${lines("Idiomas", "languages_txt", "English – C1\nPortuguese – Native", "(um por linha)")}${lines("Certificados e cursos", "certifications", "Manual Handling (2024)\nSafe Pass", "(um por linha)")}</div>`;
   if (tab === "exp") body = `<div class="callout">${icon("bulb")}<div>Cada experiência tem dois campos: <b>o que está no seu CV</b> e <b>o que você também fez e nunca colocou</b>. Para cada vaga, o StampWise escolhe o que é relevante. Nada é inventado.</div></div>
@@ -702,9 +765,10 @@ async function viewProfile(tab = "base", reload = false) {
   }
   if (tab === "answers") body = `<div class="callout">${icon("bolt")}<div>Responda uma vez. O StampWise usa estas respostas para <b>enviar sozinho</b> as candidaturas de formulário no Modo Turbo. Nada é inventado: se uma vaga perguntar algo que não está aqui, ela espera você.</div></div>
     <p class="small" style="margin:14px 0 0">Visto: <b>${esc(VISA.find(([k]) => k === p.ireland?.visaStatus)?.[1] || "não informado")}</b> · <a href="#/profile/base">mudar</a></p>
+    ${suggestCard()}
     ${ansForm()}
     <p class="tiny muted" style="margin-top:18px">Sempre automáticos: perguntas de diversidade (gênero, etnia, deficiência…) = “prefiro não informar”; receber novidades ou marketing da empresa = “não”.</p>`;
-  if (tab === "import") body = `<p style="margin-top:0">${state.me.aiEnabled ? "A IA lê seu CV e preenche o perfil inteiro." : "Lemos seu CV e preenchemos contato, resumo, experiências, formação e idiomas; depois é só revisar."} O que você já preencheu não é apagado.</p>
+  if (tab === "import") body = `<p style="margin-top:0">Lemos seu CV e preenchemos contato, resumo, experiências, formação e idiomas. Depois é só revisar. O que você já preencheu não é apagado.</p>
     <div class="row" style="margin-bottom:14px"><label class="btn primary" style="margin:0">${icon("upload")} Enviar CV (PDF ou .txt)<input type="file" id="cvfile" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
       <span class="muted small">ou arraste o arquivo para esta página, ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
     <textarea id="cvtext" rows="12" placeholder="Cole aqui o texto do CV…"></textarea><div class="row" style="margin-top:12px"><button class="btn primary" id="doimport">Ler texto e preencher perfil</button></div>`;
@@ -712,9 +776,9 @@ async function viewProfile(tab = "base", reload = false) {
   layout("profile", `<div class="pagehead"><div><span class="eyebrow">Meu perfil</span><h1 style="margin-top:6px">Tudo o que você sabe, num lugar só.</h1>
       <p class="sub">A base de todos os seus currículos. Salva sozinho enquanto você escreve.</p></div>
     <div class="row"><span id="saved" class="saved on">${icon("check")} Salvo</span><button class="btn sm" id="saveprof">Salvar agora</button></div></div>
-  <div class="card"><div class="strength"><div class="big">${st.score}%</div><div><div class="row"><b>Força do perfil</b><span class="spacer"></span><span class="tiny muted">${st.score >= 80 ? "Excelente" : st.score >= 60 ? "Bom" : "Pode melhorar"}</span></div>
-    <div class="meter"><i style="width:${st.score}%"></i></div>
-    ${st.tips.length ? `<ul class="tips">${st.tips.slice(0, 3).map((t) => `<li>${icon("plus")}<a href="#/profile/${t.tab}">${t.text}</a></li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Perfil completo. Seus CVs vão sair ótimos.</p>`}</div></div></div>
+  ${tab === "review" ? "" : `<div class="card pscore"><div class="strength"><div class="big">${score}</div><div><div class="row"><b>Nota do perfil</b><span class="tiny muted">de 100</span><span class="spacer"></span><a class="small" href="#/profile/review">Ver detalhes</a></div>
+    <div class="meter"><i style="width:${score}%"></i></div>
+    ${st.tips.length ? `<ul class="tips">${st.tips.slice(0, 3).map((t) => `<li>${icon("plus")}<a href="#/profile/${t.tab}">${t.text}</a></li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Perfil completo. O encaixe com cada vaga aparece na lista de vagas.</p>`}</div></div></div>`}
   <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="card" id="pform">${body}</div>`);
 
   const form = $("#pform");
@@ -732,6 +796,7 @@ async function viewProfile(tab = "base", reload = false) {
     }
     if (e.target.dataset.ans) { readAns(form); queueSave(); }
   });
+  if (tab === "answers") bindSuggest(() => viewProfile("answers"));
   const addChip = (box, input) => {
     const val = input.value.trim(); if (!val) return;
     input.value = ""; // evita adicionar de novo no "sair do campo" causado pelo redesenho
@@ -754,20 +819,21 @@ async function viewProfile(tab = "base", reload = false) {
   });
   $$("[data-tab]").forEach((b) => (b.onclick = async () => { await flushSave(); history.replaceState(null, "", `#/profile/${b.dataset.tab}`); viewProfile(b.dataset.tab); }));
   if (rev) form.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-fix], [data-fixall], [data-choice], [data-prompt]"); if (!b) return;
+    const b = e.target.closest("[data-fix], [data-fixall], [data-choice], [data-prompt], [data-sugg]"); if (!b) return;
     const { E } = state.review;
     if (b.dataset.fixall !== undefined) state.profile = E.applyFixes(p, rev.autofixes);
     else if (b.dataset.fix) state.profile = E.applyFixes(p, [rev.autofixes.find((f) => f.id === b.dataset.fix)]);
     else if (b.dataset.choice) { const f = rev.findings[+b.dataset.f]; setPath(p, f.path, b.dataset.choice); }
+    else if (b.dataset.sugg) { const f = rev.findings[+b.dataset.sugg]; if (f?.suggestion && f.path) setPath(p, f.path, f.suggestion); }
     else if (b.dataset.prompt) {
       const pr = rev.prompts[+b.dataset.prompt];
       if (b.dataset.yes === "1") { if (pr.add.to === "certifications") (p.certifications ||= []).push(pr.add.text_en); else (p.knowledgeBank ||= []).push({ text: pr.add.text_en, tags: pr.add.tags || [] }); }
       else (p.declined ||= []).push(pr.term);
     }
-    await saveProfile(); toast("Perfil atualizado ✓"); viewProfile("review");
+    await saveProfile(); toast("Perfil atualizado."); viewProfile("review");
   });
-  $("#saveprof").onclick = (e) => busy(e.target, async () => { clearTimeout(saveT); saveT = null; await saveProfile(); markSaved("ok"); toast("Perfil salvo ✓"); });
-  const imported = async (r) => { state.profile = r.profile; await saveProfile(); toast(r.mode === "ai" ? "CV lido pela IA ✓ Revise as abas" : "CV lido ✓ Revise e complete as abas"); history.replaceState(null, "", "#/profile"); viewProfile("base"); };
+  $("#saveprof").onclick = (e) => busy(e.target, async () => { clearTimeout(saveT); saveT = null; await saveProfile(); markSaved("ok"); toast("Perfil salvo."); });
+  const imported = async (r) => { state.profile = r.profile; await saveProfile(); toast("CV lido. Revise e complete as abas."); history.replaceState(null, "", "#/profile"); viewProfile("base"); };
   if ($("#doimport")) $("#doimport").onclick = (e) => busy(e.target, async () => imported(await api("/api/profile/import", { method: "POST", body: { text: $("#cvtext").value } })));
   if ($("#sample")) $("#sample").onclick = async () => { if (await loadSample()) { history.replaceState(null, "", "#/profile"); viewProfile("base"); } };
   const file = $("#cvfile");
@@ -779,25 +845,75 @@ async function viewProfile(tab = "base", reload = false) {
 }
 
 // ---------- vagas ----------
+// Envio pelo StampWise (o mesmo caminho do Turbo: CV da vaga → leitura do formulário → checagem → fila da extensão).
+// A etiqueta aparece em toda vaga de formulário que a extensão envia; o botão só quando dá para enviar agora
+// (computador com a extensão, respostas prontas e encaixe de 60% ou mais). A checagem de qualidade roda antes de entrar na fila.
+// Plataformas com envio automático ligado hoje (o feed diz: { greenhouse, workable }).
+const autoOn = (ats) => (ats === "greenhouse" ? turbo.auto?.greenhouse !== false : ats === "workable" ? turbo.auto?.workable === true : false);
+const oneClick = (j) => { const ap = j?.apply || {}; return ap.oc === "form" && autoOn(ap.ats) && !ap.mm; };
+async function loadFeedAuto() {
+  if (turbo.auto) return;
+  const info = await (LOCAL ? local.feedInfo() : api("/api/feed-info")).catch(() => null);
+  turbo.auto = info?.auto || { greenhouse: true }; turbo.feedV ||= info?.updated_at || "";
+}
+const canSendNow = (j) => oneClick(j) && !j.application && !MOBILE && EXT.on && EXT.queue && (j.match_score || 0) >= 60 && laneJob(j).lane === "ready";
+const ocTag = (j) => (oneClick(j) && !j.application ? `<span class="tag oc" title="${MOBILE ? "O envio automático roda no computador, com a extensão" : "O StampWise preenche e envia o formulário por você"}">${icon("bolt")} envio em 1 clique</span>` : "");
+const refusedText = (why) => (why === "already_sent" ? "Esta vaga já foi enviada antes." : why === "company_limit" ? "Você já tem 2 candidaturas nesta empresa no mês." : "Esta vaga já está na fila de envio.");
+async function sendOne(id) {
+  if (MOBILE) return toast("O envio automático roda no computador, no Chrome com a extensão do StampWise.");
+  const a = await api(`/api/jobs/${id}/prepare`, { method: "POST" });
+  await refreshMe().catch(() => {});
+  const r = await formItem(a);
+  if (r.item) {
+    const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
+    if (q?.refused?.length) throw new Error(refusedText(q.refused[0].why));
+    if (!$("#modal").hidden) { $("#modal").hidden = true; document.body.style.overflow = ""; }
+    return toast("Na fila de envio. A extensão preenche e envia.", false, { action: "Acompanhar", onAction: () => (location.hash = "#/turbo/envios") });
+  }
+  if (r.missing) { turbo.apps = [a]; turbo.held = { [a.id]: r.missing }; return textsModal(a.id); }
+  toast(r.error || "Não deu para enviar esta vaga.", true, { action: "Revisar", onAction: () => openApplication(a.id) });
+}
+// Versão do navegador: a busca não grava as vagas. "Salvar" guarda a vaga em Vagas salvas (preparar e registrar também guardam).
+const isSaved = (j) => !LOCAL || !!j.application || state.savedIds.has(j.id);
+const savedBtn = (id) => `<button class="btn sm ghost" data-save="${id}" aria-pressed="true" disabled>${icon("bookmark")} Salva</button>`;
+const saveBtn = (j) => (!LOCAL || j.application ? "" : isSaved(j) ? savedBtn(j.id)
+  : `<button class="btn sm ghost" data-save="${j.id}" aria-pressed="false">${icon("bookmark")} Salvar</button>`);
+async function loadSaved() {
+  if (!LOCAL) return;
+  try { const [a, b] = await Promise.all([api("/api/jobs?kind=job"), api("/api/jobs?kind=freelance")]); state.savedIds = new Set([...a, ...b].map((j) => j.id)); } catch {}
+}
+async function saveJob(id, btn) {
+  await api(`/api/jobs/${id}/save`, { method: "POST" });
+  state.savedIds.add(+id);
+  $$(`[data-save="${id}"]`).forEach((b) => { b.outerHTML = savedBtn(id); });
+  if (btn?.id === "savejob") btn.outerHTML = `<button class="btn" id="savejob" disabled>${icon("bookmark")} Salva</button>`;
+  toast("Vaga salva.", false, { action: "Ver salvas", onAction: () => { closeModal(); location.hash = "#/jobs"; } });
+}
 function jobList(jobs, { selectable = true, kind = "job" } = {}) {
   return jobs.map((j) => `<div class="job" data-id="${j.id}">
       ${selectable && !j.application ? `<input type="checkbox" data-sel="${j.id}" ${state.selected.has(j.id) ? "checked" : ""} aria-label="Selecionar ${esc(j.title)}">` : `<span class="nosel"></span>`}
       ${ring(j.match_score)}
       <div style="min-width:0"><div class="t" data-open="${j.id}">${esc(j.title)}</div>
         <div class="c">${esc(j.company || "Empresa não informada")}${j.location ? ` · ${esc(j.location)}` : ""}${j.salary ? ` · ${esc(j.salary)}` : ""}</div>
-        <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> ${j.source === "demo" ? `<span class="tag demo">exemplo</span>` : ""}<span class="muted tiny">· ${esc(sourceLabel(j.source))}${j.posted_at ? " · " + ago(j.posted_at) : ""}</span></div>
+        <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> ${ocTag(j)}${j.source === "demo" ? `<span class="tag demo">exemplo</span>` : ""}<span class="muted tiny">· ${esc(sourceLabel(j.source))}${j.posted_at ? " · " + ago(j.posted_at) : ""}</span></div>
         <div>${visaTag(j.visa_sponsorship)}${j.remote ? `<span class="tag moss">remoto/híbrido</span>` : ""}${(j.match_data?.keywords_matched || []).slice(0, 4).map((k) => `<span class="tag ok">${esc(k)}</span>`).join("")}</div></div>
       <div class="actions">
-        <button class="btn sm" data-open="${j.id}">Detalhes</button>
-        ${j.application ? `<a class="btn sm" href="#/pipeline/${j.application.id}"><span class="sdot" style="background:${STATUS_COLOR[j.application.status]}"></span>${STATUS[j.application.status]}</a>` : `<button class="btn sm primary" data-prep="${j.id}">${icon("sparkle")} ${kind === "freelance" ? "Proposta" : "Preparar CV"}</button>`}
+        <button class="btn sm" data-open="${j.id}">Detalhes</button>${saveBtn(j)}
+        ${j.application ? `<a class="btn sm" href="#/pipeline/${j.application.id}"><span class="sdot" style="background:${STATUS_COLOR[j.application.status]}"></span>${STATUS[j.application.status]}</a>`
+          : canSendNow(j) ? `<button class="btn sm" data-prep="${j.id}">Só o CV</button><button class="btn sm primary" data-send="${j.id}">${icon("send")} Enviar com StampWise</button>`
+          : `<button class="btn sm primary" data-prep="${j.id}">${kind === "freelance" ? "Preparar proposta" : "Preparar CV"}</button>`}
       </div></div>`).join("");
 }
 function bindJobList(root, refresh) {
   root.addEventListener("change", (e) => { const id = +e.target.dataset.sel; if (id) { e.target.checked ? state.selected.add(id) : state.selected.delete(id); updateBatchBar(); } });
   root.addEventListener("click", async (e) => {
     const open = e.target.closest("[data-open]"); if (open) return openJob(+open.dataset.open);
+    const sv = e.target.closest("button[data-save]");
+    if (sv) return busy(sv, () => saveJob(+sv.dataset.save));
+    const s = e.target.closest("button[data-send]");
+    if (s) return busy(s, async () => { await sendOne(+s.dataset.send); refresh?.(); });
     const b = e.target.closest("button[data-prep]");
-    if (b) await busy(b, async () => { const a = await api(`/api/jobs/${b.dataset.prep}/prepare`, { method: "POST" }); await refreshMe(); toast("CV e carta prontos ✓"); openApplication(a.id); refresh?.(); });
+    if (b) await busy(b, async () => { const a = await api(`/api/jobs/${b.dataset.prep}/prepare`, { method: "POST" }); await refreshMe(); toast("CV e carta prontos."); openApplication(a.id); refresh?.(); });
   });
 }
 // Atualiza o medidor do plano (barra lateral e topo) sem redesenhar a tela.
@@ -812,16 +928,16 @@ async function refreshMe() {
 function updateBatchBar() {
   const bar = $("#batchbar"); if (!bar) return;
   bar.hidden = !state.selected.size;
-  $("#batchn").textContent = state.selected.size;
+  $("#batchn").textContent = state.selected.size; $("#batchw").textContent = state.selected.size === 1 ? "selecionada" : "selecionadas";
 }
-const batchBar = () => `<div class="batch" id="batchbar" hidden><b><span id="batchn">0</span> selecionada(s)</b><span class="spacer"></span><button class="btn sm" id="batchclear">Limpar</button><button class="btn sm gold" id="batchgo">${icon("sparkle")} Preparar CV + carta para todas</button></div>`;
+const batchBar = () => `<div class="batch" id="batchbar" hidden><b><span id="batchn">0</span> <span id="batchw">selecionadas</span></b><span class="spacer"></span><button class="btn sm" id="batchclear">Limpar</button><button class="btn sm gold" id="batchgo">${icon("sparkle")} Preparar CV + carta para todas</button></div>`;
 function bindBatch(after) {
   $("#batchclear").onclick = () => { state.selected.clear(); $$("[data-sel]").forEach((c) => (c.checked = false)); updateBatchBar(); };
   $("#batchgo").onclick = (e) => busy(e.target, async () => {
     const r = await api("/api/jobs/prepare-batch", { method: "POST", body: { ids: [...state.selected] } });
     const ok = r.filter((x) => x.ok).length, up = r.some((x) => x.upgrade);
     await refreshMe();
-    toast(ok ? `${ok} candidatura(s) pronta(s). Veja em Candidaturas → “Pronta para enviar”.` : "Nenhuma candidatura preparada.", !ok);
+    toast(ok ? `${pl(ok, "candidatura pronta", "candidaturas prontas")}. Veja em Candidaturas › Prontas.` : "Nenhuma candidatura preparada.", !ok);
     state.selected.clear(); await after?.();
     if (up) showUpgrade(`${ok ? `${ok} ficaram prontas. ` : ""}As outras precisam do Pro: você usou as candidaturas completas grátis.`);
   });
@@ -833,35 +949,48 @@ async function openJob(id) {
   const m = j.match_data || {};
   const locked = isFree() && plan().creditsLeft === 0 && !j.application?.cover_letter;
   openModal(`<div class="mhead">${ring(j.match_score, 62)}<div style="min-width:0"><h2>${esc(j.title)}</h2><p class="muted" style="margin:4px 0 0">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}${j.salary ? " · " + esc(j.salary) : ""}</p>
-      <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> ${visaTag(j.visa_sponsorship)}</div></div></div>
+      <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)} com a vaga</span> ${ocTag(j)}${visaTag(j.visa_sponsorship)}</div></div></div>
+    ${oneClick(j) && !j.application && MOBILE ? `<p class="callout" style="margin-top:14px">${icon("laptop")}<span>Esta vaga sai sozinha pelo computador, no Chrome com a extensão do StampWise. Aqui você pode preparar o CV.</span></p>` : ""}
     ${m.summary ? `<div class="callout" style="margin-top:16px">${icon("target")}<div>${esc(m.summary)}</div></div>` : ""}
-    <div class="grid g2" style="margin-top:8px"><div><label>A vaga pede e você tem</label>${(m.keywords_matched || []).map((k) => `<span class="tag ok">${esc(k)}</span>`).join("") || "<span class='muted'>—</span>"}</div>
-      <div><label>A vaga pede e não achamos no seu perfil</label>${(m.keywords_missing || []).map((k) => `<span class="tag miss">${esc(k)}</span>`).join("") || "<span class='muted'>—</span>"}
+    <div class="grid g2" style="margin-top:8px"><div><label>A vaga pede e você tem</label>${(m.keywords_matched || []).map((k) => `<span class="tag ok">${esc(k)}</span>`).join("") || "<span class='muted'>nada</span>"}</div>
+      <div><label>A vaga pede e não achamos no seu perfil</label>${(m.keywords_missing || []).map((k) => `<span class="tag miss">${esc(k)}</span>`).join("") || "<span class='muted'>nada</span>"}
       ${(m.keywords_missing || []).length ? `<p class="tiny muted" style="margin:6px 0 0">Se você tem alguma dessas, adicione no <a href="#/profile">perfil</a> antes de preparar o CV.</p>` : ""}</div></div>
     <label>Descrição da vaga</label><pre class="desc">${esc(j.description)}</pre>
     <div class="row" style="margin-top:18px">${j.url ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Ver anúncio</a>` : ""}
-      ${state.me.aiEnabled ? `<button class="btn" id="ana">${icon("target")} Análise com IA</button>` : ""}<button class="btn ghost danger" id="deljob">${icon("trash")} Excluir</button><span class="spacer"></span>
+      ${LOCAL && !j.application ? `<button class="btn" id="savejob" ${isSaved(j) ? "disabled" : ""}>${icon("bookmark")} ${isSaved(j) ? "Salva" : "Salvar vaga"}</button>` : ""}${state.me.aiEnabled ? `<button class="btn" id="ana">${icon("target")} Análise detalhada</button>` : ""}<button class="btn ghost danger" id="deljob">${icon("trash")} Excluir</button><span class="spacer"></span>
       ${j.application ? `<button class="btn primary" id="goapp">Abrir candidatura ${icon("arrow")}</button>` : `<button class="btn" id="track" title="Para vagas em que você já se candidatou por fora">${icon("check")} Já me candidatei</button>
-        <button class="btn ${locked ? "gold" : "primary"}" id="prep">${icon(locked ? "lock" : "sparkle")} Preparar ${j.kind === "freelance" ? "proposta" : "CV + carta"}${locked ? " (Pro)" : ""}</button>`}</div>`);
+        <button class="btn ${locked ? "gold" : canSendNow(j) ? "" : "primary"}" id="prep">${locked ? icon("lock") : ""} Preparar ${j.kind === "freelance" ? "proposta" : "CV e carta"}${locked ? " (Pro)" : ""}</button>
+        ${canSendNow(j) && !locked ? `<button class="btn primary" id="sendsw">${icon("send")} Enviar com StampWise</button>` : ""}`}</div>`);
+  if ($("#sendsw")) $("#sendsw").onclick = (e) => busy(e.currentTarget, () => sendOne(id));
+  if ($("#savejob")) $("#savejob").onclick = (e) => { const b = e.currentTarget; busy(b, () => saveJob(id, b)); };
   if ($("#ana")) $("#ana").onclick = (e) => busy(e.target, async () => { await api(`/api/jobs/${id}/analyze`, { method: "POST" }); openJob(id); });
   $("#deljob").onclick = async () => { if (confirm("Excluir esta vaga?")) { await api(`/api/jobs/${id}`, { method: "DELETE" }); closeModal(); } };
   if ($("#goapp")) $("#goapp").onclick = () => openApplication(j.application.id);
-  if ($("#track")) $("#track").onclick = (e) => busy(e.target, async () => { const a = await api(`/api/jobs/${id}/track`, { method: "POST" }); toast("Registrada como enviada ✓"); openApplication(a.id); });
+  if ($("#track")) $("#track").onclick = (e) => busy(e.target, async () => { const a = await api(`/api/jobs/${id}/track`, { method: "POST" }); toast("Registrada como enviada."); openApplication(a.id); });
   if ($("#prep")) $("#prep").onclick = (e) => busy(e.target, async () => { const a = await api(`/api/jobs/${id}/prepare`, { method: "POST" }); await refreshMe(); openApplication(a.id); });
 }
 
+// Bloqueia o PDF: português no CV (pt_text) ou CV sem estrutura (cv_structure). Outros avisos do portão não bloqueiam.
+const PDF_STOP = ["pt_text", "cv_structure"];
+const GATE_NOTE = ["off_field", "seniority", "english_level", "letter_short", "years", "pt_profile"];
+const pdfBlockHtml = (b) => `<div class="callout warn" role="alert">${icon("alert")}<div><b>O PDF fica bloqueado até corrigir o CV.</b> ${b.map((x) => esc(x.pt)).join(" ")}${b.some((x) => x.code === "pt_text") ? " A vaga é em inglês: o CV precisa estar todo em inglês e só com o que está no seu perfil." : ""}
+  <div style="margin-top:8px"><button type="button" class="btn sm" data-fixcv>${icon("edit")} Corrigir no CV desta vaga</button> <a class="btn sm ghost" href="#/profile">Ajustar o perfil</a></div></div></div>`;
+document.addEventListener("click", (e) => { if (e.target.closest("[data-fixcv]")) { const t = $('#modal .tabs [data-t="cv"]'); t?.click(); t?.scrollIntoView({ behavior: "smooth", block: "start" }); } });
 // Avaliação do CV (src/review.js): nota, pontos fortes, o que ajustar (com correção em 1 clique) e o que o mercado pede.
 const SEV = [["blocker", "Impede o envio", "danger"], ["high", "Importante", "warn"], ["medium", "Vale ajustar", ""], ["low", "Detalhe", ""], ["info", "Dica", ""]];
+// Nota do perfil (0 a 100): sai da avaliação do CV. Perfil vazio = 0, sem erro.
+function profileScore(E, p) { try { return Math.round(E.reviewCV({ profile: p, market: state.market || undefined }).score) || 0; } catch { return strength(p).score; } }
 function reviewHtml(r) {
   const tone = r.score >= 85 ? "ok" : r.score >= 70 ? "gold" : r.score >= 50 ? "" : "no";
-  return `<div class="strength"><div class="big">${Math.round(r.score)}</div><div style="flex:1"><div class="row"><b>Nota do seu CV</b><span class="tag ${tone}">${esc(r.grade_pt)}</span><span class="spacer"></span><span class="tiny muted">O CV que o StampWise monta com o seu perfil: <b>${Math.round(r.generated_score)}</b>/100</span></div>
+  return `<div class="strength"><div class="big">${Math.round(r.score)}</div><div style="flex:1"><div class="row"><b>Nota do perfil</b><span class="tag ${tone}">${esc(r.grade_pt)}</span><span class="spacer"></span><span class="tiny muted">É a mesma nota em todo o app. O encaixe com cada vaga é outra coisa.</span></div>
       <div class="revbars">${r.categories.map((c) => `<div class="rb"><span>${esc(c.label_pt)}</span><div class="meter"><i style="width:${(c.score / c.max) * 100}%"></i></div><b>${Math.round(c.score)}/${c.max}</b></div>`).join("")}</div></div></div>
     ${r.strengths.length ? `<h3 style="margin:22px 0 6px">Pontos fortes</h3><ul class="tips">${r.strengths.map((x) => `<li>${icon("check")}<span>${esc(x)}</span></li>`).join("")}</ul>` : ""}
     ${r.autofixes.length ? `<div class="callout" style="margin-top:18px">${icon("sparkle")}<div style="flex:1"><b>${r.autofixes.length} ajuste${r.autofixes.length > 1 ? "s" : ""} automático${r.autofixes.length > 1 ? "s" : ""}</b> (inglês, verbos, datas, formato). Confira abaixo ou aplique todos.</div><button class="btn sm primary" data-fixall>${icon("check")} Corrigir tudo</button></div>` : ""}
     ${SEV.map(([sev, label, cls]) => { const fs = r.findings.map((f, i) => ({ f, i })).filter(({ f }) => f.severity === sev); if (!fs.length) return "";
       return `<h3 style="margin:22px 0 6px">${label} <span class="muted small">(${fs.length})</span></h3>${fs.map(({ f, i }) => `<div class="repeat ${cls}"><b>${esc(f.title_pt)}</b>${f.detail_pt ? `<p class="small muted" style="margin:4px 0">${esc(f.detail_pt)}</p>` : ""}<p class="small" style="margin:4px 0">${esc(f.fix_pt)}</p>
         ${f.excerpt ? `<p class="small" style="margin:6px 0">${f.suggestion ? `<s class="muted">${esc(f.excerpt)}</s> → <b>${esc(f.suggestion)}</b>` : `<span class="muted">“${esc(f.excerpt)}”</span>`}</p>` : ""}
-        <div class="row" style="gap:6px">${f.autofix ? `<button class="btn sm" data-fix="${esc(f.autofix.id)}">${icon("check")} Aplicar</button>` : ""}${(f.choices || []).map((c) => `<button class="btn sm" data-choice="${esc(c)}" data-f="${i}">${esc(c)}</button>`).join("")}${f.path && !f.autofix && !f.choices?.length ? `<a class="small" href="#/profile/${/^experience/.test(f.path) ? "exp" : /^education|^projects/.test(f.path) ? "edu" : "base"}">Editar</a>` : ""}</div></div>`).join("")}`; }).join("")}
+        ${f.suggestion && !f.excerpt ? `<p class="small" style="margin:6px 0"><b>${esc(f.suggestion)}</b></p>` : ""}
+        <div class="row" style="gap:6px">${f.autofix ? `<button class="btn sm" data-fix="${esc(f.autofix.id)}">${icon("check")} Aplicar</button>` : f.suggestion && f.path ? `<button class="btn sm" data-sugg="${i}">${icon("check")} Usar esta sugestão</button>` : ""}${(f.choices || []).map((c) => `<button class="btn sm" data-choice="${esc(c)}" data-f="${i}">${esc(c)}</button>`).join("")}${f.path && !f.autofix && !f.choices?.length ? `<a class="small" href="#/profile/${/^experience/.test(f.path) ? "exp" : /^education|^projects/.test(f.path) ? "edu" : "base"}">Editar</a>` : ""}</div></div>`).join("")}`; }).join("")}
     ${r.market ? `<h3 style="margin:22px 0 6px">O que as vagas de ${esc(r.market.family_pt)} pedem <span class="muted small">(${r.market.jobs} vagas reais)</span></h3>
       <div class="chips static">${r.market.have.map((t) => `<span class="tag ok">${icon("check")} ${esc(t.label)} · ${Math.round(t.df * 100)}%</span>`).join("")}${r.market.missing.map((t) => `<span class="tag">${esc(t.label)} · ${Math.round(t.df * 100)}%</span>`).join("")}</div>` : ""}
     ${r.prompts.length ? `<h3 style="margin:22px 0 6px">Você tem isso e não colocou?</h3><p class="tiny muted" style="margin:0 0 8px">Só diga sim se for verdade: entra no “Fora do CV” e o StampWise usa quando a vaga pedir.</p>
@@ -888,7 +1017,7 @@ async function importCaptured(job) {
     const saved = await api("/api/jobs", { method: "POST", body: { source: "extension", external_id: job.url || job.id, title: job.title, company: job.company || "",
       location: job.location || "", description: job.description, url: job.url || "", apply_email: job.apply_email || "", remote: !!job.remote, posted_at: job.posted_at || null } });
     extPost({ type: "captured-ok", id: job.id });
-    toast(`Vaga capturada ✓ ${job.title}`);
+    toast(`Vaga capturada: ${job.title}`);
     location.hash = "#/jobs"; setTimeout(() => openJob(saved.id), 300);
   } catch (e) { capturedDone.delete(job.id); fail(e); }
 }
@@ -953,11 +1082,38 @@ const ANS = [
   ["Autorizações (desligadas até você ligar)", [
     ["consent_privacy", YN, "Autorizo o StampWise a aceitar o aviso de privacidade da empresa e a confirmar que minhas informações são verdadeiras", "Quase todo formulário exige. Sem isso, essas vagas ficam fora do envio automático."],
     ["consent_recording", YN, "Aceito que entrevistas sejam gravadas ou transcritas, quando a empresa perguntar", "Não = responde “não consinto”."],
+    ["consent_demographic", YN, "Autorizo enviar as respostas de diversidade (sempre “prefiro não informar”)", "Algumas empresas (MongoDB, Datadog, Twilio…) exigem esta caixa. Sem ela, essas vagas ficam fora do envio automático."],
   ]],
 ];
 const ANS_KEYS = ANS.flatMap(([, f]) => f.map((x) => x[0]));
 // Chave de "necessidade" (NEED_LABEL) → campos do painel.
-const NEED_FIELDS = { work: ["work_auth", "sponsor_now", "sponsor_future"], salary: ["salary_year", "salary_hour"], start_date: ["notice"] };
+const NEED_FIELDS = OC.NEED_FIELDS_OF || { work: ["work_auth", "sponsor_now", "sponsor_future"], salary: ["salary_year", "salary_hour"], start_date: ["notice"] };
+// Necessidades que não são resposta: levam a pessoa ao lugar certo do perfil.
+const NEED_PLACE = { profile_education: ["#/profile/edu", "Adicionar formação"] };
+const ANS_LABEL = Object.fromEntries(ANS.flatMap(([, f]) => f.map(([k, kind, label]) => [k, { kind, label }])));
+// Sugestões (do visto e do perfil) para confirmar de uma vez. Consentimentos nunca vêm sugeridos.
+function suggestCard() {
+  const S = OC.suggestAnswers?.(state.profile || {}, state.profile?.answers || {});
+  const items = (S?.items || []).filter((x) => ANS_LABEL[x.key] && !(OC.SUGGEST_NEVER || []).includes(x.key));
+  if (!items.length) return "";
+  const field = ({ key, value }) => {
+    const { kind } = ANS_LABEL[key];
+    return Array.isArray(kind) ? `<select data-sug="${key}">${kind.map(([v, l]) => `<option value="${v}" ${String(value) === v ? "selected" : ""}>${l}</option>`).join("")}</select>`
+      : `<input data-sug="${key}" type="${kind === "num" ? "number" : "text"}" value="${esc(value ?? "")}">`;
+  };
+  return `<div class="card" id="sugcard" style="margin-top:14px"><h3>${icon("sparkle")} Sugestões para confirmar</h3><p class="small muted" style="margin-top:0">Preenchidas a partir do seu visto e do seu perfil. Mude o que não for verdade e confirme. Nada é gravado sem o seu toque. Autorizações ficam de fora.</p>
+    <div class="grid g2">${items.map((x) => `<div><label>${ANS_LABEL[x.key].label}</label>${field(x)}${x.why ? `<span class="tiny muted">${esc(x.why)}</span>` : ""}</div>`).join("")}</div>
+    <div class="row" style="margin-top:14px"><button type="button" class="btn primary" id="sugok">${icon("check")} Confirmar todas (${items.length})</button></div></div>`;
+}
+function bindSuggest(after) {
+  const b = $("#sugok"); if (!b) return;
+  b.onclick = () => busy(b, async () => {
+    const p = state.profile; p.answers ??= {};
+    $$("#sugcard [data-sug]").forEach((el) => { const raw = el.value.trim(); if (raw === "") return; p.answers[el.dataset.sug] = raw === "true" ? true : raw === "false" ? false : el.type === "number" ? Number(raw) : raw; });
+    p.answers.updated_at = new Date().toISOString();
+    await saveProfile(); toast("Respostas confirmadas."); after?.();
+  });
+}
 function ansForm(needs = null) {
   const A = answersOf();
   const want = needs ? new Set(needs.flatMap((k) => NEED_FIELDS[k] || [k])) : null;
@@ -996,7 +1152,7 @@ const SOURCE_LABEL = { feed: "vaga real", jooble: "Jooble", careerjet: "Careerje
 const sourceLabel = (s) => SOURCE_LABEL[s] || s || "";
 async function viewSearch(kind = "job") {
   if (kind === "job") markSeen();
-  state.sources = await api("/api/sources");
+  [state.sources] = await Promise.all([api("/api/sources"), loadSaved(), loadFeedAuto()]);
   const srcs = state.sources.filter((s) => s.kind === kind);
   const isF = kind === "freelance";
   const last = state.lastSearch[kind];
@@ -1007,31 +1163,56 @@ async function viewSearch(kind = "job") {
       <p class="sub">${isF ? "Encontre projetos e gere uma proposta a partir do seu perfil." : "Procuramos em vários sites de uma vez e mostramos primeiro as de melhor encaixe."}</p></div>
     ${isF ? "" : `<div class="row">${LOCAL ? "" : `<button type="button" class="btn" id="addlink">${icon("link")} Colar link</button>`}<button type="button" class="btn" id="addman">${icon("paste")} Colar vaga</button></div>`}</div>
   <form id="sf"><div class="searchbox"><div class="f">${icon("search")}<input name="keywords" required value="${esc(q)}" placeholder="${isF ? "Ex.: wordpress, logo, tradução" : "Cargo ou palavra-chave, ex.: barista"}" aria-label="O que você procura"></div>
-    ${isF ? "" : `<div class="f">${icon("globe")}<input name="location" placeholder="Cidade ou Ireland" value="${esc(state.lastLoc || state.profile?.ireland?.counties?.[0] || "")}" aria-label="Onde"></div>`}
+    ${isF ? "" : `<div class="f">${icon("globe")}<input name="location" placeholder="Cidade ou Ireland" value="${esc(state.lastLoc ?? homePlaces(state.profile || {})[0] ?? "")}" aria-label="Onde"></div>`}
     <button class="btn primary lg">Buscar</button></div>
-    ${roles.length && !isF ? `<div class="chiprow"><span class="tiny muted">Suas vagas:</span>${roles.map((r) => `<button type="button" class="chipbtn" data-q="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : ""}
+    ${!isF ? `<div class="chiprow">${roles.length ? `<span class="tiny muted">Suas vagas:</span>${roles.map((r) => `<button type="button" class="chipbtn" data-q="${esc(r)}">${esc(r)}</button>`).join("")}<span class="spacer"></span>` : ""}<button type="button" class="chipbtn ${state.ocOnly ? "on" : ""}" id="ocf" aria-pressed="${!!state.ocOnly}">${icon("bolt")} Só envio em 1 clique</button></div>
+    <div id="live" aria-live="polite"></div>` : ""}
     <details class="more"><summary>${icon("filter")} Sites pesquisados (${srcs.filter((s) => s.enabled).length})</summary>
       <div class="row" style="margin-top:10px">${srcs.map((s) => `<label class="check"><input type="checkbox" name="src" value="${s.id}" ${s.enabled ? "checked" : "disabled"}> ${esc(s.label)}${s.enabled ? "" : " <span class='muted tiny'>(não configurado)</span>"}</label>`).join("")}</div></details></form>
   ${isF ? `<div class="callout" style="margin-top:16px">${icon("bulb")}<div>SideShift, Upwork e Fiverr não deixam buscar de fora. Copie o anúncio e use <b>Colar vaga</b> em <a href="#/jobs">Vagas salvas</a>, marcando “é freelance”.</div></div>` : ""}
   <div id="errs" style="margin-top:14px"></div>${batchBar()}
   <div id="results">${last.length ? `<div class="jobs">${jobList(last, { kind })}</div>` : empty("search", "Faça uma busca", isF ? "Digite o tipo de projeto que você faz." : "Digite o cargo que você procura. Dica: em inglês (ex.: customer service, barista, retail).")}</div>`);
 
-  const rerender = () => { const l = state.lastSearch[kind]; $("#results").innerHTML = l.length ? `${!isF ? `<p class="small muted" style="margin:0 0 10px">Marque várias vagas para preparar todas de uma vez${isFree() ? " (no plano grátis, até o limite de candidaturas completas)" : ""}.</p>` : ""}<div class="jobs">${jobList(l, { kind })}</div>` : empty("search", "Nada encontrado", "Tente outra palavra (em inglês funciona melhor) ou outra cidade."); };
+  const rerender = () => { const l = state.lastSearch[kind].filter((j) => isF || !state.ocOnly || oneClick(j)); $("#results").innerHTML = l.length ? `${!isF ? `<p class="small muted" style="margin:0 0 10px">Marque várias vagas para preparar todas de uma vez${isFree() ? " (no plano grátis, até o limite de candidaturas completas)" : ""}.</p>` : ""}<div class="jobs">${jobList(l, { kind })}</div>` : empty("search", "Nada encontrado", "Tente outra palavra (em inglês funciona melhor) ou outra cidade."); };
   bindJobList($("#results"), async () => { state.lastSearch[kind] = await refreshList(state.lastSearch[kind], kind); rerender(); });
   bindBatch(async () => { state.lastSearch[kind] = await refreshList(state.lastSearch[kind], kind); rerender(); updateBatchBar(); });
   const run = (btn) => {
     const fd = new FormData($("#sf"));
     state.lastQuery = { ...(state.lastQuery || {}), [kind]: fd.get("keywords") }; state.lastLoc = fd.get("location") || "";
+    if ($("#live")) $("#live").innerHTML = "";
     return busy(btn, async () => {
       const r = await api("/api/search", { method: "POST", body: { keywords: fd.get("keywords"), location: fd.get("location") || "", kind, sources: fd.getAll("src") } });
       state.lastSearch[kind] = r.jobs;
       $("#errs").innerHTML = r.errors.map((x) => `<div class="callout warn">${icon("bulb")}<div>${esc(x)}</div></div>`).join("");
-      rerender(); toast(`${r.jobs.length} vaga(s) encontrada(s)`);
+      rerender(); toast(r.jobs.length ? `${pl(r.jobs.length, "vaga encontrada", "vagas encontradas")}.` : "Nenhuma vaga com essa busca.");
     });
   };
   $("#sf").onsubmit = (e) => { e.preventDefault(); run(e.submitter || $("#sf .btn.primary")); };
   $$("[data-q]").forEach((b) => (b.onclick = () => { $("[name=keywords]").value = b.dataset.q; run($("#sf .btn.primary")); }));
   if (!isF) { if ($("#addlink")) $("#addlink").onclick = addByLink; $("#addman").onclick = () => addManual("job"); }
+  if (!isF) $("#ocf").onclick = (e) => { state.ocOnly = !state.ocOnly; e.currentTarget.classList.toggle("on", state.ocOnly); e.currentTarget.setAttribute("aria-pressed", state.ocOnly); rerender(); liveSearch(); };
+  // Busca enquanto digita (modo navegador, sem internet também): prévia das vagas do feed; Enter ou Buscar traz a lista completa.
+  let S = null;
+  const liveSearch = async () => {
+    if (isF || !S) return;
+    const q = $("[name=keywords]").value.trim(), box = $("#live");
+    if (q.length < 2) { box.innerHTML = ""; return; }
+    try {
+      const r = await S.searchJobs(q, { location: $("[name=location]").value.trim(), oneclick: state.ocOnly || undefined, limit: 6, profile: state.profile });
+      if (!$("#live")) return;
+      box.innerHTML = `<div class="live"><div class="live-h"><span><b>${r.total}</b> ${r.total === 1 ? "vaga" : "vagas"}${r.corrected ? ` para “${esc(r.corrected)}”` : ""}${r.wide ? ", na Irlanda toda (poucas na cidade)" : ""}${r.facets?.oneclick && !state.ocOnly ? ` · ${r.facets.oneclick} com envio em 1 clique` : ""}</span>${r.offline ? `<span class="tag">${icon("offline")} sem internet</span>` : ""}</div>
+        ${r.jobs.map((j) => `<button type="button" class="live-i" data-fid="${esc(j.fid)}"><span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}${j.posted_at ? " · " + ago(j.posted_at) : ""}</small></span>${j.oneclick ? `<span class="tag oc">${icon("bolt")} 1 clique</span>` : ""}${j.score != null ? `<span class="fit ${fitClass(j.score)}">${j.score}%</span>` : ""}</button>`).join("")}
+        ${r.total > r.jobs.length ? `<p class="tiny muted" style="margin:8px 4px 0">Aperte Enter para ver todas.</p>` : ""}</div>`;
+    } catch (e) { if (!e.aborted && $("#live")) $("#live").innerHTML = ""; }
+  };
+  if (!isF && LOCAL) import("./search.js").then((m) => {
+    if (!m.searchAvailable?.()) return;
+    S = m;
+    $("[name=keywords]").addEventListener("input", liveSearch);
+    $("[name=location]").addEventListener("input", liveSearch);
+    $("#live").addEventListener("pointerover", (e) => { const b = e.target.closest("[data-fid]"); if (b && !b.dataset.pf) { b.dataset.pf = 1; m.prefetchJob(b.dataset.fid); } });
+    $("#live").addEventListener("click", (e) => { const b = e.target.closest("[data-fid]"); if (b) busy(b, async () => { const j = await api("/api/feed/job", { method: "POST", body: { fid: b.dataset.fid } }); await openJob(j.id); }); });
+  }).catch(() => {});
   if (state.autoSearch) { state.autoSearch = null; run($("#sf .btn.primary")); }
 }
 async function refreshList(list, kind) {
@@ -1042,7 +1223,7 @@ async function refreshList(list, kind) {
 function addByLink() {
   openModal(`<span class="eyebrow">Adicionar vaga</span><h2 style="margin:6px 0 4px">Colar o link da vaga</h2><p class="sub">Funciona com a maioria dos sites: IrishJobs, Jobs.ie, Indeed, LinkedIn, Publicjobs, Greenhouse, Lever, Workday… Se algum bloquear, use “Colar vaga”.</p>
     <input id="lurl" type="url" placeholder="https://…" autofocus><div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" id="lgo">Buscar vaga</button></div>`, { narrow: true });
-  $("#lgo").onclick = (e) => busy(e.target, async () => { const j = await api("/api/jobs", { method: "POST", body: { url: $("#lurl").value.trim() } }); toast("Vaga adicionada ✓"); openJob(j.id); });
+  $("#lgo").onclick = (e) => busy(e.target, async () => { const j = await api("/api/jobs", { method: "POST", body: { url: $("#lurl").value.trim() } }); toast("Vaga adicionada."); openJob(j.id); });
 }
 function addManual(kind, { track = false } = {}) {
   openModal(`<span class="eyebrow">${track ? "Registrar candidatura" : "Adicionar vaga"}</span><h2 style="margin:6px 0 4px">${track ? "Uma candidatura que você já enviou" : kind === "freelance" ? "Colar projeto freelance" : "Colar uma vaga"}</h2>
@@ -1055,8 +1236,8 @@ function addManual(kind, { track = false } = {}) {
   $("#mgo").onclick = (e) => busy(e.target, async () => {
     if (!$("#mt").value.trim()) throw new Error("Informe o cargo");
     const j = await api("/api/jobs", { method: "POST", body: { title: $("#mt").value, company: $("#mc").value, location: $("#ml").value, url: $("#mu").value, description: $("#md").value || (track ? `${$("#mt").value} at ${$("#mc").value}` : ""), kind: $("#mf")?.checked ? "freelance" : "job" } });
-    if (track) { const a = await api(`/api/jobs/${j.id}/track`, { method: "POST" }); toast("Candidatura registrada ✓"); openApplication(a.id); }
-    else { toast("Vaga salva ✓"); openJob(j.id); }
+    if (track) { const a = await api(`/api/jobs/${j.id}/track`, { method: "POST" }); toast("Candidatura registrada."); openApplication(a.id); }
+    else { toast("Vaga salva."); openJob(j.id); }
   });
 }
 
@@ -1069,10 +1250,11 @@ async function markSeen() {
 async function viewJobs(kind = "job") {
   markSeen();
   const jobs = await api(`/api/jobs?kind=${kind}`);
+  jobs.forEach((j) => state.savedIds.add(j.id));
   const f = state.jobFilter ||= { min: 0, onlyNew: true, visa: false, q: "" };
   const shown = jobs.filter((j) => (j.match_score || 0) >= f.min && (!f.onlyNew || !j.application) && (!f.visa || j.visa_sponsorship !== 0)
     && (!f.q || `${j.title} ${j.company}`.toLowerCase().includes(f.q.toLowerCase())));
-  layout("jobs", `<div class="pagehead"><div><span class="eyebrow">Vagas salvas</span><h1 style="margin-top:6px">${jobs.length} vaga${jobs.length === 1 ? "" : "s"} guardadas</h1>
+  layout("jobs", `<div class="pagehead"><div><span class="eyebrow">Vagas salvas</span><h1 style="margin-top:6px">${pl(jobs.length, "vaga guardada", "vagas guardadas")}</h1>
       <p class="sub">Todas as vagas das suas buscas ficam aqui. Escolha as melhores e prepare o CV.</p></div>
     <div class="row">${LOCAL ? "" : `<button class="btn" id="addlink">${icon("link")} Colar link</button>`}<button class="btn" id="addman">${icon("paste")} Colar vaga</button></div></div>
   ${jobs.length ? `<div class="card row" id="filters" style="padding:12px 14px"><div style="flex:2;min-width:180px"><input id="fq" placeholder="Filtrar por cargo ou empresa" value="${esc(f.q)}"></div>
@@ -1095,16 +1277,17 @@ async function viewJobs(kind = "job") {
 async function viewPipeline(openId) {
   const apps = await api("/api/applications");
   const of = (s) => apps.filter((a) => a.status === s || (s === "ready" && a.status === "draft"));
+  const inG = (sts) => apps.filter((a) => sts.includes(a.status));
   const sent = apps.filter((a) => a.applied_at).length;
-  layout("pipeline", `<div class="pagehead"><div><span class="eyebrow">Candidaturas</span><h1 style="margin-top:6px">${sent} enviada${sent === 1 ? "" : "s"}, ${apps.filter((a) => ["screening", "interview", "offer"].includes(a.status)).length} em andamento.</h1>
-      <p class="sub">Toque numa candidatura para ver o CV, a carta e o histórico. No computador, arraste os cartões entre as colunas.</p></div>
+  layout("pipeline", `<div class="pagehead"><div><span class="eyebrow">Candidaturas</span><h1 style="margin-top:6px">${sent} enviada${sent === 1 ? "" : "s"}, ${apps.filter((a) => ["screening", "interview", "offer"].includes(a.status)).length} em conversa.</h1>
+      <p class="sub">Toque numa candidatura para ver o CV, a carta e o histórico. No computador, dá para arrastar os cartões entre os grupos.</p></div>
     <div class="row"><button class="btn" id="addtrack">${icon("plus")} Registrar candidatura feita por fora</button></div></div>
-  ${of("ready").length ? `<div class="callout gold">${icon("send")}<div>Você tem <b>${of("ready").length}</b> pronta${of("ready").length > 1 ? "s" : ""} para enviar. Abra, baixe o CV, envie no site da vaga e marque como enviada.</div></div>` : ""}
-  ${apps.length ? `<div class="kanban">${KANBAN.map((s) => `<div class="col ${of(s).length ? "" : "empty-col"}" data-col="${s}"><h4><span class="sdot" style="background:${STATUS_COLOR[s]}"></span>${STATUS[s]}<span class="n">${of(s).length}</span></h4>
-    ${of(s).map((a) => `<div class="kcard" draggable="true" data-app="${a.id}" tabindex="0" role="button" aria-label="${esc(`${a.title || ""}${a.company ? " · " + a.company : ""}: abrir candidatura`)}">
+  ${of("ready").length ? `<div class="callout gold">${icon("send")}<div>${of("ready").length === 1 ? "Uma candidatura está pronta" : `<b>${of("ready").length}</b> candidaturas estão prontas`} para enviar. Abra, baixe o CV, envie no site da vaga e marque como enviada.</div></div>` : ""}
+  ${apps.length ? `<div class="kanban">${BOARD.map(([g, title, sts]) => `<div class="col ${inG(sts).length ? "" : "empty-col"}" data-col="${sts.at(-1) === "ready" ? "ready" : sts[0]}" data-group="${g}"><h4>${title}<span class="n">${inG(sts).length}</span></h4>
+    ${inG(sts).map((a) => `<div class="kcard" draggable="true" data-app="${a.id}" tabindex="0" role="button" aria-label="${esc(`${a.title || ""}${a.company ? " · " + a.company : ""}: abrir candidatura`)}">
       <div class="t">${esc(a.title)}</div><div class="c">${esc(a.company || "")}</div>
-      <div class="meta">${a.kind === "freelance" ? `<span class="tag">freela</span>` : ""}${a.match_score != null ? `<span>${a.match_score}% encaixe</span>·` : ""}<span>${a.applied_at ? "enviada " + ago(a.applied_at) : "atualizada " + ago(a.updated_at)}</span></div>
-      ${a.followup_due ? `<span class="tag signal" style="margin-top:8px">${icon("mail")} hora do follow-up</span>` : ""}</div>`).join("") || `<div class="hintdrop">Arraste para cá</div>`}</div>`).join("")}</div>`
+      <div class="meta"><span class="kst"><span class="sdot" style="background:${STATUS_COLOR[a.status === "draft" ? "ready" : a.status]}"></span>${STATUS[a.status === "draft" ? "ready" : a.status]}</span>${a.kind === "freelance" ? `<span class="tag">freela</span>` : ""}${a.match_score != null ? `<span>${a.match_score}% de encaixe</span>` : ""}<span>${a.applied_at ? "enviada " + ago(a.applied_at) : "atualizada " + ago(a.updated_at)}</span></div>
+      ${a.followup_due ? `<span class="tag signal" style="margin-top:8px">${icon("mail")} hora do follow-up</span>` : ""}</div>`).join("") || `<div class="hintdrop">Nada aqui</div>`}</div>`).join("")}</div>`
     : `<div class="card">${empty("board", "Nenhuma candidatura ainda", "Prepare um CV para uma vaga e ela aparece aqui. Já se candidatou por fora? Registre para acompanhar.", `<div class="row" style="justify-content:center"><a class="btn primary" href="#/search">${icon("search")} Buscar vagas</a><button class="btn" id="addtrack2">Registrar candidatura</button></div>`)}</div>`}`);
   let drag;
   $$(".kcard").forEach((c) => {
@@ -1128,6 +1311,8 @@ async function openApplication(id) {
   const isF = j.kind === "freelance", tracked = !L;
   const letter = L || { subject: "", body: "" };
   const mailto = j.apply_email && L ? `mailto:${j.apply_email}?subject=${encodeURIComponent(letter.subject)}&body=${encodeURIComponent(letter.body)}` : "";
+  // CV com português ou com algo que não está no perfil não sai em PDF (a mesma checagem do envio automático).
+  const ptCv = Boolean(cv) && !isF && hasPortuguese(cvPrinted(cv));
   const step = (n, title, inner, done = false) => `<div class="s ${done ? "done" : ""}"><span class="k">PASSO ${n}</span><b>${title}</b>${inner}</div>`;
   const emailed = a.events.find((ev) => ev.type === "emailed");
   const sendBox = emailed ? `<div class="callout ok sendbox">${icon("mail")}<div><b>Enviada por e-mail${a.sent_to ? ` para ${esc(a.sent_to)}` : ""}</b> ${ago(emailed.created_at)}, com o CV em PDF anexado e a carta no corpo. As respostas chegam no seu e-mail.</div></div>`
@@ -1139,11 +1324,11 @@ async function openApplication(id) {
       ${a.applied_at ? `<span class="tag ok">${icon("check")} enviada ${ago(a.applied_at)}</span>` : ""}</div>
     ${a.applied_at && !["hired", "withdrawn"].includes(a.status) ? `<div class="resp-quick"><span class="tiny muted">A empresa respondeu?</span>${[["rejected", "Não passei", "x"], ["screening", "Entraram em contato", "mail"], ["interview", "Entrevista", "calendar"], ["offer", "Oferta", "star"], ["hired", "Contratado!", "check"]].filter(([k]) => k !== a.status).map(([k, l, ic]) => `<button class="btn sm ${k === "hired" ? "gold" : "ghost"}" data-resp="${k}">${icon(ic)} ${l}</button>`).join("")}</div>` : ""}
   ${sendBox}
+  <div id="pdfblock">${ptCv ? pdfBlockHtml([{ code: "pt_text", pt: "Há texto em português no CV." }]) : ""}</div><div id="gatenote"></div>
   ${tracked ? `<div class="callout" style="margin-top:16px">${icon("bulb")}<div>Candidatura registrada para acompanhar. Quer um CV e uma carta sob medida para ela também?<div style="margin-top:10px"><button class="btn primary sm" id="prepnow">${icon("sparkle")} Criar CV + carta</button></div></div></div>`
     : `<div class="howto">
       ${isF ? step(1, "Copie a proposta", `<button class="btn sm" id="copyl">${icon("copy")} Copiar</button>`)
-        : step(1, "Baixe o CV em PDF", LOCAL ? `<div class="row" style="gap:6px"><button class="btn sm" id="cvpdf">${icon("file")} Baixar PDF</button><a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank">Ver</a></div>`
-          : `<div class="row" style="gap:6px"><a class="btn sm" href="/cv/${a.id}.pdf?dl=1" download>${icon("file")} Baixar PDF</a><a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank">Ver</a></div>`)}
+        : step(1, "Baixe o CV em PDF", `<div class="row" style="gap:6px">${ptCv ? `<button class="btn sm" id="cvpdf" disabled>${icon("file")} Baixar PDF</button>` : LOCAL ? `<button class="btn sm" id="cvpdf">${icon("file")} Baixar PDF</button>` : `<a class="btn sm" id="cvpdf" href="/cv/${a.id}.pdf?dl=1" download>${icon("file")} Baixar PDF</a>`}<a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank">Ver</a></div>`)}
       ${isF ? step(2, "Abra o projeto", j.url ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir</a>` : `<span class="tiny muted">Na plataforma onde você viu</span>`)
         : step(2, "Copie a carta", `<div class="row" style="gap:6px"><button class="btn sm" id="copyl">${icon("copy")} Copiar</button><a class="btn sm ghost" href="${docUrl(a.id, "letter")}" target="_blank">PDF</a></div>`)}
       ${step(3, a.send?.ok || emailed ? "Ou envie você mesmo" : "Envie no site da vaga", EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${mailto}">${icon("mail")} Enviar por e-mail</a>` : j.url && !isF ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
@@ -1157,7 +1342,23 @@ async function openApplication(id) {
   <div class="row" style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px"><button class="btn ghost danger" id="delapp">${icon("trash")} Excluir</button><span class="spacer"></span>${L ? `<button class="btn" id="regen">${icon("refresh")} Gerar de novo</button><button class="btn primary" id="saveapp">Salvar alterações</button>` : `<button class="btn primary" id="saveapp">Salvar notas</button>`}</div>`);
 
   const draft = { cv: cv ? structuredClone(cv) : null, letter: { ...letter }, notes: a.notes || "" };
-  if ($("#cvpdf")) $("#cvpdf").onclick = () => {
+  const pdfCheck = async () => {
+    if (!draft.cv || isF) return [];
+    const E = await cvEngine();
+    const g = E.qualityGate({ profile: state.profile || {}, job: j, cv: draft.cv, letter: draft.letter?.body ? draft.letter : null });
+    const b = g.blockers.filter((x) => PDF_STOP.includes(x.code));
+    if (!b.some((x) => x.code === "pt_text") && hasPortuguese(cvPrinted(draft.cv))) b.unshift({ code: "pt_text", pt: "Há texto em português no CV." });
+    const notes = [...g.blockers, ...g.warnings].filter((x) => GATE_NOTE.includes(x.code));
+    const box = $("#pdfblock"), btn = $("#cvpdf"), nb = $("#gatenote");
+    if (box) box.innerHTML = b.length ? pdfBlockHtml(b) : "";
+    if (nb) nb.innerHTML = notes.length ? `<div class="callout gold">${icon("bulb")}<div><b>Antes de enviar, saiba:</b> ${notes.map((x) => esc(x.pt)).join(" ")}${notes.some((x) => x.code === "off_field") ? " Por isso esta vaga não entra no envio automático, a não ser que você marque “Enviar mesmo assim” no Turbo." : ""}</div></div>` : "";
+    if (btn && b.length && btn.tagName === "A") btn.outerHTML = `<button class="btn sm" id="cvpdf" disabled>${icon("file")} Baixar PDF</button>`;
+    else if (btn) btn.disabled = b.length > 0;
+    return b;
+  };
+  pdfCheck().catch(() => {});
+  if ($("#cvpdf") && LOCAL) $("#cvpdf").onclick = async () => {
+    if ((await pdfCheck().catch(() => [])).length) return toast("Corrija o CV antes de baixar: veja o aviso acima.", true);
     const blob = new Blob([cvPdfBytes(draft.cv, state.profile || {})], { type: "application/pdf" });
     const u = URL.createObjectURL(blob), link = Object.assign(document.createElement("a"), { href: u, download: pdfName(state.profile?.personal?.name, "CV") });
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
@@ -1173,16 +1374,16 @@ async function openApplication(id) {
   const tabs = {
     cv: () => `${a.ai_mode === "heuristic" ? `<div class="callout">${icon("bulb")}<div>Montamos este CV escolhendo e reorganizando os pontos do seu perfil que mais combinam com a vaga. Você pode editar tudo abaixo antes de baixar.</div></div>` : ""}
       ${cv.advice?.length ? `<div class="callout gold">${icon("target")}<div>${cv.advice.map(esc).join("<br>")}</div></div>` : ""}
-      <div class="grid g2"><div><label>Palavras da vaga que estão no CV</label>${cv.keywords_matched.map((k) => `<span class="tag ok">${esc(k)}</span>`).join("") || "—"}</div>
-      <div><label>A vaga pede e não está no CV</label>${cv.keywords_missing.map((k) => `<span class="tag miss">${esc(k)}</span>`).join("") || "—"}<p class="tiny muted" style="margin:4px 0 0">Não inventamos nada. Se você tem, adicione no perfil e gere de novo.</p></div></div>
+      <div class="grid g2"><div><label>Palavras da vaga que estão no CV</label>${cv.keywords_matched.map((k) => `<span class="tag ok">${esc(k)}</span>`).join("") || `<span class="muted">nenhuma</span>`}</div>
+      <div><label>A vaga pede e não está no CV</label>${cv.keywords_missing.map((k) => `<span class="tag miss">${esc(k)}</span>`).join("") || `<span class="muted">nada</span>`}<p class="tiny muted" style="margin:4px 0 0">Não inventamos nada. Se você tem, adicione no perfil e gere de novo.</p></div></div>
       <label>Título</label><input data-cv="headline" value="${esc(draft.cv.headline)}">
       <label>Resumo</label><textarea data-cv="summary" rows="4">${esc(draft.cv.summary)}</textarea>
       <label>Competências <span class="opt">(separadas por vírgula)</span></label><input data-cv="skills" value="${esc(draft.cv.skills.join(", "))}">
-      ${draft.cv.experience.map((e, i) => `<label>${esc(e.role)} — ${esc(e.company)} <span class="opt">(um ponto por linha)</span></label><textarea data-exp="${i}" rows="5">${esc(e.bullets.join("\n"))}</textarea>`).join("")}`,
+      ${draft.cv.experience.map((e, i) => `<label>${esc(e.role)}, ${esc(e.company)} <span class="opt">(um ponto por linha)</span></label><textarea data-exp="${i}" rows="5">${esc(e.bullets.join("\n"))}</textarea>`).join("")}`,
     prep: () => a.prep ? prepHtml(a.prep) : `<div class="callout">${icon("mic")}<div>Veja as perguntas mais prováveis desta entrevista e como responder com <b>exemplos reais do seu perfil</b> (método STAR: Situação, Tarefa, Ação, Resultado).</div></div><button class="btn primary" id="genprep">${icon("mic")} Preparar para a entrevista</button>`,
     letter: () => `<label>Assunto</label><input data-l="subject" value="${esc(draft.letter.subject)}"><label>Texto</label><textarea data-l="body" rows="16">${esc(draft.letter.body)}</textarea>`,
     hist: () => `<label>Notas <span class="opt">(nome do recrutador, salário combinado, perguntas da entrevista…)</span></label><textarea id="notes" rows="5">${esc(draft.notes)}</textarea>
-      <label>Linha do tempo</label><div class="timeline">${a.events.map((ev) => `<div><span class="muted">${esc(fmtDate(ev.created_at))}</span> — ${esc(eventText(ev))}</div>`).join("") || "<div>—</div>"}</div>
+      <label>Linha do tempo</label><div class="timeline">${a.events.map((ev) => `<div><span class="muted">${esc(fmtDate(ev.created_at))}</span> · ${esc(eventText(ev))}</div>`).join("") || "<div>Nada ainda.</div>"}</div>
       ${j.description ? `<label>Descrição da vaga</label><pre class="desc">${esc(j.description)}</pre>` : ""}`,
   };
   const show = (t) => {
@@ -1200,34 +1401,34 @@ async function openApplication(id) {
     if (t.id === "notes") draft.notes = t.value;
   });
   const save = (extra = {}) => api(`/api/applications/${id}`, { method: "PATCH", body: { notes: draft.notes, ...(L ? { cover_letter: draft.letter } : {}), ...(draft.cv ? { cv_data: draft.cv } : {}), ...extra } });
-  $("#saveapp").onclick = (e) => busy(e.target, async () => { await save(); toast("Salvo ✓"); });
+  $("#saveapp").onclick = (e) => busy(e.target, async () => { await save(); toast("Salvo."); pdfCheck().catch(() => {}); });
   const setStatus = async (st) => {
     try {
       await save({ status: st });
-      toast(st === "hired" ? "Contratado! Parabéns 🎉" : st === "offer" ? "Oferta! Parabéns 🎉" : st === "rejected" ? "Registrado. Cada “não” deixa o próximo CV melhor." : `Situação: ${STATUS[st]}`);
+      toast(st === "hired" ? "Contratado! Parabéns." : st === "offer" ? "Oferta! Parabéns." : st === "rejected" ? "Registrado. Cada “não” deixa o próximo CV melhor." : `Situação: ${STATUS[st]}`);
       if (["offer", "hired", "interview"].includes(st)) confetti();
       openApplication(id);
     } catch (x) { fail(x); }
   };
   $("#st").onchange = (e) => setStatus(e.target.value);
   $$("[data-resp]").forEach((b) => (b.onclick = () => setStatus(b.dataset.resp)));
-  if ($("#markap")) $("#markap").onclick = (e) => busy(e.target, async () => { await save({ status: "applied" }); toast("Enviada ✓ Agora é acompanhar"); openApplication(id); });
+  if ($("#markap")) $("#markap").onclick = (e) => busy(e.target, async () => { await save({ status: "applied" }); toast("Enviada. Agora é acompanhar."); openApplication(id); });
   if ($("#sendnow")) $("#sendnow").onclick = (e) => busy(e.target, async () => {
     if (!confirm(`Enviar a candidatura para ${a.send.to} agora?`)) return;
     await save(); await api(`/api/applications/${id}/send`, { method: "POST" });
-    toast("Enviada por e-mail ✓ As respostas chegam no seu e-mail"); openApplication(id);
+    toast("Enviada por e-mail. As respostas chegam no seu e-mail."); openApplication(id);
   });
-  if ($("#copyl")) $("#copyl").onclick = async () => { try { await navigator.clipboard.writeText(draft.letter.body); toast("Carta copiada ✓ Cole no site da vaga"); } catch { toast("Não deu para copiar. Selecione o texto na aba Carta.", true); } };
-  if ($("#regen")) $("#regen").onclick = (e) => { if (confirm("Gerar de novo substitui as edições feitas aqui. Continuar?")) busy(e.target, async () => { await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); toast("Gerado de novo ✓"); openApplication(id); }); };
-  if ($("#prepnow")) $("#prepnow").onclick = (e) => busy(e.target, async () => { await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); await refreshMe(); toast("CV e carta prontos ✓"); openApplication(id); });
+  if ($("#copyl")) $("#copyl").onclick = async () => { try { await navigator.clipboard.writeText(draft.letter.body); toast("Carta copiada. Cole no site da vaga."); } catch { toast("Não deu para copiar. Selecione o texto na aba Carta.", true); } };
+  if ($("#regen")) $("#regen").onclick = (e) => { if (confirm("Gerar de novo substitui as edições feitas aqui. Continuar?")) busy(e.target, async () => { await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); toast("Gerado de novo."); openApplication(id); }); };
+  if ($("#prepnow")) $("#prepnow").onclick = (e) => busy(e.target, async () => { await api(`/api/jobs/${j.id}/prepare`, { method: "POST" }); await refreshMe(); toast("CV e carta prontos."); openApplication(id); });
   $("#delapp").onclick = async () => { if (confirm("Excluir esta candidatura? (a vaga continua salva)")) { await api(`/api/applications/${id}`, { method: "DELETE" }); closeModal(); } };
   if ($("#fu")) $("#fu").onclick = (e) => busy(e.target, async () => {
     const f = await api(`/api/applications/${id}/followup`, { method: "POST" });
     const to = j.apply_email ? `mailto:${j.apply_email}?subject=${encodeURIComponent(f.subject)}&body=${encodeURIComponent(f.body)}` : "";
     $("#fubox").innerHTML = `<label>Assunto</label><input id="fus" value="${esc(f.subject)}"><label>E-mail <span class="opt">(responda o e-mail da candidatura ou envie ao recrutador)</span></label><textarea id="fub" rows="9">${esc(f.body)}</textarea>
       <div class="row" style="margin-top:10px"><button class="btn" id="fucopy">${icon("copy")} Copiar</button>${to ? `<a class="btn" href="${to}">${icon("mail")} Abrir no e-mail</a>` : ""}<span class="spacer"></span><button class="btn primary" id="fusent">${icon("check")} Marquei que enviei</button></div>`;
-    $("#fucopy").onclick = async () => { await navigator.clipboard.writeText(`${$("#fus").value}\n\n${$("#fub").value}`).catch(() => {}); toast("Copiado ✓"); };
-    $("#fusent").onclick = (ev) => busy(ev.target, async () => { await api(`/api/applications/${id}/followup`, { method: "POST", body: { sent: true } }); toast("Follow-up registrado ✓"); openApplication(id); });
+    $("#fucopy").onclick = async () => { await navigator.clipboard.writeText(`${$("#fus").value}\n\n${$("#fub").value}`).catch(() => {}); toast("Copiado."); };
+    $("#fusent").onclick = (ev) => busy(ev.target, async () => { await api(`/api/applications/${id}/followup`, { method: "POST", body: { sent: true } }); toast("Follow-up registrado."); openApplication(id); });
   });
 }
 function eventText(ev) {
@@ -1283,7 +1484,7 @@ function wireAlerts(reload) {
         return;
       }
       const r = await api("/api/alerts", { method: "POST", body });
-      toast(r.confirmed ? "Alerta criado ✓" : "Enviamos um link de confirmação para o seu e-mail");
+      toast(r.confirmed ? "Alerta criado." : "Enviamos um link de confirmação para o seu e-mail");
       reload();
     });
   };
@@ -1292,19 +1493,42 @@ function wireAlerts(reload) {
   if (rv) rv.onclick = () => busy(rv, async () => { await api("/api/auth/resend-verify", { method: "POST" }); toast("Link enviado. Veja sua caixa de entrada (e o spam)."); });
 }
 
+// ---------- aparência (claro, escuro ou igual ao aparelho) ----------
+const THEMES = [["auto", "Igual ao aparelho"], ["light", "Claro"], ["dark", "Escuro"]];
+const themeNow = () => localStorage.getItem("sw-theme") || "auto";
+function applyTheme(t = themeNow()) {
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  const dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0f1712" : "#123826");
+}
+const themeCard = () => `<div class="card"><h3>${icon("moon")} Aparência</h3><div class="seg seg-wide" role="radiogroup" aria-label="Aparência">${THEMES.map(([k, l]) => `<label><input type="radio" name="theme" value="${k}" ${themeNow() === k ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></div>`;
+const bindTheme = () => $$('input[name="theme"]').forEach((r) => (r.onchange = () => { localStorage.setItem("sw-theme", r.value); applyTheme(r.value); }));
+applyTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyTheme());
+
 // ---------- conta / meus dados ----------
 async function viewAccount() {
   if (LOCAL) {
     layout("account", `<div class="pagehead"><div><span class="eyebrow">Meus dados</span><h1 style="margin-top:6px">Seus dados ficam neste navegador.</h1>
-        <p class="sub">Nada vai para servidor nenhum. Faça um backup de vez em quando — e use-o para levar tudo para outro computador.</p></div></div>
+        <p class="sub">Nada vai para servidor nenhum. Faça um backup de vez em quando. Ele também serve para levar tudo para outro computador.</p></div></div>
       ${billing() ? `<div class="card gold"><h3>${icon("star")} Plano grátis</h3><p style="margin-top:0">${plan().creditsLeft} de ${plan().freeCredits} candidaturas completas restantes.</p><button class="btn primary" data-upgrade>Conhecer o Pro</button></div>` : ""}
+      ${themeCard()}
       ${await alertsCard()}
-      <div class="card"><h3>${icon("download")} Backup</h3><p class="muted" style="margin-top:0">Um arquivo com o perfil, as vagas e as candidaturas.</p>
+      <div class="card"><h3>${icon("download")} Backup</h3><p class="small muted" id="stinfo" style="margin:-4px 0 8px"></p><p class="muted" style="margin-top:0">Um arquivo com o perfil, as vagas e as candidaturas.</p>
         <div class="row"><button class="btn primary" id="bexp">${icon("download")} Baixar backup</button><label class="btn" style="margin:0">${icon("upload")} Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label></div></div>
+      <div class="card"><h3>${icon("offline")} Usar sem internet</h3><p class="muted" style="margin-top:0">Baixe a descrição de todas as vagas do feed de hoje (cerca de 1,5 MB). Depois, a busca e o “Preparar CV” funcionam mesmo sem conexão.</p>
+        <button class="btn" id="dlall">${icon("download")} Baixar vagas para usar sem internet</button></div>
       <div class="card"><h3>${icon("trash")} Apagar conta</h3><p class="muted" style="margin-top:0">Remove a conta ${esc(state.me.email || "")}, o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar conta e dados</button></div>`);
+    bindTheme();
+    offline?.storageInfo?.().then((i) => { if (!i || !$("#stinfo")) return; const mb = (kb) => (kb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 }); $("#stinfo").innerHTML = `Espaço usado: ${mb(i.localKB ?? i.usedKB)} MB${i.localPercent != null ? ` (${Math.round(i.localPercent)}% do limite deste navegador)` : ""}.${i.localPercent >= 70 ? " <b>Está quase cheio: baixe um backup e apague vagas antigas.</b>" : ""}`; }).catch(() => {});
     $("#bexp").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
+    $("#dlall").onclick = (e) => busy(e.currentTarget, async () => {
+      if (!navigator.onLine) throw new Error("Sem internet agora. Tente quando a conexão voltar.");
+      const r = await (await import("./search.js")).downloadAllJobs();
+      toast(r?.shards ? "Vagas baixadas. A busca funciona sem internet." : "As vagas já estavam baixadas.");
+    });
     $("#bimp").onchange = async (e) => {
-      try { local.importData(await e.target.files[0].text()); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Backup restaurado ✓"); location.hash = "#/dashboard"; }
+      try { local.importData(await e.target.files[0].text()); state.profile = await api("/api/profile"); state.me = await api("/api/me"); toast("Backup restaurado."); location.hash = "#/dashboard"; }
       catch (x) { fail(x); }
     };
     wireAlerts(viewAccount);
@@ -1314,10 +1538,11 @@ async function viewAccount() {
   const [me, gs] = await Promise.all([api("/api/me"), api("/api/stats").catch(() => null)]);
   state.me = me;
   const p = me.plan;
-  if (location.hash.endsWith("/confirmado")) { history.replaceState(null, "", "#/account"); toast("E-mail confirmado ✓"); }
+  if (location.hash.endsWith("/confirmado")) { history.replaceState(null, "", "#/account"); toast("E-mail confirmado."); }
   const alerts = await alertsCard();
   const src = { stripe: "pago pelo Stripe", invite: "código de acesso", manual: "liberado pelo suporte", legacy: "conta antiga", admin: "administrador", open: "acesso livre" }[p.source] || "";
   layout("account", `<div class="pagehead"><div><span class="eyebrow">Conta</span><h1 style="margin-top:6px">${esc(me.name)}</h1><p class="sub">${esc(me.email)}</p></div></div>
+    ${themeCard()}
     ${me.billing ? `<div class="card ${p.tier === "pro" ? "" : "gold"}"><div class="row"><h3 style="margin:0">Seu plano</h3><span class="spacer"></span>${p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<span class="free-badge">Grátis</span>`}</div>
       ${p.tier === "pro" ? (p.passUntil
           ? `<p style="margin-bottom:6px">Passe ativo até <b>${fmtDay(p.passUntil)}</b>, ${daysLeft(p.passUntil)} dia${daysLeft(p.passUntil) === 1 ? "" : "s"} restante${daysLeft(p.passUntil) === 1 ? "" : "s"}. Sem renovação automática: depois volta ao grátis, sem perder nada.</p>
@@ -1337,13 +1562,14 @@ async function viewAccount() {
     <div class="card"><h3>${icon("trash")} Excluir conta</h3><p class="muted" style="margin-top:0">Apaga a conta e todos os dados, na hora e para sempre. ${p.source === "stripe" ? "Isso não cancela a cobrança: cancele a assinatura pelo link do recibo." : ""}</p><button class="btn danger" id="delacc">Excluir minha conta</button></div>`);
   wireAlerts(viewAccount);
   $("#pwf").onsubmit = (e) => { e.preventDefault(); const body = Object.fromEntries(new FormData(e.target));
-    busy(e.submitter, async () => { await api("/api/account/password", { method: "POST", body }); e.target.reset(); toast("Senha alterada ✓"); }); };
+    busy(e.submitter, async () => { await api("/api/account/password", { method: "POST", body }); e.target.reset(); toast("Senha alterada."); }); };
   $("#impl").onchange = (e) => busy(e.target.parentElement, async () => {
     const data = JSON.parse(await e.target.files[0].text());
     const r = await api("/api/account/import-local", { method: "POST", body: { data } });
     state.profile = await api("/api/profile");
-    toast(`Importado ✓ ${r.applications} candidatura(s), ${r.jobs} vaga(s)${r.profile ? " e o perfil" : ""}`);
+    toast(`Importado: ${pl(r.applications, "candidatura")}, ${pl(r.jobs, "vaga")}${r.profile ? " e o perfil" : ""}.`);
   });
+  bindTheme();
   $("#delacc").onclick = () => {
     openModal(`<h2>Excluir conta</h2><p>Digite sua senha para confirmar. <b>Não há como desfazer.</b></p><input type="password" id="delpw" autocomplete="current-password"><div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn danger" id="delgo">Excluir definitivamente</button></div>`, { narrow: true, refresh: false });
     $("#delgo").onclick = (e) => busy(e.target, async () => { await api("/api/account", { method: "DELETE", body: { password: $("#delpw").value } }); state.me = null; $("#modal").hidden = true; document.body.style.overflow = ""; location.hash = ""; renderLanding(); toast("Conta excluída"); });
@@ -1366,8 +1592,8 @@ async function viewAdmin() {
       ${d.users.map((u) => `<tr><td>${esc(u.name)}${u.isAdmin ? ' <span class="tag moss">admin</span>' : ""}</td><td>${esc(u.email)}</td><td>${esc((u.created_at || "").slice(0, 10))}</td>
         <td>${u.access ? `<span class="pro-badge">Pro</span> <span class="tiny muted">${esc(u.entitlement?.source || "")}${u.entitlement?.expires_at ? ` · até ${fmtDay(u.entitlement.expires_at.replace(" ", "T") + "Z")}` : ""}</span>` : '<span class="free-badge">Grátis</span>'}</td><td>${u.access ? "—" : `${u.credits_used}/${d.freeCredits}`}</td><td>${u.prepared}</td><td>${u.applied}</td>
         <td><div class="row" style="flex-wrap:nowrap;gap:6px">${u.isAdmin ? "" : u.access ? `<button class="btn sm" data-revoke="${esc(u.email)}">Tirar o Pro</button>` : `<button class="btn sm" data-grant="${esc(u.email)}">Dar o Pro</button>`}<button class="btn sm ghost" data-reset="${esc(u.email)}">Nova senha</button></div></td></tr>`).join("")}</table></div>
-    ${d.pendingEntitlements.length ? `<div class="card"><h3>Pagaram ou foram liberados, mas ainda sem conta</h3>${d.pendingEntitlements.map((e) => `<div>${esc(e.email)} — ${esc(e.status)} (${esc(e.source)})</div>`).join("")}</div>` : ""}`);
-  $("#grantf").onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { const fd = new FormData(e.target); await api("/api/admin/grant", { method: "POST", body: { email: fd.get("email"), days: +fd.get("days") } }); toast("Pro liberado ✓"); viewAdmin(); }); };
+    ${d.pendingEntitlements.length ? `<div class="card"><h3>Pagaram ou foram liberados, mas ainda sem conta</h3>${d.pendingEntitlements.map((e) => `<div>${esc(e.email)}: ${esc(e.status)} (${esc(e.source)})</div>`).join("")}</div>` : ""}`);
+  $("#grantf").onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { const fd = new FormData(e.target); await api("/api/admin/grant", { method: "POST", body: { email: fd.get("email"), days: +fd.get("days") } }); toast("Pro liberado."); viewAdmin(); }); };
   $("#main").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.grant) busy(b, async () => { await api("/api/admin/grant", { method: "POST", body: { email: b.dataset.grant } }); viewAdmin(); });
@@ -1383,21 +1609,21 @@ async function viewAdmin() {
 async function viewHelp() {
   state.sources = await api("/api/sources");
   const faq = [
-    ["Por onde eu começo?", "Monte o perfil (envie o CV ou responda as perguntas), busque vagas e clique em “Preparar CV” nas que tiverem melhor encaixe. Depois abra a candidatura e siga os 4 passos."],
-    ["O que é o “encaixe”?", "Uma nota de 0 a 100 que compara as palavras da vaga com o seu perfil. Acima de 70 é ótimo. Quanto mais completo o perfil, mais precisa a nota."],
+    ["Por onde eu começo?", "Monte o perfil (envie o CV ou responda as perguntas) e abra o Modo Turbo no computador. Nas vagas com a etiqueta “envio em 1 clique”, o StampWise faz o CV e envia. Nas outras, clique em “Preparar CV”, abra a candidatura e siga os 4 passos."],
+    ["O que é o “encaixe”?", "Um número de 0 a 100 que compara uma vaga com o seu perfil. Acima de 70 é ótimo. É diferente da nota do perfil (em Meu perfil), que mede se o seu perfil está completo."],
     ["O CV inventa coisas?", "Não. Ele só usa o que você contou no perfil. O que a vaga pede e você não tem aparece como “faltando”, para você decidir."],
-    ["Por que o StampWise não envia sozinho?", "LinkedIn, Indeed e a maioria dos sites proíbem robôs que se candidatam: contas são suspensas e recrutadores ignoram candidaturas em massa. Fazemos todo o trabalho e o último clique é seu."],
-    ["Como baixo o CV em PDF?", "Abra a candidatura → Passo 1 “Baixar PDF”. O PDF tem texto de verdade, lido sem problema pelos sistemas de recrutamento (ATS)."],
-    ["O que a extensão faz?", "Nos sites de candidatura (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday e outros), ela preenche nome, contato, LinkedIn, cidade e a carta, e anexa o CV e a carta em PDF daquela vaga. Perguntas que só você pode responder (salário, data de início, diversidade) ficam em branco e destacadas. Ela nunca clica em Enviar. No LinkedIn, Indeed, IrishJobs e outros, o botão “Capturar vaga” traz a vaga para o StampWise."],
-    ["Já me candidatei por fora. Posso acompanhar aqui?", "Sim: em Candidaturas → “Registrar candidatura feita por fora”, ou abra uma vaga salva e clique em “Já me candidatei”. É grátis e sem limite."],
+    ["Quais vagas o StampWise envia sozinho?", "As de formulário Greenhouse ou Workable (hoje cerca de 1 em cada 3 vagas do feed; em hotelaria e varejo são menos), pelo Modo Turbo ou pelo botão “Enviar com StampWise”. Roda no computador, no Chrome com a extensão. Só entra uma vaga quando todas as perguntas têm resposta sua e o CV passa na checagem. As 3 primeiras você confere antes de enviar, e “enviada” só aparece com a página de confirmação da empresa. LinkedIn e Indeed proíbem robôs: lá o StampWise nunca envia, só prepara o CV e captura a vaga."],
+    ["Como baixo o CV em PDF?", "Abra a candidatura e vá ao passo 1, “Baixar PDF”. Se o CV ainda tiver texto em português, o download fica bloqueado até corrigir. O PDF tem texto de verdade, lido sem problema pelos sistemas de recrutamento (ATS)."],
+    ["O que a extensão faz?", "Nos sites de candidatura (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday e outros), ela preenche nome, contato, LinkedIn, cidade e a carta, e anexa o CV e a carta em PDF daquela vaga. Perguntas que só você pode responder (salário, data de início, diversidade) ficam em branco e destacadas, e o envio nesses sites é seu. Nas vagas do Modo Turbo, ela envia por você com as suas respostas prontas. No LinkedIn, Indeed, IrishJobs e outros, o botão “Capturar vaga” traz a vaga para o StampWise."],
+    ["Já me candidatei por fora. Posso acompanhar aqui?", "Sim: em Candidaturas, “Registrar candidatura feita por fora”, ou abra uma vaga salva e clique em “Já me candidatei”. É grátis e sem limite."],
     ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Aumenta a chance de resposta. O StampWise avisa a hora e escreve o texto."],
   ];
   layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 style="margin-top:6px">Como tirar o máximo do StampWise.</h1></div></div>
   <div class="card" id="extensao"><div class="row"><h3 style="margin:0">${icon("sparkle")} Extensão para Chrome e Edge</h3><span class="spacer"></span>${EXT.on ? `<span class="tag ok">${icon("check")} instalada</span>` : ""}</div>
-    <p class="muted">Envia sozinho as candidaturas do Modo Turbo (formulários Greenhouse), numa janela separada, com as suas respostas prontas. Em outros sites, preenche o formulário para você conferir e enviar. E captura vagas do LinkedIn, Indeed e IrishJobs.</p>
-    ${EXT.on ? `<p class="small" style="margin:0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
+    <p class="muted">Envia as candidaturas do Modo Turbo (formulários Greenhouse e Workable) numa janela separada, com as suas respostas prontas. Em outros sites, preenche o formulário para você conferir e enviar. E captura vagas do LinkedIn, Indeed e IrishJobs.</p>
+    ${MOBILE && !EXT.on ? `<p class="callout" style="margin:0">${icon("laptop")}<span>A extensão existe só no computador (Chrome ou Edge). Abra o StampWise lá com esta mesma conta para enviar sem abrir site nenhum. No celular você busca vagas e prepara os CVs.</span></p>` : EXT.on ? `<p class="small" style="margin:0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
       : SITE.extensionStoreUrl ? `<a class="btn primary" href="${esc(SITE.extensionStoreUrl)}" target="_blank" rel="noopener">${icon("download")} Instalar da Chrome Web Store</a>`
-      : `<ol class="small" style="margin:0 0 12px;padding-left:20px"><li>Baixe o arquivo e descompacte (clique com o botão direito → Extrair tudo).</li><li>No Chrome, abra <b>chrome://extensions</b> e ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li><li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li><li>Volte aqui e recarregue a página.</li></ol>
+      : `<ol class="small" style="margin:0 0 12px;padding-left:20px"><li>Baixe o arquivo e descompacte (clique com o botão direito e escolha Extrair tudo).</li><li>No Chrome, abra <b>chrome://extensions</b> e ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li><li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li><li>Volte aqui e recarregue a página.</li></ol>
       <a class="btn primary" href="stampwise-extension.zip" download>${icon("download")} Baixar a extensão</a>`}</div>
   ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). As vagas reais e o CV em PDF funcionam aqui. Importar vaga por link, alertas e envio automático por e-mail precisam da versão com servidor.</div></div>` : ""}
   <div class="card faq">${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
@@ -1414,8 +1640,11 @@ async function viewHelp() {
 }
 
 // ---------- roteador ----------
+let routeSeq = 0;
+addEventListener("unhandledrejection", (e) => { if (e.reason?.stale) e.preventDefault(); });
 async function route() {
   if (!state.me) return;
+  const seq = ++routeSeq;
   extSync();
   const wait = sessionStorage.getItem("sw-capture-wait");
   if (wait) { sessionStorage.removeItem("sw-capture-wait"); importCaptured(JSON.parse(wait)); }
@@ -1435,7 +1664,7 @@ async function route() {
     else if (view === "admin" && state.me.isAdmin) await viewAdmin();
     else location.hash = "#/dashboard";
     if (view !== "start") app.onclick = null;
-  } catch (e) { if (state.me) fail(e); }
+  } catch (e) { if (state.me && !e?.stale && seq === routeSeq) fail(e); else if (!e?.stale) console.warn("tela antiga:", e); }
 }
 window.addEventListener("hashchange", async () => {
   if (!state.me) { const m = authFromHash(); return m ? showAuth(m) : renderLanding(); }
@@ -1474,14 +1703,33 @@ async function boot() {
     }
   }
 }
-boot();
+// Offline, versão nova e feed do dia (public/offline.js, da plataforma). Opcional: sem o arquivo, nada muda.
+let offline = null;
+function startOffline() {
+  import("./offline.js").then((o) => {
+    offline = o;
+    o.initOffline?.({
+      onUpdate: (apply) => toast("Nova versão do StampWise.", false, { action: "Atualizar", onAction: () => apply() }),
+      onNetwork: (online, info = {}) => setNetwork(online, info),
+      onFeed: ({ added } = {}) => { if (added > 0 && state.me) toast(`${pl(added, "vaga nova", "vagas novas")} no feed de hoje.`, false, { action: "Ver", onAction: () => (location.hash = "#/search") }); },
+      beforeReload: () => flushSave(),
+    });
+  }).catch(() => {});
+}
+boot().finally(() => setTimeout(startOffline, 0));
+// Fechar a aba ou trocar de app no celular: grava o que foi digitado no perfil.
+addEventListener("pagehide", () => { flushSave(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
+addEventListener("online", () => setNetwork(true));
+addEventListener("offline", () => setNetwork(false));
 
 // ---------- Modo Turbo: envio em 1 clique de verdade ----------
 // Só entram as vagas que o StampWise envia sozinho, sem abrir site nem criar conta:
 //  - formulário Greenhouse: a extensão preenche com o perfil e as respostas prontas, confere e envia;
 //  - vaga que pede CV por e-mail: o servidor envia (na versão com servidor).
 // O resto fica de fora, com o motivo. Nada é inventado: pergunta sem resposta pronta = a vaga espera você.
-const turbo = { jobs: [], sel: new Set(), apps: [], min: 40, batch: [] };
+// Encaixe mínimo padrão: 60%. Abaixo disso a vaga aparece, mas nunca vem marcada.
+const turbo = { jobs: [], sel: new Set(), apps: [], min: 60, batch: [] };
 const TSTEPS = ["Achar vagas", "Escolher", "Gerar CVs", "Enviar"];
 function turboSteps(n) {
   return `<ol class="tsteps">${TSTEPS.map((t, i) => `<li class="${i + 1 < n ? "done" : i + 1 === n ? "on" : ""}"><span>${i + 1 < n ? icon("check") : i + 1}</span>${t}</li>`).join("")}</ol>`;
@@ -1490,24 +1738,50 @@ const normTitle = (s) => String(s || "").toLowerCase().replace(/\(.*?\)|[-–|,]
 const companyKey = (s) => String(s || "").toLowerCase().replace(/\b(inc|ltd|limited|plc|group|ireland)\b|[^a-z0-9]/g, "");
 async function viewTurbo(arg) {
   if (!state.profile) state.profile = await api("/api/profile");
-  layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 style="margin-top:6px">Envio em 1 clique. De verdade.</h1>
-      <p class="sub">Só entram as vagas que o StampWise envia sozinho: o formulário é preenchido com o seu perfil e as suas respostas prontas, com um CV e uma carta para cada vaga, sem abrir site nem criar conta.</p></div>
+  layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 style="margin-top:6px">Enviar várias de uma vez.</h1>
+      <p class="sub">Só entram as vagas que o StampWise envia por você: o formulário é preenchido com o seu perfil e as suas respostas prontas, com um CV e uma carta para cada vaga, sem abrir site nem criar conta.${MOBILE ? " O envio roda no computador, no Chrome com a extensão." : ""}</p></div>
       <div class="row"><a class="btn" href="#/turbo/envios">${icon("clock")} Envios${qWaiting().length ? ` <span class="tag gold">${qWaiting().length}</span>` : ""}</a></div></div>
     <div class="turbo card" id="turbo"></div>`);
   if (arg === "fila") return turboQueue(null);
   if (arg === "envios") return turboLive();
   turboAnalyze();
 }
+// Busca os cargos e separa as vagas por caminho de envio. Usado pelo Turbo e pelo fim do assistente (números reais).
+async function turboScan(roles, location) {
+  const [res, apps, info] = await Promise.all([
+    Promise.allSettled(roles.map((keywords) => api("/api/search", { method: "POST", body: { keywords, location } }))),
+    api("/api/applications").catch(() => []),
+    (LOCAL ? local.feedInfo() : api("/api/feed-info")).catch(() => null),
+  ]);
+  const byId = new Map(), warn = new Set();
+  res.forEach((r) => (r.status === "fulfilled" ? (r.value.jobs || []).forEach((j) => byId.set(j.id, j)) : warn.add(r.reason?.message || "Uma das buscas falhou.")));
+  res.forEach((r) => r.status === "fulfilled" && (r.value.errors || []).filter((e) => !/^Nenhuma vaga/.test(e)).forEach((e) => warn.add(e)));
+  turbo.warn = [...warn];
+  turbo.autoOn = info?.auto?.greenhouse !== false;
+  turbo.auto = info?.auto || { greenhouse: true };
+  turbo.feedV = info?.updated_at || "";
+  // Proteção do seu nome: nunca a mesma vaga, nem o mesmo cargo na mesma empresa em 90 dias; no máximo 2 por empresa em 30 dias.
+  const sent = apps.filter((a) => a.applied_at || !["draft", "ready"].includes(a.status));
+  const since = (a, d) => a.applied_at && Date.now() - toDate(a.applied_at) < d * 864e5;
+  turbo.recentTitle = new Set(sent.filter((a) => since(a, 90)).map((a) => companyKey(a.company) + "|" + normTitle(a.title)));
+  turbo.perCompany = {};
+  for (const a of sent.filter((x) => since(x, 30))) turbo.perCompany[companyKey(a.company)] = (turbo.perCompany[companyKey(a.company)] || 0) + 1;
+  const jobs = [...byId.values()].sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
+  return { jobs, lanes: jobs.map(laneJob) };
+}
 function turboAnalyze() {
-  const roles = (state.profile?.targetRoles || []).slice(0, 5);
+  const auto = state.turboAuto; state.turboAuto = null;
+  const roles = (auto?.roles || state.profile?.targetRoles || []).slice(0, 5);
+  const home = auto ? auto.location : (homePlaces(state.profile || {})[0] ?? "Dublin");
+  const places = [...new Set([home, ...PLACES].filter(Boolean))];
   $("#turbo").innerHTML = `${turboSteps(1)}
     <form id="tf" class="tform">
       <div><label>Cargos <span class="opt">(até 5, separados por vírgula)</span></label><input name="roles" value="${esc(roles.join(", "))}" placeholder="Ex.: Customer Service, Data Analyst, Barista" required>
         <div class="chips" style="margin-top:8px">${ROLE_SUGGESTIONS.slice(0, 7).map((r) => `<button type="button" class="chip-add" data-r="${esc(r)}">+ ${esc(r)}</button>`).join("")}</div></div>
-      <div class="row tf-row"><div style="flex:1;min-width:160px"><label>Onde</label><select name="location">${PLACES.map((p) => `<option>${p}</option>`).join("")}<option value="">Toda a Irlanda</option></select></div>
-        <div style="flex:2;min-width:220px"><label>Encaixe mínimo: <b id="tmv">40%</b></label><input type="range" name="min" min="0" max="90" step="5" value="40"></div></div>
-      <button class="btn primary lg" id="tgo">${icon("search")} Achar vagas de envio em 1 clique</button>
-      <p class="tiny muted" style="margin:0">Hoje o envio automático funciona nas vagas com formulário Greenhouse (pela extensão)${LOCAL ? "" : " e nas que pedem o CV por e-mail"}. As outras aparecem separadas, com o motivo.</p>
+      <div class="row tf-row"><div style="flex:1;min-width:160px"><label>Onde</label><select name="location">${places.map((p) => `<option ${p === home ? "selected" : ""}>${esc(p)}</option>`).join("")}<option value="" ${home ? "" : "selected"}>Toda a Irlanda</option></select></div>
+        <div style="flex:2;min-width:220px"><label>Encaixe mínimo com a vaga: <b id="tmv">${turbo.min}%</b></label><input type="range" name="min" min="0" max="90" step="5" value="${turbo.min}"></div></div>
+      <button class="btn primary lg" id="tgo">${icon("search")} Achar vagas que o StampWise envia</button>
+      <p class="tiny muted" style="margin:10px 0 0">Hoje cerca de 1 em cada 3 vagas do feed saem sozinhas (formulário Greenhouse ou Workable, pela extensão${LOCAL ? "" : ", ou CV por e-mail"}). Em hotelaria e varejo são menos. As outras aparecem separadas, com o motivo.</p>
     </form>`;
   const f = $("#tf");
   f.min.oninput = () => ($("#tmv").textContent = f.min.value + "%");
@@ -1518,28 +1792,13 @@ function turboAnalyze() {
     if (!roles.length) return toast("Diga pelo menos um cargo", true);
     busy($("#tgo"), async () => {
       $("#turbo").insertAdjacentHTML("beforeend", `<div class="tscan"><div class="radar"><i></i><i></i><i></i></div><p>Procurando <b>${roles.map(esc).join(", ")}</b> e lendo o formulário de cada vaga…</p></div>`);
-      const [res, apps, info] = await Promise.all([
-        Promise.allSettled(roles.map((keywords) => api("/api/search", { method: "POST", body: { keywords, location } }))),
-        api("/api/applications").catch(() => []),
-        (LOCAL ? local.feedInfo() : api("/api/feed-info")).catch(() => null),
-      ]);
-      const byId = new Map(), warn = new Set();
-      res.forEach((r) => (r.status === "fulfilled" ? (r.value.jobs || []).forEach((j) => byId.set(j.id, j)) : warn.add(r.reason?.message || "Uma das buscas falhou.")));
-      res.forEach((r) => r.status === "fulfilled" && (r.value.errors || []).filter((e) => !/^Nenhuma vaga/.test(e)).forEach((e) => warn.add(e)));
-      turbo.warn = [...warn];
-      turbo.autoOn = info?.auto?.greenhouse !== false;
-      // Proteção do seu nome: nunca a mesma vaga, nem o mesmo cargo na mesma empresa em 90 dias; no máximo 2 por empresa em 30 dias.
-      const sent = apps.filter((a) => a.applied_at || !["draft", "ready"].includes(a.status));
-      const since = (a, d) => a.applied_at && Date.now() - toDate(a.applied_at) < d * 864e5;
-      turbo.recentTitle = new Set(sent.filter((a) => since(a, 90)).map((a) => companyKey(a.company) + "|" + normTitle(a.title)));
-      turbo.perCompany = {};
-      for (const a of sent.filter((x) => since(x, 30))) turbo.perCompany[companyKey(a.company)] = (turbo.perCompany[companyKey(a.company)] || 0) + 1;
-      turbo.jobs = [...byId.values()].sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
+      turbo.jobs = (await turboScan(roles, location)).jobs;
       turbo.min = min;
       turboSelectDefault();
       turboPick();
     });
   };
+  if (auto && roles.length) f.requestSubmit();
 }
 function laneJob(j) {
   const A = answersOf(), ap = j.apply || {};
@@ -1547,20 +1806,23 @@ function laneJob(j) {
   if (turbo.recentTitle?.has(companyKey(j.company) + "|" + normTitle(j.title))) return { lane: "done", why: "Você já se candidatou a este cargo nesta empresa (últimos 90 dias)" };
   if (!LOCAL && j.apply_email) return { lane: "ready", via: "email" };
   if (ap.mm) return { lane: "out", why: "Pede alguém de fora da Irlanda ou outro idioma" };
-  if (ap.oc !== "form" || ap.ats !== "greenhouse") {
+  const autoAts = ap.ats === "greenhouse" || (ap.ats === "workable" && turbo.auto?.workable === true);
+  if (ap.oc !== "form" || !autoAts) {
     return { lane: "out", why: ap.ats === "lever" ? "O site da vaga exige captcha" : ap.ats === "greenhouse" ? "Pergunta própria da empresa que só você pode responder" : ap.ats ? "Formulário que o StampWise ainda não envia sozinho" : j.apply_email ? "Pede o CV por e-mail (envio automático só na versão com servidor)" : "Candidatura no site da empresa, com cadastro" };
   }
-  if (turbo.autoOn === false) return { lane: "out", why: "Envio automático pausado pelo StampWise (manutenção)" };
+  if (turbo.autoOn === false || turbo.auto?.[ap.ats] === false) return { lane: "out", why: "Envio automático pausado pelo StampWise (manutenção)" };
   const needs = (ap.need || []).filter((k) => !OC.hasAnswer(k, A));
   if (needs.length) return { lane: "needs", needs };
   if (!EXT.on || !EXT.queue) return { lane: "ext", via: "form" };
   return { lane: "ready", via: "form" };
 }
+// Vaga de outra área (o encaixe já diz): nunca entra sozinha na seleção; só se a pessoa marcar.
+const offField = (j) => (j?.match_data?.blockers || []).includes("off_field");
 function turboSelectDefault() {
   const per = { ...(turbo.perCompany || {}) };
   turbo.sel = new Set();
   for (const j of turbo.jobs) {
-    if (laneJob(j).lane !== "ready" || (j.match_score || 0) < turbo.min) continue;
+    if (laneJob(j).lane !== "ready" || (j.match_score || 0) < turbo.min || offField(j)) continue;
     const c = companyKey(j.company);
     if ((per[c] || 0) >= 2) continue;
     per[c] = (per[c] || 0) + 1; turbo.sel.add(j.id);
@@ -1571,22 +1833,25 @@ function turboPick() {
   const ready = J.filter((x) => x.l.lane === "ready"), needs = J.filter((x) => x.l.lane === "needs"), ext = J.filter((x) => x.l.lane === "ext"), out = J.filter((x) => ["out", "done"].includes(x.l.lane));
   const byNeed = {};
   needs.forEach((x) => x.l.needs.forEach((k) => (byNeed[k] = (byNeed[k] || 0) + 1)));
+  const ansNeeds = Object.keys(byNeed).filter((k) => !NEED_PLACE[k]);
   const perSel = (j) => [...turbo.sel].map((id) => turbo.jobs.find((x) => x.id === id)).filter((x) => companyKey(x?.company) === companyKey(j.company)).length + (turbo.perCompany?.[companyKey(j.company)] || 0);
   const row = ({ j, l }) => {
     const on = turbo.sel.has(j.id), capped = !on && perSel(j) >= 2;
     return `<label class="trow ${capped ? "dim" : ""}"><input type="checkbox" data-j="${j.id}" ${on ? "checked" : ""} ${capped ? "disabled" : ""}>${ring(j.match_score, 40)}
       <span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</small></span>
-      ${capped ? `<span class="tag">2 por empresa/mês</span>` : l.via === "email" ? `<span class="tag ok">${icon("mail")} por e-mail</span>` : `<span class="tag ok">${icon("bolt")} formulário</span>`}</label>`;
+      ${capped ? `<span class="tag">2 por empresa/mês</span>` : offField(j) ? `<span class="tag warn" title="Vaga de outra área. Só vai se você marcar.">outra área: marque para enviar mesmo assim</span>` : l.via === "email" ? `<span class="tag ok">${icon("mail")} por e-mail</span>` : `<span class="tag ok">${icon("bolt")} formulário</span>`}</label>`;
   };
   $("#turbo").innerHTML = `${turboSteps(2)}${(turbo.warn || []).map((x) => `<div class="callout warn" style="margin-bottom:12px">${icon("bulb")}<div>${esc(x)}</div></div>`).join("")}
-    <div class="tstat"><div><b data-count="${J.length}">${J.length}</b><span>vagas encontradas</span></div><div class="hl"><b data-count="${ready.length}">${ready.length}</b><span>saem em 1 clique</span></div><div><b data-count="${needs.length}">${needs.length}</b><span>faltam respostas suas</span></div></div>
-    ${ext.length ? `<div class="callout gold" style="margin:12px 0">${icon("sparkle")}<div><b>${ext.length} vaga${ext.length > 1 ? "s" : ""} sai${ext.length > 1 ? "em" : ""} em 1 clique com a extensão.</b> ${EXT.on ? "Atualize a extensão do StampWise para a versão nova (envio automático)." : "Instale a extensão do StampWise (2 minutos) e volte aqui."} <a href="#/help">Como instalar</a></div></div>` : ""}
+    <div class="tstat"><div><b>${J.length}</b><span>${J.length === 1 ? "vaga encontrada" : "vagas encontradas"}</span></div><div class="hl"><b>${ready.length}</b><span>${ready.length === 1 ? "sai" : "saem"} em 1 clique</span></div><div><b>${needs.length}</b><span>${needs.length === 1 ? "espera uma resposta sua" : "esperam respostas suas"}</span></div></div>
+    ${ext.length ? (MOBILE
+      ? `<div class="callout" style="margin:12px 0">${icon("laptop")}<div><b>${pl(ext.length, "vaga sai", "vagas saem")} sozinha${ext.length > 1 ? "s" : ""} pelo computador.</b> O envio automático roda no Chrome do computador, com a extensão do StampWise. Abra o StampWise lá com esta mesma conta. No celular, prepare o CV pela lista de vagas e envie pelo site da empresa.</div></div>`
+      : `<div class="callout gold" style="margin:12px 0">${icon("bolt")}<div><b>${pl(ext.length, "vaga sai", "vagas saem")} em 1 clique com a extensão.</b> ${EXT.on ? "Atualize a extensão do StampWise para a versão nova (envio automático)." : "Instale a extensão do StampWise no Chrome (2 minutos) e volte aqui."} <a href="#/help">Como instalar</a></div></div>`) : ""}
     ${Object.keys(byNeed).length ? `<div class="tneeds"><h3 style="margin:14px 0 6px">Responda uma vez e libere mais vagas</h3>
-      ${Object.entries(byNeed).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="row tneed"><span style="flex:1"><b>${esc(OC.NEED_LABEL[k] || k)}</b> <span class="muted small">libera ${n} vaga${n > 1 ? "s" : ""}</span></span><button class="btn sm" data-ans-need="${k}">Responder</button></div>`).join("")}
-      ${Object.keys(byNeed).length > 1 ? `<div class="row" style="margin-top:6px"><button class="btn sm primary" data-ans-need="${Object.keys(byNeed).join(",")}">${icon("check")} Responder tudo e liberar ${needs.length}</button></div>` : ""}</div>` : ""}
+      ${Object.entries(byNeed).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="row tneed"><span style="flex:1"><b>${esc(OC.NEED_LABEL[k] || k)}</b> <span class="muted small">libera ${pl(n, "vaga")}</span></span>${NEED_PLACE[k] ? `<a class="btn sm" href="${NEED_PLACE[k][0]}">${NEED_PLACE[k][1]}</a>` : `<button class="btn sm" data-ans-need="${k}">Responder</button>`}</div>`).join("")}
+      ${ansNeeds.length ? `<div class="row" style="margin-top:6px"><button class="btn sm primary" data-ans-need="${ansNeeds.join(",")}">${ansNeeds.length > 1 ? `Responder ${ansNeeds.length} perguntas e liberar ${pl(needs.length, "vaga")}` : `Responder e liberar ${pl(needs.length, "vaga")}`}</button></div>` : ""}</div>` : ""}
     <h3 style="margin:18px 0 6px">Prontas para enviar</h3>
-    <div class="row tbar"><button class="btn sm" id="tall">${icon("check")} Marcar compatíveis</button><button class="btn sm ghost" id="tnone">Desmarcar todas</button><span class="spacer"></span><span class="muted small"><b id="tn">${turbo.sel.size}</b> selecionadas</span></div>
-    <div class="tlist">${ready.map(row).join("") || `<p class="muted small" style="padding:10px 2px">${needs.length ? "Responda as perguntas acima para liberar vagas." : ext.length ? "Instale a extensão para liberar as vagas de formulário." : "Nenhuma vaga de envio em 1 clique nesta busca. Tente outros cargos ou toda a Irlanda."}</p>`}</div>
+    <div class="row tbar"><button class="btn sm" id="tall">Marcar as de ${turbo.min}%+</button><button class="btn sm ghost" id="tnone">Desmarcar todas</button><span class="spacer"></span><span class="muted small"><b id="tn">${turbo.sel.size}</b> selecionadas</span></div>
+    <div class="tlist">${ready.map(row).join("") || `<p class="muted small" style="padding:10px 2px">${needs.length ? "Responda as perguntas acima para liberar vagas." : ext.length ? (MOBILE ? "Estas vagas saem pelo computador, com a extensão." : "Instale a extensão para liberar as vagas de formulário.") : "Nenhuma vaga de envio em 1 clique nesta busca. Tente outros cargos ou toda a Irlanda."}</p>`}</div>
     ${out.length ? `<details class="tout"><summary>${out.length} fora do Turbo (precisam de você no site da empresa)</summary><div class="tlist">${out.map(({ j, l }) => `<div class="trow dim">${ring(j.match_score, 34)}<span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")} · ${esc(l.why)}</small></span></div>`).join("")}</div>
       <p class="tiny muted">Para estas, gere o CV pela lista de vagas e use “Abrir e preencher” da extensão: ela preenche o que der e você envia.</p></details>` : ""}
     <div class="row tsettings"><label class="row small" style="gap:6px;margin:0">Até <select id="tcap">${[5, 10, 15, 20, 30].map((n) => `<option ${n === qCap() ? "selected" : ""}>${n}</option>`).join("")}</select> envios por dia</label>
@@ -1607,19 +1872,55 @@ function turboPick() {
   $("#tgen").onclick = () => turboGenerate();
   sync();
 }
-// Modal com só as perguntas que faltam; salvar libera as vagas na hora.
+// Perguntas que faltam, uma por tela. Sim/Não e escolhas são um toque e já passam para a próxima.
+// Cada pergunta guarda o valor num <select data-ans> (o mesmo formato do perfil); os botões só escolhem.
 function answerModal(keys) {
   const list = String(keys).split(",").filter(Boolean);
-  openModal(`<h2>Respostas prontas</h2><p class="muted small">Você responde uma vez; o StampWise usa em todos os formulários que perguntarem isso. Dá para mudar quando quiser em Meu perfil › Respostas prontas.</p>
-    <form id="ansf">${ansForm(list)}<div class="row end" style="margin-top:14px"><button class="btn primary">${icon("check")} Salvar e liberar vagas</button></div></form>`, { refresh: false });
+  const want = new Set(list.flatMap((k) => NEED_FIELDS[k] || [k]));
+  const A = answersOf();
+  const qs = ANS.flatMap(([, f]) => f).filter(([k]) => want.has(k));
+  if (!qs.length) return;
+  const card = ([k, kind, label, hint], i) => {
+    const v = A[k] == null ? "" : String(A[k]);
+    const ctl = Array.isArray(kind)
+      ? `<div class="qopts ${kind === YN ? "yn" : ""}" role="group" aria-label="${esc(label)}">${kind.map(([val, l]) => `<button type="button" class="qopt ${v === val ? "on" : ""}" data-v="${val}" aria-pressed="${v === val}">${l}</button>`).join("")}</div>
+        <select data-ans="${k}" class="qstore" tabindex="-1" aria-hidden="true"><option value=""></option>${kind.map(([val, l]) => `<option value="${val}" ${v === val ? "selected" : ""}>${l}</option>`).join("")}</select>`
+      : `<input data-ans="${k}" type="${kind === "num" ? "number" : "text"}" ${kind === "num" ? 'min="0" step="any" inputmode="decimal"' : ""} value="${esc(v)}"><button type="button" class="btn qnext" style="margin-top:12px">Próxima ${icon("arrow")}</button>`;
+    return `<fieldset class="qcard" data-i="${i}" ${i ? "inert" : ""}><legend>${label}</legend>${hint ? `<p class="small muted">${hint}</p>` : ""}${i ? ctl : ctl.replace(/<(button type="button" class="qopt[^"]*"|input data-ans)/, "<$1 autofocus")}</fieldset>`;
+  };
+  openModal(`<form id="ansf" class="qflow" novalidate><div class="qhead"><span class="eyebrow">Respostas prontas · <span id="qn">1</span> de ${qs.length}</span><div class="meter"><i id="qbar" style="width:${100 / qs.length}%"></i></div></div>
+    <div class="qviewport"><div class="qtrack">${qs.map(card).join("")}</div></div>
+    <p class="tiny muted" style="margin:14px 0 0">Você responde uma vez e o StampWise usa em todos os formulários que perguntarem isso. Autorizações nunca vêm marcadas. Dá para mudar em Meu perfil › Respostas prontas.</p>
+    <div class="row qfoot"><button type="button" class="btn ghost" id="qprev" disabled>${icon("back")} Voltar</button><span class="spacer"></span><button class="btn primary">Salvar e liberar vagas</button></div></form>`, { narrow: true, refresh: false });
+  let at = 0;
+  const cards = $$("#ansf .qcard");
+  const go = (i) => {
+    at = Math.max(0, Math.min(qs.length - 1, i));
+    $("#ansf .qtrack").style.transform = `translateX(${-100 * at}%)`;
+    cards.forEach((c, n) => (c.inert = n !== at));
+    $("#qn").textContent = at + 1; $("#qbar").style.width = `${((at + 1) / qs.length) * 100}%`;
+    $("#qprev").disabled = at === 0;
+    cards[at].querySelector(".qopt.on, .qopt, input")?.focus({ preventScroll: true });
+  };
+  const next = () => { const open = cards.findIndex((c, n) => n > at && !c.querySelector("[data-ans]").value); go(open > -1 ? open : at < qs.length - 1 ? at + 1 : at); };
+  const mark = (c) => { const v = c.querySelector("[data-ans]").value; c.querySelectorAll(".qopt").forEach((b) => { b.classList.toggle("on", b.dataset.v === v); b.setAttribute("aria-pressed", b.dataset.v === v); }); };
+  $("#ansf").addEventListener("click", (e) => {
+    const b = e.target.closest(".qopt");
+    if (b) { const c = b.closest(".qcard"), sel = c.querySelector("select"); sel.value = b.dataset.v; mark(c); return setTimeout(next, 160); }
+    if (e.target.closest(".qnext")) next();
+    if (e.target.closest("#qprev")) go(at - 1);
+  });
+  $("#ansf").addEventListener("change", (e) => { if (e.target.matches("select.qstore")) mark(e.target.closest(".qcard")); });
+  $("#ansf").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input[data-ans]")) { e.preventDefault(); next(); } });
   $("#ansf").onsubmit = async (e) => {
     e.preventDefault();
     readAns($("#ansf"));
-    await busy(e.submitter, async () => { await saveProfile(); closeModal(); toast("Respostas salvas ✓"); turboSelectDefault(); if ($("#turbo")) turboPick(); });
+    await busy(e.submitter, async () => { await saveProfile(); closeModal(); toast("Respostas salvas."); turboSelectDefault(); if ($("#turbo")) turboPick(); });
   };
 }
 async function turboGenerate() {
   const list = turbo.jobs.filter((j) => turbo.sel.has(j.id));
+  turbo.offOk = new Set(list.filter(offField).map((j) => j.id)); // marcadas pela pessoa mesmo sendo de outra área
   turbo.apps = [];
   $("#turbo").innerHTML = `${turboSteps(3)}
     <div class="tprog"><div class="row"><b>Gerando currículos sob medida</b><span class="spacer"></span><span class="muted small"><b id="tdone">0</b> de ${list.length}</span></div><div class="meter big"><i id="tbar" style="width:0%"></i></div></div>
@@ -1638,7 +1939,7 @@ async function turboGenerate() {
         turbo.apps.push(a);
         const kw = a.cv_data?.keywords_matched?.length || 0;
         c.className = "tcard ok"; c.querySelector(".tc-top").innerHTML = `${ring(a.job?.match_score ?? j.match_score, 38)}<span class="tc-st">${icon("check")} CV pronto</span>`;
-        c.querySelector(".tc-doc").innerHTML = `<span class="tiny">${kw} palavra${kw === 1 ? "" : "s"}-chave da vaga no CV</span>`;
+        c.querySelector(".tc-doc").innerHTML = `<span class="tiny">${kw === 1 ? "1 palavra-chave" : `${kw} palavras-chave`} da vaga no CV</span>`;
       } catch (e) {
         if (e.upgrade) { stop = true; c.className = "tcard wait"; c.querySelector(".tc-st").textContent = "precisa do Pro"; queue.forEach((q) => (card(q.id).querySelector(".tc-st").textContent = "precisa do Pro")); }
         else { c.className = "tcard err"; c.querySelector(".tc-st").textContent = "não deu"; }
@@ -1655,14 +1956,32 @@ async function turboGenerate() {
 // Texto em português no CV ou na carta não sai sozinho (a vaga é em inglês).
 const PT_WORDS = /\b(não|você|experiência|trabalho|atendimento|empresa|equipe|também|clientes|vendas|responsável|através|além)\b/gi;
 const hasPortuguese = (s) => (String(s || "").match(PT_WORDS) || []).length >= 2;
+// Só o que sai impresso no CV (as dicas em português para você, em cv.advice, não contam).
+const cvPrinted = (cv) => { if (!cv) return ""; const pick = (x) => (x == null ? "" : typeof x === "string" ? x : Array.isArray(x) ? x.map(pick).join(" ") : typeof x === "object" ? Object.values(x).map(pick).join(" ") : String(x));
+  return pick([cv.headline, cv.summary, cv.experience, cv.skills, cv.education, cv.projects, cv.certifications, cv.languages]); };
 // Prepara o envio de uma candidatura: lê o formulário ao vivo e monta as respostas.
-async function formItem(a) {
-  const m = String(a.job?.external_id || "").match(/^gh-(.+)-(\d+)$/);
-  if (!m) return { error: "Não achamos o formulário desta vaga." };
-  const [, board, jid] = m;
-  const r = await fetch(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board)}/jobs/${jid}?questions=true`).catch(() => null);
-  if (!r?.ok) return { error: r?.status === 404 ? "A vaga saiu do ar." : "Não conseguimos ler o formulário agora." };
-  const spec = OC.ghSpec(await r.json(), { board, id: jid });
+// Workable: o formulário não aceita leitura pelo navegador; o robô do feed guarda a especificação em feed/f-<n>.json.
+async function workableSpec(id) {
+  const { shardOf } = await import("./feed.js");
+  const r = await fetch(new URL(`./feed/f-${shardOf(id)}.json?v=${encodeURIComponent(turbo.feedV || "")}`, import.meta.url)).catch(() => null);
+  return r?.ok ? (await r.json().catch(() => ({})))[id] || null : null;
+}
+async function formItem(a, { allowOff = false } = {}) {
+  const ext = String(a.job?.external_id || "");
+  const m = ext.match(/^gh-(.+)-(\d+)$/), w = ext.match(/^wk-(.+)-([A-Z0-9]+)$/i);
+  if (!m && !w) return { error: "Não achamos o formulário desta vaga." };
+  let spec, key;
+  if (w) {
+    spec = await workableSpec(ext);
+    if (!spec) return { error: "Não achamos o formulário desta vaga." };
+    key = OC.queueKey?.({ url: spec.url }) || `wk:${w[1].toLowerCase()}:${w[2].toUpperCase()}`;
+  } else {
+    const [, board, jid] = m;
+    const r = await fetch(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board)}/jobs/${jid}?questions=true`).catch(() => null);
+    if (!r?.ok) return { error: r?.status === 404 ? "A vaga saiu do ar." : "Não conseguimos ler o formulário agora." };
+    spec = OC.ghSpec(await r.json(), { board, id: jid });
+    key = `gh:${board}:${jid}`;
+  }
   const A = answersOf();
   const L = a.cover_letter || {};
   // O mesmo contato que a extensão usa (e-mail de exemplo → e-mail da conta).
@@ -1673,13 +1992,15 @@ async function formItem(a) {
   const answerQuestion = (q, P, job, letter) => (q.options?.length ? E.answerQuestion(q, P, job, letter) : null);
   const res = OC.resolveSpec(spec, { profile, answers: A, job: a.job, letter: L.body || "", texts: A.texts || {}, answerQuestion });
   if (res.missing.length) return { missing: res.missing.map((m) => ({ ...m, draft: m.need === "texts" ? E.answerQuestion({ label: m.l, type: "textarea", options: [] }, profile, a.job, L.body || "")?.answer || "" : "" })) };
-  if (hasPortuguese(JSON.stringify(a.cv_data || {})) || hasPortuguese(L.body)) return { error: "O CV ou a carta tem texto em português. Revise antes de enviar.", fix: true };
+  if (hasPortuguese(cvPrinted(a.cv_data)) || hasPortuguese(L.body)) return { error: "O CV ou a carta tem texto em português. Revise antes de enviar.", fix: true };
   const gate = E.qualityGate({ profile, job: a.job, cv: a.cv_data, letter: L, answers: res.fills.filter((f) => f.src === "cv" || f.src === "saved").map((f) => ({ label: f.l, required: true, answer: String(f.v) })) });
   // Local diferente do que você procura vira aviso: foi você que escolheu a vaga.
-  const stop = gate.blockers.filter((b) => b.code !== "location");
-  if (stop.length) return { error: stop.map((b) => b.pt).join(" "), fix: true };
+  // Vaga de outra área bloqueia, a não ser que a pessoa marque "Enviar mesmo assim" para esta vaga.
+  const stop = gate.blockers.filter((b) => b.code !== "location" && !(allowOff && b.code === "off_field"));
+  if (stop.length) return { error: stop.map((b) => b.pt).join(" "), fix: true, offOnly: stop.every((b) => b.code === "off_field") };
   const files = await applicationFiles(a, a.cv_data, L);
-  return { item: { id: String(a.id), key: `gh:${board}:${jid}`, url: spec.url, title: a.job?.title || "", company: a.job?.company || "", fills: res.fills, files } };
+  const warns = gate.warnings.filter((w) => ["seniority", "english_level", "letter_short", "years"].includes(w.code)).map((w) => w.pt);
+  return { warns, item: { id: String(a.id), key, url: spec.url, title: a.job?.title || "", company: a.job?.company || "", fills: res.fills, files } };
 }
 async function turboSend(apps) {
   turbo.batch = apps.map((a) => String(a.id));
@@ -1697,20 +2018,36 @@ async function turboSend(apps) {
         held[a.id] = d.send?.reason || "Não deu para enviar por e-mail.";
         set("q", `${icon("bulb")} 1 passo seu`, `<span class="tiny">${esc(held[a.id])}</span>`); continue;
       }
-      const r = await formItem(a);
-      if (r.item) { items.push(r.item); set("ok", `${icon("check")} respostas prontas`); }
+      const r = await formItem(a, { allowOff: turbo.offOk?.has(a.job_id ?? a.job?.id) });
+      const warnHtml = (w) => (w?.length ? `<span class="tiny">${icon("bulb")} ${esc(w.join(" "))}</span>` : "");
+      if (r.item) { items.push(r.item); set("ok", `${icon("check")} respostas prontas`, warnHtml(r.warns)); }
       else if (r.missing) { held[a.id] = r.missing; set("q", `${icon("bulb")} falta resposta`, `<button class="btn sm" data-texts="${a.id}">Responder ${r.missing.length}</button>`); }
-      else set("err", r.error, r.fix ? `<a class="btn sm" href="#/pipeline/${a.id}">Revisar</a>` : "");
+      else if (r.offOnly) set("q", `${icon("bulb")} outra área`, `<span class="tiny">${esc(r.error)}</span><label class="check tiny" style="margin-top:6px"><input type="checkbox" data-offok="${a.id}"> Enviar mesmo assim</label>`);
+      else set("err", "precisa de revisão", `<span class="tiny">${esc(r.error)}</span>${r.fix ? ` <a class="btn sm" href="#/pipeline/${a.id}">Revisar</a>` : ""}`);
     } catch (e) { set("err", "não deu", `<span class="tiny">${esc(e.message || "")}</span>`); }
   }
   turbo.held = held;
   $("#turbo").onclick = (e) => { const b = e.target.closest("[data-texts]"); if (b) textsModal(+b.dataset.texts); };
+  // "Enviar mesmo assim": só com a pessoa marcando, vaga por vaga.
+  $("#turbo").onchange = async (e) => {
+    const box = e.target.closest("[data-offok]"); if (!box?.checked) return;
+    const a = apps.find((x) => String(x.id) === box.dataset.offok), c = box.closest(".tcard");
+    box.disabled = true;
+    try {
+      const r = await formItem(a, { allowOff: true });
+      if (!r.item) throw new Error(r.error || "Ainda falta resposta neste formulário.");
+      const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
+      if (q?.refused?.length) throw new Error(refusedText(q.refused[0].why));
+      c.className = "tcard ok"; c.querySelector(".tc-st").innerHTML = `${icon("check")} na fila`; c.querySelector(".tc-doc").innerHTML = "";
+      toast("Na fila de envio.", false, { action: "Acompanhar", onAction: () => { history.replaceState(null, "", "#/turbo/envios"); turboLive(); } });
+    } catch (err) { box.checked = false; box.disabled = false; fail(err); }
+  };
   if (items.length) {
     try {
       const r = await extQ("q-add", { items, cap: qCap(), auto: qAuto() });
-      for (const x of r?.refused || []) { const c = $(`[data-a="${x.id}"]`); if (c) { c.className = "tcard err"; c.querySelector(".tc-st").textContent = x.why === "already_sent" ? "já enviada antes" : "já está na fila"; } }
+      for (const x of r?.refused || []) { const c = $(`[data-a="${x.id}"]`); if (c) { c.className = "tcard err"; c.querySelector(".tc-st").textContent = x.why === "already_sent" ? "já enviada antes" : x.why === "company_limit" ? "já tem 2 nesta empresa no mês" : "já está na fila"; } }
     } catch (e) { return fail(e); }
-    toast(`${items.length} candidatura${items.length > 1 ? "s" : ""} na fila de envio ✓`);
+    toast(`${pl(items.length, "candidatura", "candidaturas")} na fila de envio.`);
     setTimeout(() => { if (location.hash.startsWith("#/turbo")) { history.replaceState(null, "", "#/turbo/envios"); turboLive(); } }, 900);
   } else if ($(".tprog")) $(".tprog").innerHTML = `<b>Nada para enviar agora.</b> <span class="muted small">Veja o motivo em cada cartão.</span>`;
 }
@@ -1721,7 +2058,7 @@ function textsModal(appId) {
   const a = turbo.apps.find((x) => x.id === appId);
   const texts = miss.filter((m) => m.need === "texts"), keys = [...new Set(miss.filter((m) => m.need !== "texts").map((m) => m.need))];
   openModal(`<h2>${esc(a?.job?.title || "Candidatura")}</h2><p class="muted small">${esc(a?.job?.company || "")}: o formulário pede o que está abaixo. Responda em inglês; o StampWise guarda e usa de novo quando outra vaga perguntar o mesmo.</p>
-    <form id="txf">${texts.map((m, i) => `<div style="margin-bottom:12px"><label>${esc(m.l)}</label><textarea rows="3" data-tx="${i}" required>${esc(m.draft || "")}</textarea>${m.draft ? `<span class="tiny muted">Rascunho feito com o seu perfil. Confira e ajuste.</span>` : ""}</div>`).join("")}${keys.length ? ansForm(keys) : ""}
+    <form id="txf">${texts.map((m, i) => `<div style="margin-bottom:12px"><label>${esc(m.l)}</label><textarea rows="3" data-tx="${i}" required>${esc(m.draft || "")}</textarea>${m.draft ? `<span class="tiny muted">Rascunho feito com o seu perfil. Confira e ajuste.</span>` : ""}</div>`).join("")}${keys.length ? ansForm(keys) : ""}${keys.filter((k) => NEED_PLACE[k]).map((k) => `<p class="callout warn">${icon("bulb")}<span>${esc(OC.NEED_LABEL[k] || k)}. <a href="${NEED_PLACE[k][0]}">${NEED_PLACE[k][1]}</a></span></p>`).join("")}
     <div class="row end"><button class="btn primary">${icon("send")} Salvar e enviar</button></div></form>`, { refresh: false });
   $("#txf").onsubmit = async (e) => {
     e.preventDefault();
@@ -1733,7 +2070,7 @@ function textsModal(appId) {
       const r = await formItem(a);
       if (!r.item) throw new Error(r.error || "Ainda falta: " + (r.missing || []).map((m) => m.l).join("; "));
       await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
-      closeModal(); toast("Na fila de envio ✓");
+      closeModal(); toast("Na fila de envio.");
       history.replaceState(null, "", "#/turbo/envios"); turboLive();
     });
   };
@@ -1743,7 +2080,7 @@ function textsModal(appId) {
 const Q_ST = { queued: ["na fila", "clock", "wait"], opening: ["abrindo o formulário…", "clock", "gen"], filling: ["preenchendo…", "sparkle", "gen"], review: ["confira e clique em Submit", "eye", "q"],
   armed: ["enviando…", "send", "gen"], submitting: ["enviando…", "send", "gen"], sent: ["enviada", "check", "sent"], needs_you: ["1 passo seu", "bulb", "q"], needs_code: ["código do e-mail", "mail", "q"],
   unconfirmed: ["não confirmada", "bulb", "q"], skipped: ["pulada", "x", "wait"], failed: ["não deu", "x", "err"] };
-const Q_WHY = { form_changed: "O formulário tem pergunta que não conhecemos", captcha: "O site pediu um captcha", no_form: "Não achamos o formulário (a vaga pode ter fechado)", closed: "A aba foi fechada",
+const Q_WHY = { form_changed: "O formulário tem pergunta que não conhecemos", captcha: "O site pediu uma verificação. Abra e resolva.", no_form: "Não achamos o formulário (a vaga pode ter fechado)", closed: "A aba foi fechada",
   timeout: "O formulário demorou demais", review_timeout: "Esperando você conferir e enviar", validation: "O site recusou alguma resposta", no_proof: "Clicamos em Enviar, mas não vimos a página de confirmação",
   interrupted: "O navegador fechou no meio do envio", security_code: "O site mandou um código para o seu e-mail", code_timeout: "O código não chegou a tempo", open: "Não deu para abrir a vaga", script: "Erro ao preencher", no_submit: "Sem envio" };
 const qCap = () => Math.min(30, Math.max(1, +localStorage.getItem("sw-cap") || 15));
@@ -1754,12 +2091,13 @@ function turboLive() {
   // Redesenho ao vivo sem apagar o código que a pessoa está digitando.
   const typed = Object.fromEntries([...box.querySelectorAll("[data-code]")].map((f) => [f.dataset.code, f.c.value]));
   const focusId = document.activeElement?.closest?.("[data-code]")?.dataset.code;
-  if (!EXT.on) { box.innerHTML = empty("sparkle", "A fila de envio mora na extensão", "Instale a extensão do StampWise para enviar candidaturas sozinho e acompanhar aqui.", `<a class="btn primary" href="#/help">Instalar a extensão</a>`); return; }
+  if (!EXT.on) { box.innerHTML = MOBILE ? empty("laptop", "Os envios rodam no computador", "A fila de envio fica no Chrome do computador, com a extensão do StampWise. Abra o StampWise lá com esta mesma conta para acompanhar.", `<a class="btn" href="#/pipeline">Ver candidaturas</a>`)
+    : empty("bolt", "A fila de envio fica na extensão", "Instale a extensão do StampWise no Chrome para enviar candidaturas sem abrir site nenhum e acompanhar aqui.", `<a class="btn primary" href="#/help">Instalar a extensão</a>`); return; }
   const q = EXT.q || { items: [] };
   const items = [...q.items].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 60);
   const n = (st) => items.filter((x) => st.includes(x.st)).length;
   const card = (x) => {
-    const [t, ic, cls] = Q_ST[x.st] || [x.st, "clock", "wait"];
+    const [t, ic, cls] = x.st === "review" && (x.rel || x.assist) ? ["aberta, esperando você clicar em Enviar", "eye", "q"] : Q_ST[x.st] || [x.st, "clock", "wait"];
     const why = x.why ? `<span class="tiny">${esc(Q_WHY[x.why] || x.why)}${x.missing?.length ? `: ${esc(x.missing.slice(0, 2).join("; "))}` : x.detail ? `: ${esc(x.detail.slice(0, 120))}` : ""}</span>` : "";
     const acts = x.st === "sent" ? (x.proof?.url ? `<a class="tiny" href="${esc(x.proof.url)}" target="_blank" rel="noopener" title="${esc(x.proof.text || "")}">${icon("check")} ver confirmação</a>` : x.byUser ? `<span class="tiny">marcada por você</span>` : "")
       : x.st === "needs_code" ? `<form class="row qcode" data-code="${esc(x.id)}" style="gap:6px"><input name="c" placeholder="Código do e-mail" autocomplete="one-time-code" style="max-width:150px" required><button class="btn sm primary">Enviar</button></form>`
@@ -1770,7 +2108,7 @@ function turboLive() {
     <div class="tstat"><div class="hl"><b>${n(["sent"])}</b><span>enviadas</span></div><div><b>${n(["queued", "opening", "filling", "armed", "submitting"])}</b><span>na fila</span></div><div><b>${qWaiting().length}</b><span>esperando você</span></div></div>
     <div class="row tbar"><span class="muted small">Hoje: ${q.sentToday || 0} de ${q.cap || qCap()} envios · ${q.reviewed >= 3 ? (q.auto ? "envio automático ligado" : "você confere cada envio") : `faltam ${3 - (q.reviewed || 0)} conferidas por você antes do automático`}</span><span class="spacer"></span>
       ${q.paused ? `<button class="btn sm primary" id="qpause" data-p="0">${icon("send")} Continuar</button>` : `<button class="btn sm" id="qpause" data-p="1">Pausar</button>`}</div>
-    ${items.length ? `<div class="tgrid">${items.map(card).join("")}</div>` : empty("bolt", "Nada na fila", "Escolha vagas no Modo Turbo e clique em Gerar CVs e enviar.", `<a class="btn primary" href="#/turbo">${icon("bolt")} Começar</a>`)}
+    ${items.length ? `<div class="tgrid">${items.map(card).join("")}</div>` : empty("bolt", "Nada na fila", "Escolha vagas no Modo Turbo e toque em Gerar CVs e enviar.", `<a class="btn primary" href="#/turbo">${icon("bolt")} Começar</a>`)}
     <p class="tiny muted">Os envios abrem numa janela separada do navegador; pode continuar usando o computador. Fechar essa janela pausa a fila. “Enviada” só aparece com a página de confirmação da empresa.</p>`;
   for (const [id, v] of Object.entries(typed)) { const f = box.querySelector(`[data-code="${CSS.escape(id)}"]`); if (f) { f.c.value = v; if (id === focusId) f.c.focus(); } }
   box.onclick = async (e) => {
@@ -1785,7 +2123,7 @@ function turboLive() {
   box.onsubmit = (e) => {
     const f = e.target.closest("[data-code]"); if (!f) return;
     e.preventDefault();
-    busy(f.querySelector("button"), async () => { const r = await extQ("q-code", { id: f.dataset.code, code: f.c.value.trim() }); if (!r?.ok) throw new Error(r?.error || "Não achamos os campos do código na página. Use Mostrar e cole lá."); toast("Código enviado ✓"); });
+    busy(f.querySelector("button"), async () => { const r = await extQ("q-code", { id: f.dataset.code, code: f.c.value.trim() }); if (!r?.ok) throw new Error(r?.error || "Não achamos os campos do código na página. Use Mostrar e cole lá."); toast("Código enviado."); });
   };
 }
 // Resultado da extensão → candidaturas: "enviada" só com prova, uma vez só.
@@ -1808,7 +2146,7 @@ async function turboQueue(ids) {
   let i = 0, did = 0;
   const show = async () => {
     if (i >= ids.length) {
-      $("#turbo").innerHTML = `<div class="tdone">${icon("check", "lg")}<h2>Fila concluída!</h2><p class="muted">${did} candidatura${did === 1 ? "" : "s"} enviada${did === 1 ? "" : "s"} agora${turbo.sent.length ? ` + ${turbo.sent.length} por e-mail` : ""}. Agora é acompanhar: a gente avisa a hora do follow-up.</p><a class="btn primary lg" href="#/pipeline">Ver candidaturas ${icon("arrow")}</a></div>`;
+      $("#turbo").innerHTML = `<div class="tdone">${icon("check", "lg")}<h2>Fila concluída!</h2><p class="muted">${did} candidatura${did === 1 ? "" : "s"} enviada${did === 1 ? "" : "s"} agora. Agora é acompanhar: a gente avisa a hora do follow-up.</p><a class="btn primary lg" href="#/pipeline">Ver candidaturas ${icon("arrow")}</a></div>`;
       return confetti();
     }
     const a = await api(`/api/applications/${ids[i]}`), j = a.job, L = a.cover_letter || {};
@@ -1821,7 +2159,7 @@ async function turboQueue(ids) {
       <p class="tiny muted center">Dica: no site da vaga, anexe o CV e cole a carta (já está copiada). Leva menos de 1 minuto.</p>
       <div class="row tfoot"><button class="btn ghost" id="qskip">Pular</button><span class="spacer"></span><button class="btn gold lg" id="qok">${icon("check")} Enviei, próxima</button></div>`;
     $("#qopen").onclick = async () => {
-      try { await navigator.clipboard.writeText(L.body || ""); toast("Carta copiada ✓ Cole no site da vaga"); } catch { /* sem permissão de cópia */ }
+      try { await navigator.clipboard.writeText(L.body || ""); toast("Carta copiada. Cole no site da vaga."); } catch { /* sem permissão de cópia */ }
       if (j.url) window.open(j.url, "_blank", "noopener");
       else if (j.apply_email) location.href = `mailto:${j.apply_email}?subject=${encodeURIComponent(L.subject || "")}&body=${encodeURIComponent(L.body || "")}`;
     };

@@ -1,44 +1,9 @@
-// Tela de entrada "líquida": o painel da ilustração atravessa o cartão e a borda ondula como água.
-// Cada linha da borda anda com um pequeno atraso próprio (ondas suaves, não aleatórias linha a linha),
-// então a borda dobra em vez de quebrar. Sem bibliotecas: SVG + clip-path + requestAnimationFrame.
+// Tela de entrada: um cartão com a ilustração do produto de um lado e o formulário do outro.
+// Trocar entre "Entrar" e "Criar conta" é um deslize curto (240 ms); entrar no app, um esmaecer (200 ms).
+// Sem loop de animação: nada roda enquanto a tela está parada. Respeita "reduzir movimento".
 import { icon, esc, brandLockup } from "./ui.js";
-
-const ROWS = 16;
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const isNarrow = () => matchMedia("(max-width: 820px)").matches;
-const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const lerp = (a, b, t) => a + (b - a) * t;
-const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-
-// Atraso de cada linha (0..1): duas senoides com fases sorteadas, normalizadas.
-// Vizinhas ficam parecidas, então a borda se curva junto.
-function lagProfile() {
-  const p = Math.random() * Math.PI * 2, q = Math.random() * Math.PI * 2;
-  const raw = Array.from({ length: ROWS }, (_, i) => 0.6 * Math.sin(p + i * 0.55) + 0.4 * Math.sin(q + i * 1.3));
-  const lo = Math.min(...raw), hi = Math.max(...raw);
-  return raw.map((v) => (hi === lo ? 0.5 : (v - lo) / (hi - lo)));
-}
-
-// Posições do painel (frações da largura do cartão). w* = quanto da onda de repouso a borda tem.
-const POSE = {
-  login: { L: -0.08, R: 0.56, wL: 0, wR: 1 },
-  register: { L: 0.44, R: 1.08, wL: 1, wR: 0 },
-  full: { L: -0.08, R: 1.08, wL: 0, wR: 0 },
-  offR: { L: 1.08, R: 1.08, wL: 0, wR: 0 },
-  offL: { L: -0.08, R: -0.08, wL: 0, wR: 0 },
-};
-
-function smoothPath(pts) {
-  let d = "";
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
-    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
-    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
-    d += `C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
-  }
-  return d;
-}
-
+const wait = (ms) => new Promise((r) => setTimeout(r, reduceMotion() ? 0 : ms));
 export function art() {
   // Ilustração própria: o anúncio da vaga, o CV feito para ele (com as palavras da vaga marcadas)
   // e o carimbo de candidatura enviada. É o produto, sem paisagem genérica.
@@ -99,7 +64,7 @@ export function mountAuth(root, opts) {
       ${field({ name: "newpassword", label: "Senha nova", type: "password", auto: "new-password", ph: "8 ou mais caracteres", min: 8 })}
       <p class="au-err" role="alert"></p>
       <button class="au-btn" type="submit"><span class="t">Salvar e entrar</span>${icon("arrow")}</button>
-      <p class="au-swap"><button type="button" class="au-link strong" data-noreset>← Entrar com a senha atual</button></p>
+      <p class="au-swap"><button type="button" class="au-link strong" data-noreset>Entrar com a senha atual</button></p>
     </form>`;
   const loginForm = `<form class="au-form" data-form="login" novalidate ${resetToken ? "hidden" : ""}>
       <span class="au-kicker">Bem-vindo de volta</span><h2>Entrar</h2>
@@ -123,7 +88,7 @@ export function mountAuth(root, opts) {
             <div class="au-sent" hidden><p class="au-lead">${icon("check")} Pronto. Se houver uma conta com esse e-mail, o link chega em instantes. Olhe também a caixa de spam.</p></div>`
         : `<p class="au-lead">Escreva para ${contactEmail ? `<a href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20StampWise">${esc(contactEmail)}</a>` : "o suporte"} com o e-mail da sua conta. Respondemos com uma senha temporária, e você troca por uma nova em Conta.</p>
            ${contactEmail ? `<a class="au-btn" href="mailto:${esc(contactEmail)}?subject=Redefinir%20senha%20StampWise"><span class="t">Escrever para o suporte</span>${icon("mail")}</a>` : ""}`}
-      <p class="au-swap"><button type="button" class="au-link strong" data-back>← Voltar para entrar</button></p></div>`;
+      <p class="au-swap"><button type="button" class="au-link strong" data-back>Voltar para entrar</button></p></div>`;
   const regForm = `<form class="au-form" data-form="register" novalidate>
       <span class="au-kicker">Comece grátis</span><h2>Criar conta</h2>
       <p class="au-lead">${billing || local ? `Leva 30 segundos. Sem cartão.${billing ? ` Ganhe ${freeCredits} candidaturas completas.` : ""}` : "Leva 30 segundos. Sem cartão."}</p>
@@ -139,120 +104,38 @@ export function mountAuth(root, opts) {
     </form>`;
 
   root.innerHTML = `<div class="au" data-mode="${mode}">
-    <div class="au-bg" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i>${Array.from({ length: 16 }, (_, i) => `<b style="--x:${(i * 61) % 100}%;--d:${(i * 1.7) % 11}s;--s:${4 + (i * 7) % 9}px;--t:${12 + (i * 5) % 10}s"></b>`).join("")}</div>
-    <a class="au-home" href="#" data-home>${icon("arrow")} Voltar ao início</a>
+    <a class="au-home" href="#" data-home>${icon("back")} Voltar ao início</a>
     <div class="au-card">
-      <div class="au-banner" aria-hidden="true">${brand}${art()}</div>
-      <section class="au-pane" data-pane="register" aria-label="Criar conta">${regForm}</section>
-      <section class="au-pane" data-pane="login" aria-label="Entrar">${resetToken ? resetForm : ""}${loginForm}</section>
-      <div class="au-cover" aria-hidden="true">
-        <div class="au-art">${brand}${art()}
-          <p class="au-say"><span data-say="login">Suas candidaturas esperam por você.</span><span data-say="register">Um CV sob medida para cada vaga.</span></p>
-          <small class="au-copy">© ${year} StampWise${local ? " · conta neste navegador" : ""}</small></div>
-        <div class="au-mid">${brand}</div>
+      <aside class="au-art" aria-hidden="true">${brand}${art()}
+        <p class="au-say"><span data-say="login">Suas candidaturas esperam por você.</span><span data-say="register">Um CV feito para cada vaga.</span></p>
+        <small class="au-copy">© ${year} StampWise${local ? " · conta neste navegador" : ""}</small></aside>
+      <div class="au-mbrand">${brand}</div>
+      <div class="au-panes">
+        <section class="au-pane" data-pane="register" aria-label="Criar conta">${regForm}</section>
+        <section class="au-pane" data-pane="login" aria-label="Entrar">${resetToken ? resetForm : ""}${loginForm}</section>
       </div>
       <p class="au-help">${contactEmail ? `Problemas para entrar? <a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : `<a href="privacy.html">Privacidade e termos</a>`}${local && appUrl ? ` · <a href="${esc(appUrl)}">Já é Pro? Entre aqui</a>` : ""}</p>
     </div></div>`;
 
   const $ = (s, el = root) => el.querySelector(s);
-  const au = $(".au"), card = $(".au-card"), cover = $(".au-cover"), artEl = $(".au-art");
-  let W = 1, H = 1, pose = { ...POSE[mode] }, anim = null, raf = 0, phase = Math.random() * 6, alive = true, busy = false;
-  const narrow = () => isNarrow();
+  const au = $(".au");
+  let busy = false;
 
-  // ---- formas ----
-  const wave = (yn) => Math.sin(yn * Math.PI * 1.45 + phase) * 0.72 + Math.sin(yn * Math.PI * 3.2 + phase * 1.6) * 0.28;
-  function edges(t) {
-    const amp = Math.min(34, W * 0.034), wob = W * 0.06;
-    const L = [], R = [];
-    for (let i = 0; i < ROWS; i++) {
-      const yn = i / (ROWS - 1), y = lerp(-0.05, 1.05, yn) * H;
-      let xl, xr;
-      if (!anim) {
-        xl = pose.L * W - amp * pose.wL * wave(yn);
-        xr = pose.R * W + amp * pose.wR * wave(yn);
-      } else {
-        const { from, to, lagL, lagR, leadR } = anim;
-        const pr = (lead, o) => (lead ? ease(clamp((t - o * 0.3) / 0.7)) : ease(clamp((t - 0.14 - o * 0.3) / 0.56)));
-        const pl = pr(!leadR, lagL[i]), pR = pr(leadR, lagR[i]);
-        xl = lerp(from.L, to.L, pl) * W - amp * lerp(from.wL, to.wL, pl) * wave(yn) - wob * Math.sin(Math.PI * pl) * (lagL[i] - 0.5);
-        xr = lerp(from.R, to.R, pR) * W + amp * lerp(from.wR, to.wR, pR) * wave(yn) + wob * Math.sin(Math.PI * pR) * (lagR[i] - 0.5);
-      }
-      xl = Math.min(xl, xr);
-      L.push([xl, y]); R.push([xr, y]);
-    }
-    return { L, R };
-  }
-  function draw(now) {
-    let t = 0;
-    if (anim) {
-      t = clamp((now - anim.start) / anim.dur);
-      if (!anim.midDone && t >= anim.mid) { anim.midDone = true; anim.onMid?.(); }
-      if (t >= 1) { const a = anim; pose = { ...a.to }; anim = null; a.done?.(); }
-    }
-    const { L, R } = edges(t);
-    const Lr = [...L].reverse();
-    const d = `M${R[0][0].toFixed(1)},${R[0][1].toFixed(1)}${smoothPath(R)}L${Lr[0][0].toFixed(1)},${Lr[0][1].toFixed(1)}${smoothPath(Lr)}Z`;
-    cover.style.clipPath = cover.style.webkitClipPath = `path("${d}")`;
-    // A ilustração acompanha o centro do painel e some um pouco no meio da travessia.
-    const cx = (L.reduce((s, p) => s + clamp(p[0], 0, W), 0) + R.reduce((s, p) => s + clamp(p[0], 0, W), 0)) / (2 * ROWS);
-    const aw = artEl.offsetWidth || W * 0.56;
-    const k = anim ? Math.sin(Math.PI * t) : 0;
-    artEl.style.transform = `translate3d(${(cx - aw / 2).toFixed(1)}px,0,0) scale(${(1 - 0.05 * k).toFixed(3)})`;
-    artEl.style.opacity = (1 - 0.85 * k).toFixed(3);
-  }
-  function loop(now) {
-    if (!alive || !root.contains(au)) { alive = false; return; }
-    if (!reduceMotion()) phase += 0.006;
-    draw(now);
-    raf = requestAnimationFrame(loop);
-  }
-  function measure() {
-    const r = card.getBoundingClientRect(); W = r.width || 1; H = r.height || 1;
-    au.classList.toggle("narrow", narrow());
-    if (!anim) pose = { ...(narrow() ? POSE.offR : POSE[mode]) };
-  }
-  const ro = new ResizeObserver(() => { measure(); draw(performance.now()); });
-  ro.observe(card);
-  measure();
-  raf = requestAnimationFrame(loop);
-
-  function run(from, to, { dur = 1150, leadR, mid = 0.5, onMid, done } = {}) {
-    return new Promise((res) => {
-      if (reduceMotion()) { onMid?.(); pose = { ...to }; done?.(); return res(); }
-      anim = { from: { ...from }, to: { ...to }, start: performance.now(), dur, leadR, lagL: lagProfile(), lagR: lagProfile(), mid, onMid, midDone: false, done: () => { done?.(); res(); } };
-    });
-  }
-
-  // ---- painéis e formulário ----
-  function showPane(m, instant) {
-    for (const p of root.querySelectorAll(".au-pane")) {
-      const on = p.dataset.pane === m;
-      p.classList.toggle("on", on);
-      p.inert = !on;
-      if (instant) p.classList.add("instant"); else p.classList.remove("instant");
-    }
+  function showPane(m) {
+    for (const p of root.querySelectorAll(".au-pane")) { const on = p.dataset.pane === m; p.classList.toggle("on", on); p.inert = !on; }
     au.dataset.mode = m;
   }
-  showPane(mode, true);
-  requestAnimationFrame(() => root.querySelectorAll(".au-pane").forEach((p) => p.classList.remove("instant")));
+  showPane(mode);
 
   async function setMode(m, { focus = true } = {}) {
     if (m === mode || busy) return;
-    busy = true;
-    const prev = mode; mode = m;
+    busy = true; mode = m;
     opts.onMode?.(m);
     resetForgot();
-    if (narrow()) {
-      await run(POSE.offR, POSE.full, { dur: 620, leadR: false, mid: 2 });
-      showPane(m, true);
-      window.scrollTo(0, 0);
-      await run(POSE.full, POSE.offL, { dur: 620, leadR: false, mid: 2 });
-      pose = { ...POSE.offR };
-      root.querySelectorAll(".au-pane").forEach((p) => p.classList.remove("instant"));
-    } else {
-      root.querySelectorAll(".au-pane").forEach((p) => { p.classList.remove("on"); p.inert = true; });
-      await run(POSE[prev], POSE[m], { leadR: m === "register", mid: 0.48, onMid: () => showPane(m) });
-    }
+    au.classList.add("swapping");
+    await wait(120);
+    showPane(m);
+    au.classList.remove("swapping");
     busy = false;
     if (focus) $(`[data-pane="${m}"] input`)?.focus({ preventScroll: true });
   }
@@ -331,11 +214,9 @@ export function mountAuth(root, opts) {
         await opts.onSubmit(form.dataset.form, body);
         btn.classList.remove("loading"); btn.classList.add("ok");
         btn.querySelector(".t").textContent = form.dataset.form === "register" ? "Conta criada!" : "Tudo certo!";
-        // O painel cobre o cartão inteiro e a tela se abre para o app.
-        const from = narrow() ? POSE.offR : POSE[mode];
-        await run(from, POSE.full, { dur: 900, leadR: narrow() ? false : mode === "login", mid: 2 });
+        await wait(160);
         au.classList.add("leaving");
-        await new Promise((r) => setTimeout(r, reduceMotion() ? 0 : 420));
+        await wait(200);
         destroy();
         await opts.onDone?.();
       } catch (x) {
@@ -346,7 +227,7 @@ export function mountAuth(root, opts) {
     });
   }
 
-  function destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); }
+  function destroy() { /* nada roda em segundo plano */ }
   setTimeout(() => $(`[data-pane="${mode}"] input`)?.focus({ preventScroll: true }), 60);
   return { setMode, destroy, get mode() { return mode; } };
 }
