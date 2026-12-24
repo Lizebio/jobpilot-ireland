@@ -7,6 +7,9 @@ import { icon, esc, brandLockup } from "./ui.js";
 import { art } from "./auth.js";
 import { feedAge } from "./attention.js";
 
+// "Escolher meu CV" é um <input type=file> de verdade (escondido) com o <label> como botão: o toque e o Enter já abrem
+// o seletor na cópia pré-renderizada, antes do app.js carregar, e o boot pega o arquivo escolhido.
+export const PICK_ACCEPT = ".pdf,.docx,.doc,.odt,.rtf,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*";
 const DEFAULT_PASSES = [
   { days: 7, price: "€4,90", name: "Sprint de 7 dias" }, { days: 30, price: "€12,90", name: "Passe de 30 dias", best: true }, { days: 90, price: "€29,90", name: "Passe de 90 dias" },
 ];
@@ -70,7 +73,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
       <span class="eyebrow">Para quem procura emprego na Irlanda</span>
       <h1>Um CV sob medida para cada vaga na Irlanda.</h1>
       <p class="lead">Mande seu CV, em PDF, Word ou foto. Em segundos o StampWise monta seu perfil, acha as vagas que combinam com você e prepara um CV e uma carta em inglês para cada uma. No computador, com a extensão do Chrome, ele também preenche e envia por você em ${share} vagas. No celular, você prepara e envia pelo site da empresa.</p>
-      <div class="row lp-cta"><button class="btn primary lg" id="lp-pick">${icon("upload")} Escolher meu CV</button><button class="btn ghost lg" data-go="zero">Sem CV? Comece do zero</button><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
+      <div class="row lp-cta"><input type="file" id="lp-file" class="lp-file" accept="${PICK_ACCEPT}" aria-label="Escolher meu CV"><label class="btn primary lg" id="lp-pick" for="lp-file">${icon("upload")} Escolher meu CV</label><button class="btn ghost lg" data-go="zero">Sem CV? Comece do zero</button><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
       <p class="lp-drop"><span class="lp-draghint">Ou arraste o PDF ou o Word para qualquer lugar desta página. </span><span class="lp-safe">${icon("lock")} ${local ? "Lido neste aparelho. Nada sai daqui." : "Nada é enviado antes de você criar a conta."}</span></p>
       <p class="lp-ios tiny muted" hidden></p>
       <p class="trust"><span>${icon("check")} <span><b data-feed-count>Centenas de</b> vagas abertas <span data-feed-when>hoje</span></span></span><span>${icon("check")} ${sell ? "Grátis para começar" : "Grátis no lançamento"}</span><span>${icon("check")} Sem cartão</span><span>${icon("check")} Em português</span></p>
@@ -129,6 +132,8 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
 
   <section class="lp-sec faq" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
     ${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
+
+  ${local ? `<div data-seo-links hidden></div>` : ""}
 
   <section class="final"><h2>Seu próximo emprego na Irlanda começa com um CV bem feito.</h2><p>Solte o CV e veja, em segundos, as vagas que combinam com você.</p><div class="row jc-center"><button class="btn primary lg" data-pick>${icon("upload")} Escolher meu CV</button>${cta.replace("btn primary lg", "btn lg")}</div></section>
 

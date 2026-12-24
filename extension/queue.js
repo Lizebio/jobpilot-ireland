@@ -185,6 +185,18 @@
     return s;
   };
 
+  // Enxuga a fila (chrome.storage.local tem 10 MB): item concluído perde as respostas (fills) na hora e sai da
+  // lista depois de KEEP_DAYS. O livro (ledger) fica: a mesma vaga continua sem poder ser enviada de novo.
+  Q.KEEP_DAYS = 60;
+  Q.prune = (s, now = Date.now()) => {
+    const since = now - Q.KEEP_DAYS * 864e5;
+    let n = 0;
+    for (const x of s.items) if (DONE.includes(x.st) && x.fills?.length) { x.fills = []; n++; }
+    const before = s.items.length;
+    s.items = s.items.filter((x) => !DONE.includes(x.st) || x.id === s.cur || (x.sentAt || x.at || now) >= since);
+    return n + before - s.items.length;
+  };
+
   // A pessoa resolve um item que esperava por ela.
   Q.resolve = (s, id, how, now = Date.now()) => {
     const it = item(s, id);

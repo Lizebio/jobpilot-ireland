@@ -23,6 +23,7 @@ async function viewHelp() {
     ["Como baixo o CV em PDF?", "Abra a candidatura e vá ao passo 1, “Baixar PDF”. Se o CV ainda tiver texto em português, o download fica bloqueado até corrigir. O PDF tem texto de verdade, lido sem problema pelos sistemas de recrutamento (ATS)."],
     ["O que a extensão faz?", "Nos sites de candidatura (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday e outros), ela preenche nome, contato, LinkedIn, cidade e a carta, e anexa o CV e a carta em PDF daquela vaga. Perguntas que só você pode responder (salário, data de início, diversidade) ficam em branco e destacadas, e o envio nesses sites é seu. Nas vagas do Modo Turbo, ela envia por você com as suas respostas prontas. No LinkedIn, Indeed, IrishJobs e outros, o botão “Capturar vaga” traz a vaga para o StampWise."],
     ["Já me candidatei por fora. Posso acompanhar aqui?", "Sim: em Candidaturas, “Registrar candidatura feita por fora”, ou abra uma vaga salva e clique em “Já me candidatei”. É grátis e sem limite."],
+    ["O que quer dizer “1 clique”, “preenchida para você” e “Modo Turbo”?", "“1 clique” (ou “envio em 1 clique”): o StampWise preenche e envia o formulário inteiro por você, no computador com a extensão. “Preenchida para você”: ele preenche tudo e você confere e clica em Enviar no site da empresa. “No site da empresa”: você envia por lá, com o CV e a carta prontos. “Modo Turbo”: a tela para escolher várias vagas e preparar todas de uma vez. Nada sai sem você pedir."],
     ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Mostra interesse e lembra o recrutador de você. O StampWise avisa a hora e escreve o texto."],
   ];
   layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 class="mt-6">Como tirar o máximo do StampWise.</h1></div></div>
@@ -30,8 +31,7 @@ async function viewHelp() {
     <p class="muted">Envia as candidaturas do Modo Turbo (formulários Greenhouse e Workable) numa janela separada, com as suas respostas prontas. Em outros sites, preenche o formulário para você conferir e enviar. E captura vagas do LinkedIn, Indeed e IrishJobs.</p>
     ${MOBILE && !EXT.on ? `<p class="callout m-0">${icon("laptop")}<span>A extensão existe só no computador (Chrome ou Edge). Abra o StampWise lá para enviar pela extensão as vagas que aceitam. No celular você busca vagas e prepara os CVs.</span></p>` : EXT.on ? `<p class="small m-0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
       : SITE.extensionStoreUrl ? `<a class="btn primary" href="${esc(SITE.extensionStoreUrl)}" target="_blank" rel="noopener">${icon("download")} Instalar da Chrome Web Store</a>`
-      : `<ol class="small mx-0 mt-0 mb-12 pl-20"><li>Baixe o arquivo e descompacte (clique com o botão direito e escolha Extrair tudo).</li><li>No Chrome, abra <b>chrome://extensions</b> e ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li><li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li><li>Volte aqui e recarregue a página.</li></ol>
-      <a class="btn primary" href="stampwise-extension.zip" download>${icon("download")} Baixar a extensão</a>`}</div>
+      : extSteps()}</div>
   ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). As vagas reais e o CV em PDF funcionam aqui. Importar vaga por link, alertas e envio automático por e-mail precisam da versão com servidor.</div></div>` : ""}
   <div class="card faq">${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
   <div class="grid g2"><div class="card"><h3>${icon("flag")} Dicas para o mercado irlandês</h3><ul class="stack pl-18 m-0">
@@ -51,6 +51,17 @@ async function viewHelp() {
     <div class="row mt-10 gap-8"><button class="btn primary" id="errsend">${icon(cfg().contactEmail || SITE.contactEmail ? "mail" : "copy")} ${cfg().contactEmail || SITE.contactEmail ? "Enviar por e-mail" : "Copiar texto"}</button>${errlog.errors().length ? `<button class="btn ghost" id="errclear">Apagar o registro</button>` : ""}</div></div>`);
   wireHelpExtras();
 }
+// Instalar a extensão sem a loja: 4 passos, com o endereço para copiar (não dá para abrir chrome:// por link) e o
+// texto certo no Edge, onde o "Modo de desenvolvedor" fica na coluna da esquerda.
+function extSteps() {
+  const edge = /\bEdg\//.test(navigator.userAgent), addr = edge ? "edge://extensions" : "chrome://extensions";
+  return `<ol class="small mx-0 mt-0 mb-12 pl-20 ext-steps">
+    <li>Baixe o arquivo e descompacte (clique com o botão direito e escolha <b>Extrair tudo</b>).</li>
+    <li>Abra uma aba nova, cole <b>${addr}</b> na barra de endereço e aperte Enter. <button type="button" class="linkbtn" id="extaddr" data-addr="${addr}">Copiar o endereço</button></li>
+    <li>Ligue o <b>Modo ${edge ? "de desenvolvedor" : "do desenvolvedor"}</b> (${edge ? "na coluna da esquerda" : "no canto superior direito"}), clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li>
+    <li>Volte aqui e toque em <b>Já instalei</b>.</li></ol>
+    <div class="row gap-8"><a class="btn primary" href="stampwise-extension.zip" download>${icon("download")} Baixar a extensão</a><button type="button" class="btn ghost" id="extreload">Já instalei</button></div>`;
+}
 // Ajuda: instalar o app e relatar problema (public/offline.js, public/errlog.js).
 function installCard() {
   const inst = globalThis.matchMedia?.("(display-mode: standalone)")?.matches || navigator.standalone === true;
@@ -60,6 +71,13 @@ function installCard() {
   return "";
 }
 function wireHelpExtras() {
+  const ea = $("#extaddr");
+  if (ea) ea.onclick = async () => {
+    const ok = await navigator.clipboard?.writeText(ea.dataset.addr).then(() => true, () => false);
+    toast(ok ? `Copiado: ${ea.dataset.addr}. Cole numa aba nova.` : `Digite ${ea.dataset.addr} numa aba nova.`);
+  };
+  const er = $("#extreload");
+  if (er) er.onclick = () => location.reload(); // a extensão só entra nas páginas abertas depois de instalada
   const ib = $("#instbtn");
   if (ib) ib.onclick = async () => {
     const o = offline || (await import("./offline.js"));

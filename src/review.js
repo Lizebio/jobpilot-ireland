@@ -3,7 +3,7 @@
 import { PT_TITLES, PT_DEGREES, IE_CERTS, IMPLIES, TERM, MARKET_SEED, FAMILY_NOUN, isPortuguese } from "./lexicon.js";
 import {
   indexProfile, evidenceOf, analyzeJob, familyOf, normaliseBullet, fixWords, startsWithVerb, hasNumber, hasResult, parseMonth, roleSpan,
-  fixDateText, estimatePages, lintText, verifyClaims, findTerms, lower, words, aiStyle, humanise,
+  fixDateText, estimatePages, yearsIn, lintText, verifyClaims, findTerms, lower, words, aiStyle, humanise,
 } from "./jobtext.js";
 import { heuristicTailor, heuristicMatch, heuristicImport } from "./heuristic.js";
 export { lintText, verifyClaims, estimatePages, draftEnglish, draftEnglishBullets, applyDrafts } from "./jobtext.js";
@@ -288,6 +288,13 @@ export function reviewCV(input = {}, opts = {}) {
     const n = words(C.summary).length;
     if (n < 20) add("rel.summary", "low", "Resumo curto", "Use de 30 a 80 palavras.", { path: "summary", excerpt: C.summary });
     else if (n > 110) add("rel.summary", "low", "Resumo longo", "Corte para até 80 palavras.", { path: "summary", excerpt: C.summary.slice(0, 160) });
+    // "4 years of experience" no resumo e datas que somam 6: o recrutador compara e desconfia. Resumo escrito há tempos e nunca atualizado é o caso comum.
+    const ny = C.summary.match(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/i), tot = yearsIn(P, {});
+    if (ny && tot.exact && P.roles.length) {
+      const said = +ny[1], real = Math.floor(tot.years + 0.25);
+      if (said > tot.years + 1) add("rel.summary", "medium", `O resumo diz ${said} anos de experiência, mas as datas dos seus empregos somam ${real}`, "Corrija o número ou as datas: o recrutador confere e desconfia de exagero.", { path: "summary", excerpt: ny[0] });
+      else if (said <= real - 2) add("rel.summary", "low", `O resumo diz ${said} anos, e as datas dos seus empregos já somam ${real}`, `Atualize o resumo para “${real} years”, se for isso mesmo: o recrutador compara com as datas.`, { path: "summary", excerpt: ny[0] });
+    }
   }
   const skillKinds = C.skills.map((s) => { const ids = [...findTerms(s).keys()]; return ids.length ? TERM[ids[0]].kind : "tool"; });
   const hard = skillKinds.filter((k) => k !== "soft" && k !== "lang").length, soft = skillKinds.filter((k) => k === "soft").length;

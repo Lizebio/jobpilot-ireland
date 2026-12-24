@@ -18,7 +18,11 @@ const SCREENS = {
   help: () => import("./screen-help.js"),
 };
 const screenP = {};
-function screen(g) { return (screenP[g] ||= SCREENS[g]().catch((e) => { delete screenP[g]; throw e; })); }
+function screen(g) {
+  // Outra aba atualizou o app: a tela nova não combina com este app.js velho. Recarrega em vez de misturar versões.
+  if (!screenP[g] && offline?.isStale?.()) { offline.reloadNow(); return new Promise(() => {}); }
+  return (screenP[g] ||= SCREENS[g]().catch((e) => { delete screenP[g]; throw e; }));
+}
 function addManual(...a) { return screen("search").then((m) => m.addManual(...a)); }
 function formItem(...a) { return screen("turbo").then((m) => m.formItem(...a)); }
 function openApplication(...a) { return screen("apps").then((m) => m.openApplication(...a)); }
@@ -202,7 +206,7 @@ const fitWord = (s) => (s >= 70 ? "Ótimo encaixe" : s >= 40 ? "Encaixe médio" 
 // Encaixe com a vaga (0 a 100): é sempre "encaixe", nunca "nota". A nota do perfil é outra coisa (Meu perfil).
 function ring(score, size = 54) {
   const r = 23, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, score ?? 0));
-  return `<div class="ring ${fitClass(score ?? 0)}" style="width:${size}px;height:${size}px" title="Encaixe com esta vaga: ${score ?? "–"}%" aria-label="Encaixe com esta vaga: ${score ?? "sem dado"}%">
+  return `<div class="ring ${fitClass(score ?? 0)}" role="img" style="width:${size}px;height:${size}px" title="Encaixe com esta vaga: ${score ?? "–"}%" aria-label="Encaixe com esta vaga: ${score ?? "sem dado"}%">
     <svg viewBox="0 0 54 54" style="width:${size}px;height:${size}px"><circle class="bg" cx="27" cy="27" r="${r}"/><circle class="fg" cx="27" cy="27" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}"/></svg><b>${score ?? "–"}</b></div>`;
 }
 // Visto: o aviso depende de quem está vendo. Quem já pode trabalhar não precisa de alerta vermelho.
@@ -309,15 +313,22 @@ function renderLanding() {
   authCtl?.destroy(); authCtl = null;
   document.body.classList.remove("is-auth");
   document.body.classList.add("is-landing");
+  const keep = app.contains(document.activeElement) && document.activeElement.id; // Tab dado na cópia pré-renderizada não se perde
   app.innerHTML = landingHtml({ price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail, legalName: cfg().legalName || SITE.legalName, paymentLink: cfg().paymentLink, passes: passes(), guarantee: guaranteeOn() });
+  const seoT = $("#seo-links"); if (seoT) app.querySelector("[data-seo-links]")?.replaceWith(seoT.content.cloneNode(true)); // links das páginas de vagas (só no build do Pages)
+  if (keep) document.getElementById(keep)?.focus({ preventScroll: true });
   app.onclick = (e) => {
-    if (e.target.closest("#lp-pick, [data-pick]")) { e.preventDefault(); return chooseFile(); }
+    if (e.target.closest("#lp-pick, #lp-file")) return; // <label> do <input type=file>: o seletor nativo abre sozinho
+    if (e.target.closest("[data-pick]")) { e.preventDefault(); return chooseFile(); }
     const b = e.target.closest("[data-go]"); if (!b) return;
     e.preventDefault();
     // Sem CV, na versão do navegador: entra como convidado direto nas perguntas, como quem solta o CV (QA-06).
     if (b.dataset.go === "zero" && LOCAL) { local.startGuest(); enterApp().then(() => { localStorage.setItem("jp-started", "1"); location.hash = "#/start/2"; }); return; }
     goAuth(b.dataset.go === "login" ? "login" : "register");
   };
+  // "Escolher meu CV" é o <input type=file> da página (funciona antes do JS). O Chrome só abre o seletor com Espaço.
+  app.onchange = (e) => { if (e.target.id === "lp-file") { pickFiles(e.target.files); e.target.value = ""; } };
+  app.onkeydown = (e) => { if (e.key === "Enter" && e.target.id === "lp-file") { e.preventDefault(); e.target.click(); } };
   shareP.then((sh) => { const el = app.querySelector(".lp-ios"); if (el && sh?.isIOS?.()) { el.textContent = sh.STRINGS.iosHint; el.hidden = false; } });
   revealOnScroll(app);
   // Contador real de vagas abertas (feed diário). Se não carregar, fica o texto genérico.
@@ -411,7 +422,7 @@ function layout(view, html) {
   if (state.me && staleView(view)) throw Object.assign(new Error("tela antiga"), { stale: true });
   document.body.classList.remove("is-landing");
   const extra = [["account", "account", LOCAL ? "Meus dados" : "Conta"], ...(state.me.isAdmin ? [["admin", "shield", "Admin"]] : [])];
-  const link = (k, ic, l, cls = "nav") => `<a href="#/${k}" class="${cls} ${k === view ? "on" : ""}" data-nav="${k}">${icon(ic)}<span>${l}</span></a>`;
+  const link = (k, ic, l, cls = "nav") => `<a href="#/${k}" class="${cls} ${k === view ? "on" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}">${icon(ic)}<span>${l}</span></a>`;
   const brand = `<a class="brand" href="#/dashboard">${brandLockup()}</a>`;
   const p = plan();
   app.innerHTML = `<a class="skip" href="#main" id="skipmain">Pular para o conteúdo</a><div class="shell">
@@ -421,14 +432,14 @@ function layout(view, html) {
     <header class="topbar">${brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge b-0 pointer" data-upgrade>${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
     <main id="main" tabindex="-1">${netBar()}${html}</main>
-    <nav class="tabbar">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}" data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
+    <nav class="tabbar" aria-label="Menu">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
       <button id="moreb" aria-haspopup="true" class="${["profile", "jobs", "freelance", "guia", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
     <div class="sheet" id="sheet"><div>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
   const out = async (e) => {
     e.preventDefault();
     if (state.me?.guest) {
       if (!confirm("Você não tem senha: sair apaga seu perfil e tudo o que fez neste navegador. Para guardar, use “Guardar com senha” em Meus dados. Apagar e sair?")) return;
-      local.wipe(); state.me = null; state.profile = null; location.hash = ""; return renderLanding();
+      const gone = state.me?.email || ""; local.wipe(); import("./safe.js").then((m) => m.wipeLeftovers(gone, { othersLeft: local.hasAccounts() })).catch(() => {}); state.me = null; state.profile = null; location.hash = ""; return renderLanding();
     }
     await flushSave(); await api("/api/auth/logout", { method: "POST" }); state.me = null; state.profile = null; toast("Você saiu. Até logo!"); goAuth("login"); };
   if ($("#logout")) $("#logout").onclick = out;
@@ -563,7 +574,7 @@ function termsGate(btn) {
     host.insertAdjacentHTML("afterend", `<label class="termsln"><input type="checkbox" class="terms-ck"><span>Aceito os <a href="terms.html" target="_blank">termos de uso</a> e a <a href="privacy.html" target="_blank">privacidade</a> do StampWise.</span></label>`);
     host.parentElement.querySelector(".terms-ck").onchange = (e) => { if (e.target.checked) { localStorage.setItem(TERMS_KEY, new Date().toISOString()); btn.click(); } };
   }
-  toast("Antes do primeiro envio, marque o aceite dos termos.");
+  toast("Antes de continuar, marque o aceite dos termos logo abaixo.");
   return false;
 }
 function pickFiles(files) {
@@ -738,7 +749,7 @@ function frConfira() {
     <p class="sub">${FR.read?.ocr ? "Lemos o seu CV por foto. Confira o que é fácil de errar." : items.every((x) => !x.value) ? "Não achei isto no seu CV. As empresas usam para responder você." : "Não ficou claro no seu CV. Confira antes de seguir."}</p>
     <form id="fr-confira" class="stack">${items.map((x) => `<div><label>${x.label}</label><input data-f="${x.path}" value="${esc(x.value)}" ${x.path.endsWith("email") ? 'type="email"' : x.path.endsWith("phone") ? 'type="tel" placeholder="+353 8x xxx xxxx"' : ""}>${x.why ? `<p class="tiny muted">${esc(x.why)}</p>` : ""}</div>`).join("")}
     <div class="row"><button class="btn primary lg" id="fr-ok">Tudo certo ${icon("arrow")}</button></div></form>`);
-  linkLabels(app);
+  linkLabels(app); document.title = "Confira · StampWise"; focusH1(app);
   $("#fr-confira").onsubmit = (e) => {
     e.preventDefault();
     busy($("#fr-ok"), async () => {
@@ -770,12 +781,14 @@ function frQuestion(q) {
     ${q.help ? `<p class="sub">${esc(q.help)}</p>` : ""}${q.evidence ? `<p class="frq-ev">${icon("file")} ${esc(evShort(q.evidence))}</p>` : ""}${scarce}${body}${unlock}
     <div class="row fr-foot">${i ? `<button class="btn ghost sm" id="fr-back">${icon("back")} Voltar</button>` : ""}<span class="spacer"></span>${i && n - i > 1 ? `<button class="linkbtn" id="fr-later">Ver minhas vagas agora</button>` : ""}${q.kind !== "consent" && q.key !== "visa" ? `<button class="linkbtn" id="fr-skip">Responder depois</button>` : q.kind === "consent" ? `<span class="tiny muted">Você pode mudar em Meu perfil › Respostas.</span>` : ""}</div></div>`);
   $("#fr-count").textContent = `${i + 1}/${n}`;
+  document.title = `Pergunta ${i + 1} de ${n} · StampWise`;
   const go = (v) => busy(null, async () => { await frAnswer(q, v); FR.qi++; frNext(); });
   $$(".fro").forEach((b) => (b.onclick = () => go(JSON.parse(b.dataset.v))));
   if ($("#fr-next")) { const sub = () => { const v = $("#fr-num").value.trim(); if (v) go(q.kind === "salary" ? Number(v.replace(/[^\d.]/g, "")) || v : v); }; $("#fr-next").onclick = sub; $("#fr-num").onkeydown = (e) => e.key === "Enter" && sub(); $("#fr-num").focus(); }
   if ($("#fr-skip")) $("#fr-skip").onclick = () => { FR.qi++; frNext(); };
   if ($("#fr-later")) $("#fr-later").onclick = () => { FR.qi = FR.questions.length; frNext(); };
   if ($("#fr-back")) $("#fr-back").onclick = () => { FR.qi--; frNext(); };
+  focusH1(app);
 }
 async function frAnswer(q, v) {
   const p = state.profile; p.answers ??= {};
@@ -1107,7 +1120,8 @@ function extQ(type, data = {}) {
   if (!EXT.on) return Promise.reject(new Error("Instale a extensão do StampWise para enviar sozinho."));
   if (!EXT.queue) return Promise.reject(new Error("Atualize a extensão do StampWise para a versão nova."));
   return new Promise((ok, no) => {
-    const rid = ++qRid; qWait.set(rid, ok); extPost({ type, rid, ...data });
+    // Pedido recusado pela ponte (sem clique da pessoa nesta aba): vira erro, nunca "na fila".
+    const rid = ++qRid; qWait.set(rid, (r) => (r?.blocked ? no(new Error(r.error || "Clique na página e tente de novo.")) : ok(r))); extPost({ type, rid, ...data });
     setTimeout(() => { if (qWait.delete(rid)) no(new Error("A extensão não respondeu. Recarregue a página e tente de novo.")); }, 20000);
   });
 }
@@ -1231,6 +1245,21 @@ const bindShareApp = () => import("./sem-cv.js").then((m) => m.bindShareApp(toas
 // ---------- roteador ----------
 let routeSeq = 0;
 addEventListener("unhandledrejection", (e) => { if (e.reason?.stale) e.preventDefault(); });
+// Leitor de tela e teclado: a cada tela nova, o título da aba diz onde a pessoa está e o foco vai para o título
+// da tela (antes caía no <body> e nada era anunciado). Só quando a troca veio da pessoa (hashchange ou um passo).
+const TITLE0 = document.title;
+const VIEW_TITLE = { dashboard: "Início", hoje: "Início", search: "Buscar vagas", jobs: "Vagas salvas", freelance: "Vagas salvas", pipeline: "Candidaturas", turbo: "Modo Turbo", profile: "Meu perfil", guia: "Guia Irlanda", help: "Ajuda", account: LOCAL ? "Meus dados" : "Conta", admin: "Admin", start: "Montar o perfil", novo: "Lendo seu CV", pronto: "Pronto" };
+let navFocus = false;
+function focusH1(root = $("#main") || app) {
+  if (!$("#modal").hidden) return;
+  const a = document.activeElement; if (a && a !== document.body && a.isConnected && root?.contains(a)) return; // a tela já pôs o foco num campo
+  const h = root?.querySelector("h1"); if (!h) return;
+  h.tabIndex = -1; h.focus({ preventScroll: true });
+}
+function viewDone(view) {
+  document.title = VIEW_TITLE[view] ? `${VIEW_TITLE[view]} · StampWise` : TITLE0;
+  if (navFocus) { navFocus = false; focusH1(); }
+}
 async function route() {
   if (!state.me) return;
   const seq = ++routeSeq;
@@ -1261,6 +1290,7 @@ async function route() {
     else if (view === "admin" && state.me.isAdmin) await viewAdmin();
     else location.hash = "#/dashboard";
     if (view !== "start") app.onclick = null;
+    if (seq === routeSeq) viewDone(view);
   } catch (e) { if (state.me && !e?.stale && seq === routeSeq) fail(e); else if (!e?.stale) console.warn("tela antiga:", e); }
   finally {
     clearTimeout(skel);
@@ -1276,14 +1306,31 @@ window.addEventListener("hashchange", async () => {
   if (authCtl) { authCtl.destroy(); authCtl = null; document.body.classList.remove("is-auth"); }
   $("#modal").hidden = true; document.body.style.overflow = "";
   await flushSave(); // não perde o que foi digitado no perfil
-  route(); window.scrollTo(0, 0);
+  navFocus = true; route(); window.scrollTo(0, 0);
 });
 
 const boxFile = (box) => box?.file || (box?.text && box.text.trim().length > 50 ? new File([box.text], "cv.txt", { type: "text/plain" }) : null);
 const onboardKey = () => `jp-onboarded:${state.me?.email || ""}`;
+// Vindo de uma página de vagas (vagas/*.html): ?busca=barista&onde=Dublin preenche a busca. Sai da URL na hora.
+function seoWish() {
+  const u = new URL(location.href);
+  if (!u.searchParams.has("busca") && !u.searchParams.has("onde")) return null;
+  const w = { q: (u.searchParams.get("busca") || "").trim().slice(0, 80), loc: (u.searchParams.get("onde") || "").trim().slice(0, 40) };
+  u.searchParams.delete("busca"); u.searchParams.delete("onde");
+  history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+  if (w.q) state.lastQuery = { ...(state.lastQuery || {}), job: w.q };
+  if (w.loc) state.lastLoc = w.loc;
+  return w;
+}
 async function boot() {
+  // Arquivo escolhido na cópia pré-renderizada, antes do app carregar (o botão é um <label> do input): não se perde.
+  const early = document.getElementById("lp-file");
+  let earlyReady = false; // antes da página inicial do app aparecer, o arquivo espera (lido logo abaixo)
+  const takeEarly = () => { earlyReady = true; if (early?.files?.length) pickFiles(early.files); };
+  if (early) early.onchange = () => earlyReady && pickFiles(early.files);
   app.classList.remove("prerendered"); // a cópia pronta da página inicial (para buscadores) sai de cena aqui
   const wanted = authFromHash();
+  const seo = seoWish();
   // Arquivo que chegou de fora (Compartilhar do Android, "Abrir com" no PC): vai direto para a leitura.
   const sh = await shareP;
   sh?.onIncomingFile?.((f, info) => handleIncoming(f, info));
@@ -1294,7 +1341,7 @@ async function boot() {
     if (!local.signedIn() && inbox && !wanted) local.startGuest();
     if (!local.signedIn()) {
       if (wanted) return showAuth(wanted);
-      if (!localStorage.getItem("jp-started") && (!location.hash || location.hash === "#/")) return renderLanding();
+      if (!localStorage.getItem("jp-started") && (!location.hash || location.hash === "#/")) { renderLanding(); return takeEarly(); }
       return goAuth(local.hasAccounts() ? "login" : "register");
     }
     state.me = await api("/api/me"); state.profile = await api("/api/profile");
@@ -1303,7 +1350,8 @@ async function boot() {
     try { state.me = await api("/api/me?soft"); } catch { state.me = null; }
     if (!state.me) {
       if (inbox && !wanted) { const box = await sh.takeInbox(); const f = boxFile(box); if (f) return handleIncoming(f, { source: box.source }); }
-      return wanted ? showAuth(wanted) : renderLanding();
+      if (wanted) return showAuth(wanted);
+      renderLanding(); return takeEarly();
     }
     state.profile = await api("/api/profile");
   }
@@ -1316,6 +1364,8 @@ async function boot() {
     history.replaceState(null, "", "#/novo");
     return route();
   }
+  // Perfil pronto e veio de uma página de vagas: abre a busca já rodando com o cargo e a cidade da página.
+  if (seo && !wanted && (!location.hash || location.hash === "#/") && !profileEmpty(state.profile)) { state.autoSearch = seo.q || null; history.replaceState(null, "", "#/search"); }
   if (!location.hash || location.hash === "#/" || wanted) history.replaceState(null, "", profileEmpty(state.profile) && !localStorage.getItem(onboardKey()) ? "#/start" : "#/dashboard");
   await route();
   // Versão do navegador: o piloto roda quando o app abre (no máximo 1 vez por dia).
@@ -1348,10 +1398,13 @@ async function refreshAttention(o = {}) {
   try {
     if (Number.isFinite(o?.newMatches)) attnNew = o.newMatches;
     if (!state.me || !LOCAL) return null;
-    const [{ attention, badgeCount, setBadge }, input] = [await import("./attention.js"), local.attentionInput?.()];
+    const [{ attention, badgeCount, setBadge, storageWarning }, input] = [await import("./attention.js"), local.attentionInput?.()];
     if (!input) return null;
-    const a = attention({ ...input, queue: EXT.q || null, newMatches: attnNew ?? state.me?.newJobs ?? 0 });
+    const a = attention({ ...input, queue: EXT.q ? { ...EXT.q, items: qItems() } : null, newMatches: attnNew ?? state.me?.newJobs ?? 0 });
     await setBadge(badgeCount(a));
+    // Espaço do navegador passando de 80%: avisa antes de encher (uma vez por dia), com o backup a um toque.
+    const w = storageWarning?.(local.storageUse?.(), localStorage.getItem("sw-space-warned") || "");
+    if (w) { localStorage.setItem("sw-space-warned", w.key); toast(w.text, true, { action: "Baixar backup", onAction: () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData()) }); }
     return a;
   } catch { return null; }
 }
@@ -1417,15 +1470,23 @@ const cvPrinted = (cv) => { if (!cv) return ""; const pick = (x) => (x == null ?
   return pick([cv.headline, cv.summary, cv.experience, cv.skills, cv.education, cv.projects, cv.certifications, cv.languages]); };
 const qCap = () => Math.min(30, Math.max(1, +localStorage.getItem("sw-cap") || 15));
 const qAuto = () => localStorage.getItem("sw-auto") !== "0";
-const qWaiting = () => (EXT.q?.items || []).filter((x) => ["needs_you", "needs_code", "unconfirmed", "review"].includes(x.st));
+// A fila mora na extensão: uma só por navegador, para todas as contas dele. O id do item leva a conta
+// ("<conta>:<id da candidatura>", conta = resumo do e-mail), e cada conta só vê e só sincroniza os seus.
+// Itens antigos, sem ":", continuam de quem já os via (como antes). O "key" (vaga) não muda: nunca 2 envios da mesma vaga.
+const qOwner = () => { const s = String(state.me?.email || (state.me?.guest ? "guest" : state.me?.id ?? "")); let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return h.toString(36); };
+const qid = (appId) => `${qOwner()}:${appId}`;
+const qMine = (x) => typeof x?.id === "string" && (!x.id.includes(":") || x.id.startsWith(qOwner() + ":"));
+const qAppId = (x) => +String(x?.id ?? "").slice(String(x?.id ?? "").indexOf(":") + 1);
+const qItems = () => (EXT.q?.items || []).filter(qMine);
+const qWaiting = () => qItems().filter((x) => ["needs_you", "needs_code", "unconfirmed", "review"].includes(x.st));
 // Resultado da extensão → candidaturas: "enviada" só com prova, uma vez só.
 const qSynced = new Set(JSON.parse(localStorage.getItem("sw-qsynced") || "[]"));
 let qWaitN = -1;
 async function onQueue() {
-  for (const x of EXT.q?.items || []) {
+  for (const x of qItems()) {
     if (x.st !== "sent" || qSynced.has(x.id) || !state.me) continue;
     qSynced.add(x.id); localStorage.setItem("sw-qsynced", JSON.stringify([...qSynced].slice(-500)));
-    api(`/api/applications/${x.id}`, { method: "PATCH", body: { status: "applied", auto: { st: "sent", at: x.sentAt, proof: x.proof, answers: x.answers, byUser: !!x.byUser } } }).catch(() => {});
+    api(`/api/applications/${qAppId(x)}`, { method: "PATCH", body: { status: "applied", auto: { st: "sent", at: x.sentAt, proof: x.proof, answers: x.answers, byUser: !!x.byUser } } }).catch(() => {});
   }
   if (location.hash === "#/turbo/envios") turboLive();
   const w = qWaiting().length;
@@ -1452,5 +1513,5 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
-  $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAuto, qCap, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
+  $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

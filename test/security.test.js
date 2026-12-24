@@ -143,7 +143,7 @@ test("servidor: vaga com link javascript: é gravada sem o link", async () => {
 
 test("duas abas: operação longa numa aba não apaga o que a outra gravou no meio", async () => {
   const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "stampwise-tabs-"));
-  for (const f of ["local-api.js", "attention.js", "search.js", "search-engine.js", "sample-profile.js"]) fs.copyFileSync(path.join(ROOT, "public", f), path.join(DIR, f));
+  for (const f of ["local-api.js", "lz.js", "attention.js", "search.js", "search-engine.js", "sample-profile.js"]) fs.copyFileSync(path.join(ROOT, "public", f), path.join(DIR, f));
   for (const f of fs.readdirSync(path.join(ROOT, "src")).filter((f) => f.endsWith(".js"))) fs.copyFileSync(path.join(ROOT, "src", f), path.join(DIR, f));
   const store = new Map();
   const saved = globalThis.localStorage;

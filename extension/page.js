@@ -251,6 +251,7 @@
     const { profile, pending } = await chrome.storage.local.get(["profile", "pending"]);
     state.profile = profile || null;
     state.pending = fresh(pending) && sameSite(pending) ? pending : null;
+    if (pending && !fresh(pending)) chrome.storage.local.remove("pending"); // carta e CV vencidos saem do navegador
   }
   async function start() {
     // Aba aberta pela fila de envio: quem cuida é o runner.js.

@@ -1,7 +1,7 @@
 // Tela do StampWise: Modo Turbo (escolher, preparar e enviar em lote; fila da extensão). Carregada sob demanda pelo app.js (screen("turbo")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAuto, qCap, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
+  $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAppId, qAuto, qCap, qid, qItems, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
 } from "./app.js";
 
 // Necessidades que não são resposta: levam a pessoa ao lugar certo do perfil.
@@ -242,7 +242,7 @@ async function assistItem(a, { allowOff = false } = {}) {
   const stop = gate.blockers.filter((b) => b.code !== "location" && !(allowOff && b.code === "off_field"));
   if (stop.length) return { error: stop.map((b) => b.pt).join(" "), fix: true, offOnly: stop.every((b) => b.code === "off_field") };
   const files = await applicationFiles(a, a.cv_data, L);
-  return { assist: true, item: { id: String(a.id), key, url, title: a.job?.title || "", company: a.job?.company || "", fills: [], files, assist: true, score: a.job?.match_score, posted: a.job?.posted_at || null } };
+  return { assist: true, item: { id: qid(a.id), key, url, title: a.job?.title || "", company: a.job?.company || "", fills: [], files, assist: true, score: a.job?.match_score, posted: a.job?.posted_at || null } };
 }
 async function formItem(a, { allowOff = false } = {}) {
   const ext = String(a.job?.external_id || "");
@@ -279,7 +279,7 @@ async function formItem(a, { allowOff = false } = {}) {
   if (stop.length) return { error: stop.map((b) => b.pt).join(" "), fix: true, offOnly: stop.every((b) => b.code === "off_field") };
   const files = await applicationFiles(a, a.cv_data, L);
   const warns = gate.warnings.filter((w) => ["seniority", "english_level", "letter_short", "years"].includes(w.code)).map((w) => w.pt);
-  return { warns, item: { id: String(a.id), key, url: spec.url, title: a.job?.title || "", company: a.job?.company || "", fills: res.fills, files, score: a.job?.match_score, posted: a.job?.posted_at || null } };
+  return { warns, item: { id: qid(a.id), key, url: spec.url, title: a.job?.title || "", company: a.job?.company || "", fills: res.fills, files, score: a.job?.match_score, posted: a.job?.posted_at || null } };
 }
 async function turboSend(apps) {
   turbo.batch = apps.map((a) => String(a.id));
@@ -325,7 +325,7 @@ async function turboSend(apps) {
   if (items.length) {
     try {
       const r = await extQ("q-add", { items, cap: qCap(), auto: qAuto() });
-      for (const x of r?.refused || []) { const c = $(`[data-a="${x.id}"]`); if (c) { c.className = "tcard err"; c.querySelector(".tc-st").textContent = x.why === "already_sent" ? "já enviada antes" : x.why === "company_limit" ? "já tem 2 nesta empresa no mês" : "já está na fila"; } }
+      for (const x of r?.refused || []) { const c = $(`[data-a="${qAppId(x)}"]`); if (c) { c.className = "tcard err"; c.querySelector(".tc-st").textContent = x.why === "already_sent" ? "já enviada antes" : x.why === "company_limit" ? "já tem 2 nesta empresa no mês" : "já está na fila"; } }
     } catch (e) { return fail(e); }
     toast(`${pl(items.length, "candidatura", "candidaturas")} na fila de envio.`);
     setTimeout(() => { if (location.hash.startsWith("#/turbo")) { history.replaceState(null, "", "#/turbo/envios"); turboLive(); } }, 900);
@@ -371,7 +371,7 @@ function turboLive() {
   if (!EXT.on) { box.innerHTML = MOBILE ? empty("laptop", "Os envios rodam no computador", `A fila de envio fica no Chrome do computador, com a extensão do StampWise. Abra o StampWise lá${LOCAL ? "" : " com esta mesma conta"} para acompanhar.`, `<a class="btn" href="#/pipeline">Ver candidaturas</a>`)
     : empty("bolt", "A fila de envio fica na extensão", "Instale a extensão do StampWise no Chrome para enviar as vagas que aceitam envio automático e acompanhar aqui.", `<a class="btn primary" href="#/help">Instalar a extensão</a>`); return; }
   const q = EXT.q || { items: [] };
-  const items = [...q.items].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 60);
+  const items = qItems().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 60);
   const n = (st) => items.filter((x) => st.includes(x.st)).length;
   const card = (x) => {
     const [t, ic, cls] = x.st === "review" && (x.rel || x.assist) ? ["aberta, esperando você clicar em Enviar", "eye", "q"] : Q_ST[x.st] || [x.st, "clock", "wait"];

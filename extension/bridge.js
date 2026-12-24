@@ -8,6 +8,7 @@
   // localhost só para quem desenvolve (extensão carregada da pasta). A da Chrome Web Store tem update_url e ignora localhost.
   if (M.update_url && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
   const V = M.version;
+  const GESTURE = new Set(["q-add", "q-auto", "q-resolve", "q-code", "q-pause"]);
   const post = (m) => window.postMessage({ source: "stampwise-ext", ...m }, location.origin);
   document.documentElement.dataset.stampwiseExt = V;
   chrome.runtime.sendMessage({ type: "app-here", url: location.origin + location.pathname }).catch(() => {});
@@ -25,9 +26,16 @@
     else if (d.type === "captured-ok") {
       const { captured } = await chrome.storage.local.get("captured");
       if (captured && captured.id === d.id) await chrome.storage.local.remove("captured");
-    } else if (d.type === "forget") await chrome.storage.local.remove(["profile", "pending", "captured"]);
+    } else if (d.type === "forget") await chrome.runtime.sendMessage({ type: "forget" }).catch(() => chrome.storage.local.remove(["profile", "pending", "captured"]));
     else if (/^q-/.test(d.type || "")) {
       // Fila de envio automático: o app manda as candidaturas prontas e recebe o andamento.
+      // O que pode levar a um envio só passa se a pessoa já clicou ou digitou nesta aba. Outra página do mesmo site
+      // (lizebio.github.io é dividido com outros projetos do GitHub Pages) pode abrir o app e rodar código nele,
+      // mas não consegue fingir um clique de verdade da pessoa.
+      if (GESTURE.has(d.type) && !(d.type === "q-pause" && d.paused) && !navigator.userActivation?.hasBeenActive) {
+        post({ type: "q-reply", rid: d.rid, reply: { ok: false, blocked: true, error: "A extensão só aceita este pedido depois de um clique seu na página do StampWise." } });
+        return;
+      }
       const r = await chrome.runtime.sendMessage({ ...d, source: undefined }).catch((err) => ({ ok: false, error: err.message }));
       post({ type: "q-reply", rid: d.rid, reply: r });
       if (d.type !== "q-get") pushQueue();

@@ -9,7 +9,7 @@ const SW_URL = new URL("./sw.js", import.meta.url);
 const FEED_META = new URL("./feed/meta.json", import.meta.url);
 const supported = typeof navigator !== "undefined" && "serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname));
 
-let handlers = {}, reg = null, started = false, reloading = false, touched = false, notified = null;
+let handlers = {}, reg = null, started = false, reloading = false, touched = false, notified = null, stale = false, ctl = null;
 const opened = Date.now();
 
 export function initOffline(h = {}) {
@@ -31,7 +31,19 @@ function start() {
   navigator.serviceWorker.addEventListener("message", (e) => {
     if (e.data?.type === "feed-updated") (handlers.onFeed || defaultFeed)({ count: e.data.count, added: e.data.added || 0, updated_at: e.data.updated_at });
   });
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloading) location.reload(); });
+  ctl = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloading) return location.reload();
+    const was = ctl; ctl = navigator.serviceWorker.controller;
+    if (!was) return; // 1ª instalação: esta página já é da versão que acabou de entrar
+    // Outra aba ativou a versão nova: esta ficou com o código velho. Se abrir outra tela, baixaria uma tela nova
+    // presa ao app.js velho (telas em módulos desde a rodada 5). Recarrega na próxima troca de tela, ou já, se escondida.
+    stale = true;
+    const typing = document.activeElement?.matches?.("input, textarea, select, [contenteditable]");
+    if (document.hidden && !typing) return reloadNow();
+    addEventListener("hashchange", () => reloadNow(), { once: true });
+    (handlers.onUpdate || defaultUpdate)(reloadNow);
+  });
   navigator.serviceWorker.register(SW_URL).then((r) => {
     reg = r;
     if (r.waiting && navigator.serviceWorker.controller) waiting(r.waiting);
@@ -75,6 +87,14 @@ function waiting(w) {
   const typing = document.activeElement?.matches?.("input, textarea, select, [contenteditable]");
   if (!touched && !typing && Date.now() - opened < 6000 && !sessionStorage.getItem(key)) { sessionStorage.setItem(key, "1"); return apply(); }
   (handlers.onUpdate || defaultUpdate)(apply);
+}
+// Esta aba ficou numa versão velha (outra aba atualizou o app)? app.js › screen() recarrega antes de abrir outra tela.
+export const isStale = () => stale;
+export async function reloadNow() {
+  if (reloading) return;
+  reloading = true;
+  try { await handlers.beforeReload?.(); } catch { /* recarrega mesmo assim */ }
+  location.reload();
 }
 // Grava o que falta, ativa a versão nova e recarrega uma vez.
 export async function apply() {

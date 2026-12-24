@@ -50,16 +50,27 @@
     return { fresh: fresh.map((j) => j.id), form: fresh.filter((j) => D.lane(j, index.auto) === "form").length, assist: fresh.filter((j) => D.lane(j, index.auto) === "assist").length, seen: keep };
   };
 
-  // Próximas 7h no relógio da pessoa (tzo = minutos, como Date#getTimezoneOffset).
-  D.nextAt = (now = Date.now(), tzo = new Date(now).getTimezoneOffset(), hour = D.HOUR) => {
-    const local = new Date(now - tzo * 60e3);
-    let t = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), hour) + tzo * 60e3;
-    if (t <= now) t += 864e5;
-    return t;
+  // Próximas 7h no relógio da pessoa. tzo = minutos (como Date#getTimezoneOffset) ou uma função (instante → minutos).
+  // Com a função (o padrão), a hora de verão é contada no dia certo: na madrugada da troca (fim de março e fim de
+  // outubro na Irlanda) o fuso de "agora" não é o da manhã seguinte, e o resumo sairia às 6h ou às 8h.
+  const tzAt = (t) => new Date(t).getTimezoneOffset();
+  D.nextAt = (now = Date.now(), tzo = tzAt, hour = D.HOUR) => {
+    const off = typeof tzo === "function" ? tzo : () => tzo;
+    const o = off(now), local = new Date(now - o * 60e3);
+    const at = (plus) => {
+      const base = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + plus, hour);
+      let t = base + o * 60e3;
+      const o2 = off(t);
+      if (o2 !== o) t = base + o2 * 60e3;
+      return t;
+    };
+    const t = at(0);
+    return t > now ? t : at(1);
   };
   // O navegador estava fechado às 7h: roda ao abrir, se a última rodada tem mais de 20 h.
+  // Relógio que estava adiantado e foi acertado ("last" no futuro): conta como se nunca tivesse rodado.
   D.overdue = (last, now = Date.now(), tzo = new Date(now).getTimezoneOffset()) => {
-    if (!last) return true;
+    if (!last || last > now + 3600e3) return true;
     const localHour = new Date(now - tzo * 60e3).getUTCHours();
     return now - last > 20 * 3600e3 && localHour >= D.HOUR;
   };

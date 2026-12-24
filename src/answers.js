@@ -2,7 +2,7 @@
 // Regra: só responde o que o perfil prova. Sem prova → null (a vaga vai para “precisa de você”).
 // O lado do formulário (nome, contato, visto, salário, aviso prévio, consentimentos, EEO, idiomas, formação, empregador atual)
 // é do preenchimento automático; aqui ficam texto livre (por que nós, conte, descreva) e sim/não de experiência e anos.
-import { TERM, FAMILY_NOUN, isPortuguese } from "./lexicon.js";
+import { TERM, FAMILY_NOUN, PT_TITLES, isPortuguese } from "./lexicon.js";
 import { indexProfile, analyzeJob, findTerms, evidenceOf, familyOf, titleSim, yearsIn, normaliseBullet, startsWithVerb, hasNumber, roleSpan, lintText, verifyClaims, lower, words, normaliseText, humanise, hashStr } from "./jobtext.js";
 import { letterParts } from "./heuristic.js";
 
@@ -68,18 +68,20 @@ function proofsFor(P, profile, ids, fam) {
   const spans = (profile.experience || []).map((e) => roleSpan(e));
   let ev = [];
   for (const id of ids) ev.push(...(P.terms.get(id) || []).filter((e) => e.kind === "bullet" || e.kind === "hidden"));
+  // Sem competência citada: o cargo da mesma família vem antes do parecido (CS antes de suporte para vaga de CS).
   if (!ids.length && fam) for (const r of P.roles) if (titleSim(fam, r.fam) >= 0.6) {
-    const e = profile.experience[r.i];
-    [...(e.bullets || []), ...(e.hidden || [])].forEach((b) => ev.push({ text: b, role: r.i, kind: "bullet", recency: r.recency }));
+    const e = profile.experience[r.i], sim = titleSim(fam, r.fam) >= 1 ? 1 : 0;
+    [...(e.bullets || []), ...(e.hidden || [])].forEach((b) => ev.push({ text: b, role: r.i, kind: "bullet", recency: r.recency, sim }));
   }
-  ev = ev.filter((e) => !isPortuguese(e.text)).sort((a, b) => b.recency - a.recency || (hasNumber(b.text) ? 1 : 0) - (hasNumber(a.text) ? 1 : 0));
+  ev = ev.filter((e) => !isPortuguese(e.text)).sort((a, b) => (b.sim || 0) - (a.sim || 0) || b.recency - a.recency || (hasNumber(b.text) ? 1 : 0) - (hasNumber(a.text) ? 1 : 0));
   const out = [], seen = new Set();
   for (const e of ev) {
     if (seen.has(e.text)) continue;
     const c = clauseOf(e.text, spans[e.role]?.current);
     if (!c) continue;
     seen.add(e.text);
-    out.push({ clause: c, role: e.role, company: String(profile.experience[e.role]?.company || "").replace(/\s*\(.*\)\s*$/, "").trim() });
+    // "3fe Coffee, Grand Canal Dock" → "3fe Coffee": o bairro não cabe numa resposta curta.
+    out.push({ clause: c, role: e.role, company: String(profile.experience[e.role]?.company || "").replace(/\s*\(.*\)\s*$/, "").split(/,\s*/)[0].trim() });
     if (out.length >= 2) break;
   }
   return out;
@@ -142,7 +144,7 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
     }
     case "years_yesno": case "years_number": {
       const ids = subjectTerms(cls.subject).filter((id) => !(/customer[- ]facing|client[- ]facing/.test(cls.subject) && id === "customer_service"));
-      const fam = familyOf(cls.subject) || (/relevant|similar|this (role|position)|customer[- ]facing/.test(cls.subject) ? A?.family : null) || null;
+      const fam = familyOf(cls.subject) || (/relevant|similar|same|this (type of |kind of )?(role|position|job|work)|customer[- ]facing/.test(cls.subject) ? A?.family : null) || null;
       const facing = /customer[- ]facing|client[- ]facing|customer service|dealing with (customers|the public)/.test(cls.subject);
       const y = facing ? yearsIn(P, { fams: ["cs", "support", "sales", "hosp_front", "retail", "office", "security"] }) : ids.length ? yearsIn(P, { termId: ids[0] }) : fam ? yearsIn(P, { fam, strict: !/relevant|similar/.test(cls.subject) }) : yearsIn(P, {});
       const total = yearsIn(P, {});
@@ -160,7 +162,8 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
     case "experience_yesno": {
       const ids = subjectTerms(cls.subject);
       if (!ids.length) {
-        const fam = familyOf(cls.subject);
+        // "Experience in a similar role?": o mesmo tipo de cargo da vaga já feito (barista → barista). Sem isso, fica para a pessoa.
+        const fam = familyOf(cls.subject) || (/similar|same|this (type of )?(role|position|job)|relevant/.test(cls.subject) ? A?.family : null);
         if (fam && P.roles.some((r) => r.fam === fam)) return choice ? out(pickOption(options, "yes"), "profile", "medium") : out("Yes", "profile", "medium");
         return null;
       }
@@ -178,10 +181,12 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
         // Sem competência do anúncio com prova, mas a pessoa já faz (ou fez) o mesmo tipo de trabalho: responde com esse fato.
         const fp = A?.family ? proofsFor(P, p, [], A.family) : [];
         if (!fp.length) return null;
-        const f = fp[0], e = p.experience?.[f.role] || {}, role = String(e.role || "").trim();
-        if (!role || isPortuguese(role)) return null;
+        const f = fp[0], e = p.experience?.[f.role] || {}, role0 = String(e.role || "").trim();
+        // Cargo em português ("Auxiliar de cozinha"): usa o equivalente irlandês, como no CV.
+        const role = isPortuguese(role0) ? (PT_TITLES.find(([re]) => re.test(role0))?.[1]?.[0] || "") : role0;
+        if (!role) return null;
         // Só quando o cargo é mesmo o mesmo tipo (palavra do título em comum): recepcionista → "Receptionist", não → "Programme Coordinator".
-        const GEN = /^(senior|junior|lead|head|staff|assistant|associate|specialist|officer|executive|manager|team|member|general|operative|worker|expert|of|and|the|for|de|la|le)$/i;
+        const GEN = /^(senior|junior|lead|head|staff|assistant|associate|specialist|officer|executive|manager|team|member|general|operative|worker|expert|customer|client|service|services|business|operations|account|accounts|of|and|the|for|de|la|le)$/i;
         const jw = words(lower(A.cleanTitle || job.title || ""));
         if (!words(lower(role)).some((w) => w.length > 2 && !GEN.test(w) && jw.includes(w))) return null;
         const cur = roleSpan(e).current, art = /^[aeiou]/i.test(role) ? "an" : "a";
@@ -194,14 +199,14 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
         return out(safe(fit([s1, s2, s3].filter(Boolean).join(" "), cls, q)), "profile", "medium");
       }
       const [a, b] = L.proofs;
-      const co = String(p.experience?.[a.role]?.company || "").replace(/\s*\(.*\)\s*$/, "").trim();
+      const co = String(p.experience?.[a.role]?.company || "").replace(/\s*\(.*\)\s*$/, "").split(/,\s*/)[0].trim();
       const role = String(p.experience?.[a.role]?.role || "").trim();
       const v = (salt, n) => hashStr(`${lower(p.personal?.email || p.personal?.name || "")}|${job.external_id || job.id || job.title}|${salt}`) % n;
       const two = b && b.term.id !== a.term.id;
       // "hospitality experience" vira "hospitality": "The role centres on hospitality experience" soa errado.
       const ph = (t) => t.phrase.replace(/\s+experience$/i, "");
       const what = `${ph(a.term)}${two ? ` and ${ph(b.term)}` : ""}`;
-      const where = co ? (a.current ? `my current job at ${co}` : `my work at ${co}`) : role && !isPortuguese(role) ? `my work as ${/^[aeio]/i.test(role) ? "an" : "a"} ${lower(role)}` : "my recent work";
+      const where = co ? (a.current ? `my current job at ${co}` : a.role === 0 ? `my last job at ${co}` : `my work at ${co}`) : role && !isPortuguese(role) ? `my work as ${/^[aeio]/i.test(role) ? "an" : "a"} ${lower(role)}` : "my recent work";
       const s1 = [
         `The role centres on ${what}, which ${two ? "are" : "is"} ${a.current ? "a big part of " : "what I did in "}${where}.`,
         `Most of this job is about ${what}, and that is ${a.current ? "what I do every day in" : "what I did in"} ${where}.`,
@@ -224,7 +229,7 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
       const y = facing ? yearsIn(P, { fams: ["cs", "support", "sales", "hosp_front", "retail", "office", "security"] }) : ids.length ? yearsIn(P, { termId: ids[0] }) : yearsIn(P, { fam, strict: true });
       const N = y.exact ? Math.floor(y.years) : 0;
       const area = ids.length ? TERM[ids[0]].phrase : FAMILY_NOUN[fam] ? lower(FAMILY_NOUN[fam]) : "this area";
-      const s0 = cls.kind === "experience_text" && N >= 1 ? `I have ${N} year${N > 1 ? "s" : ""} of experience with ${area}.` : "";
+      const s0 = cls.kind === "experience_text" && N >= 1 ? `I have ${N} year${N > 1 ? "s" : ""} of experience ${ids.length && !["domain", "cert"].includes(TERM[ids[0]].kind) ? "with" : "in"} ${area}.` : "";
       const [a, b] = proofs;
       const s1 = a.company ? `At ${a.company}, I ${a.clause}.` : `I ${a.clause}.`;
       const s2 = b ? `I also ${b.clause}${b.company && b.company !== a.company ? ` at ${b.company}` : ""}.` : "";

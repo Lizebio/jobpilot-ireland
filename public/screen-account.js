@@ -67,7 +67,7 @@ async function viewAccount() {
   if (LOCAL) {
     app.addEventListener("click", function guestAct(e) {
       if (e.target.closest("#gsave")) { localStorage.setItem("jp-started", "1"); goAuth("register"); }
-      if (e.target.closest("#gwipe") && confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { local.wipe(); state.me = null; state.profile = null; location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); }
+      if (e.target.closest("#gwipe") && confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { const gone = state.me?.email || ""; local.wipe(); import("./safe.js").then((m) => m.wipeLeftovers(gone, { othersLeft: local.hasAccounts() })).catch(() => {}); state.me = null; state.profile = null; location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); }
       if (!$("#guestcard")) app.removeEventListener("click", guestAct);
     });
     layout("account", `<div class="pagehead"><div><span class="eyebrow">Meus dados</span><h1 class="mt-6">Seus dados ficam neste navegador.</h1>
@@ -102,7 +102,7 @@ async function viewAccount() {
       catch (x) { fail(x); }
     };
     wireAlerts(viewAccount);
-    $("#wipe").onclick = async () => { if (confirm("Apagar sua conta e TODOS os dados dela deste navegador? Não dá para desfazer.")) { local.wipe(); localStorage.removeItem(onboardKey()); state.me = null; state.profile = null; toast("Conta e dados apagados"); goAuth("register"); } };
+    $("#wipe").onclick = async () => { if (confirm("Apagar sua conta e TODOS os dados dela deste navegador? Não dá para desfazer.")) { const gone = state.me?.email || ""; local.wipe(); import("./safe.js").then((m) => m.wipeLeftovers(gone, { othersLeft: local.hasAccounts() })).catch(() => {}); localStorage.removeItem(onboardKey()); state.me = null; state.profile = null; toast("Conta e dados apagados"); goAuth("register"); } };
     return;
   }
   const [me, gs] = await Promise.all([api("/api/me"), api("/api/stats").catch(() => null)]);

@@ -25,7 +25,7 @@ async function viewJobs(kind = "job") {
   layout("jobs", `<div class="pagehead"><div><span class="eyebrow">Vagas salvas</span><h1 class="mt-6">${jobs.length ? pl(jobs.length, "vaga guardada", "vagas guardadas") : "Suas vagas guardadas."}</h1>
       <p class="sub">${jobs.length ? "Todas as vagas das suas buscas ficam aqui. Escolha as melhores e prepare o CV." : "As vagas que você buscar ou colar ficam aqui, para escolher com calma."}</p></div>
     <div class="row">${LOCAL ? "" : `<button class="btn" id="addlink">${icon("link")} Colar link</button>`}<button class="btn" id="addman">${icon("paste")} Colar vaga</button></div></div>
-  ${jobs.length ? `<div class="card row px-14 py-12" id="filters"><div class="flex-2 minw-180"><input id="fq" placeholder="Filtrar por cargo ou empresa" value="${esc(f.q)}"></div>
+  ${jobs.length ? `<div class="card row px-14 py-12" id="filters"><div class="flex-2 minw-180"><input id="fq" placeholder="Filtrar por cargo ou empresa" aria-label="Filtrar por cargo ou empresa" value="${esc(f.q)}"></div>
     <label class="check">Encaixe mínimo <select id="fmin" class="w-auto px-10 py-6">${[0, 40, 60, 70, 80].map((v) => `<option value="${v}" ${f.min == v ? "selected" : ""}>${v}%</option>`).join("")}</select></label>
     <label class="check"><input type="checkbox" id="fnew" ${f.onlyNew ? "checked" : ""}> Só as que ainda não preparei</label>
     <label class="check"><input type="checkbox" id="fvisa" ${f.visa ? "checked" : ""}> Esconder as que exigem permissão de trabalho</label></div>` : ""}

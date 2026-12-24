@@ -71,8 +71,8 @@ export function cleanTitle(title, company = "") {
     if (!x || PLACE.test(x) || /\d+\s*h(ours|rs)?\b|\/\s*week|per week|part[- ]time|full[- ]time|\bftc\b|speaking|english|german|french|dutch|italian|spanish|polish/i.test(x)) continue;
     keep += (/,/.test(parts[i]) ? ", " : " - ") + x;
   }
-  t = keep.replace(/\s+(\d|I{1,3}|IV)$/, "").replace(/\s+/g, " ").replace(/[-–,\s]+$/, "").trim();
-  if (t === t.toUpperCase() && /[A-Z]{3}/.test(t)) t = t.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Qa|It|Hr|Ui|Ux|Gpos|Pos)\b/g, (w) => w.toUpperCase());
+  t = keep.replace(/(\w)\s*\/\s+(?=\w)|(\w)\s+\/\s*(?=\w)/g, "$1$2 / ").replace(/\s+(\d|I{1,3}|IV)$/, "").replace(/\s+/g, " ").replace(/[-–,\s]+$/, "").trim();
+  if (t === t.toUpperCase() && /[A-Z]{3}/.test(t)) t = t.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Qa|It|Hr|Ui|Ux|Gpos|Pos|Foh|Boh|Hca|Csm|Ap|Ar|Hgv|Psa|Sme|Emea|Uki|Ie|Uk|Eu|Pa|Ea|Cnc|Hse|Qhse|Ehs|Gm|Ceo|Cfo|Cto|Coo|Vp)\b/g, (w) => w.toUpperCase());
   return t.replace(/^\w/, (c) => c.toUpperCase());
 }
 export function familyOf(title) {
@@ -574,7 +574,7 @@ export function verifyClaims(output, profile, { job = null, allowNumbers = [], P
     // Números que são parte de nomes (Stamp 1G, B2, C1) ou da linha fixa de autorização de trabalho não são “fatos”.
     // Distrito postal ("Dublin 2", "D02", "Dublin 6W") também não é fato.
     const sn = s.replace(/\bstamp\s*\d+[a-z]?\b/gi, " ").replace(/up to (20|40) hours/gi, " ").replace(/\b(dublin|cork)\s+\d{1,2}w?\b|\bD\d{2}\b/gi, " ");
-    for (const raw of sn.match(/(?<![A-Za-z])\d[\d,.]*/g) || []) {
+    for (const raw of sn.match(/(?<![A-Za-z\d])\d[\d,.]*/g) || []) { // "p99" é nome de métrica, não o número 9
       const n = raw.replace(/[,.]$/, "").replace(/,/g, "");
       // “N years' experience”: vale se o perfil tem pelo menos N anos somados.
       if (new RegExp(`(^|\\D)${escRe(n)}\\+?\\s*years?`).test(sn) && Number(n) <= (totalYears ??= yearsIn(P, {}).years) + 0.5) continue;
@@ -587,12 +587,17 @@ export function verifyClaims(output, profile, { job = null, allowNumbers = [], P
     for (const [id] of found) {
       const t = TERM[id];
       if (t.kind === "soft") continue;
+      // Área que os próprios cargos provam ("5 years in hospitality roles" para barista e garçom) não é competência inventada.
+      if (t.kind === "domain" && (t.fams || []).some((f) => P.families.has(f) && P.roles.some((r) => r.fam === f))) continue;
       if (!P.terms.has(id) && !/\b(role|you|your|the ad|this job|position)\b/i.test(s)) issues.push({ kind: t.kind === "lang" ? "language" : "skill", token: t.label, sentence: s });
     }
     const caps = s.match(/(?<=\S\s+)[A-Z][\w&.'-]*(\s+[A-Z][\w&.'-]*)*/g) || [];
+    // Cargo em português traduzido ("Auxiliar de cozinha" → "Kitchen Assistant") e nomes do anúncio sem vírgula ("Brown Thomas, Cork" → "Brown Thomas Cork").
+    const ptRoles = (profile?.experience || []).filter((e) => isPortuguese(String(e.role || "").trim())).flatMap((e) => PT_TITLES.find(([re]) => re.test(String(e.role).trim()))?.[1] || []).map(lower).join(" | ");
+    const jobFlat = jobText.replace(/[,()]/g, " ").replace(/\s+/g, " ");
     for (const c of caps) {
       const k = lower(c).replace(/['’](m|s|d|ll|ve|re|t)$/, "").replace(/[.'’-]+$/, "").trim();
-      if (!k || /^i('|’)/.test(lower(c)) || termWords.includes(k) || COMMON_CAPS.has(k) || k.split(/\s+/).every((w) => COMMON_CAPS.has(w)) || P.corpus.includes(k) || jobText.includes(k) || TAXONOMY.some((t) => lower(t.label) === k)) continue;
+      if (!k || /^i('|’)/.test(lower(c)) || termWords.includes(k) || COMMON_CAPS.has(k) || k.split(/\s+/).every((w) => COMMON_CAPS.has(w)) || P.corpus.includes(k) || jobText.includes(k) || (k.length > 3 && jobFlat.includes(k)) || (ptRoles && ptRoles.includes(k)) || TAXONOMY.some((t) => lower(t.label) === k)) continue;
       issues.push({ kind: "org", token: c.replace(/[.'’-]+$/, ""), sentence: s });
     }
     const asRole = s.match(/\bwork(?:ed)? as (?:a |an )?([A-Za-z][\w &/-]+?)(?= at\b| in\b|[,.]|$)/i);

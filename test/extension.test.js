@@ -42,7 +42,7 @@ test("PDF do navegador: CV e carta com texto de verdade, acentos e várias pági
 test("extensão 1.4.0: localhost só na extensão carregada da pasta (a da loja ignora)", async () => {
   const vm = await import("node:vm");
   const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
-  assert.equal(m.version, "1.4.0");
+  assert.equal(m.version, "1.4.1");
   assert.deepEqual(m.permissions, ["storage", "activeTab", "scripting", "alarms", "notifications"], "1.4.0: só notifications de novo (justificada na loja)");
   assert.ok(!m.host_permissions, "nenhum host novo: o feed vem do próprio site (GitHub Pages aceita qualquer origem)");
   const code = fs.readFileSync("extension/bridge.js", "utf8");

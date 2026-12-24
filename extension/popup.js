@@ -25,4 +25,4 @@ $("cap").onclick = async () => {
   else say(r?.error || "Não encontramos uma vaga nesta página.", true);
 };
 $("app").onclick = async () => { await chrome.runtime.sendMessage({ type: "open-app" }); window.close(); };
-$("forget").onclick = async (e) => { e.preventDefault(); await chrome.storage.local.remove(["profile", "pending", "captured"]); $("who").textContent = "Perfil apagado desta extensão."; };
+$("forget").onclick = async (e) => { e.preventDefault(); const r = await chrome.runtime.sendMessage({ type: "forget" }).catch(() => null); if (!r?.ok) await chrome.storage.local.remove(["profile", "pending", "captured"]); $("who").textContent = "Perfil, fila e resumo apagados desta extensão."; };

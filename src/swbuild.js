@@ -6,7 +6,8 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 // Fora do pacote offline: o feed (cache próprio), o leitor de PDF (só quando usado), downloads e arquivos para robôs.
-const SKIP = [/^feed\//, /^vendor\//, /\.zip$/, /^og\.png$/, /^robots\.txt$/, /^sitemap\.xml$/, /^\.nojekyll$/, /LICENSE/i, /^sw\.js$/, /\.map$/, /(^|\/)\./];
+// vagas/ e guia/ são páginas para buscadores, refeitas todo dia (scripts/seo-pages.mjs): não podem mudar a versão do app.
+const SKIP = [/^feed\//, /^vendor\//, /^vagas\//, /^guia\//, /^seo\.css$/, /\.zip$/, /^og\.png$/, /^robots\.txt$/, /^sitemap\.xml$/, /^\.nojekyll$/, /LICENSE/i, /^sw\.js$/, /\.map$/, /(^|\/)\./];
 
 export async function listFiles(dir, base = dir) {
   const out = [];

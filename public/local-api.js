@@ -68,9 +68,26 @@ const isQuota = (e) => e?.name === "QuotaExceededError" || e?.name === "NS_ERROR
 function put(key, value) {
   try { localStorage.setItem(key, value); }
   catch (e) {
-    if (isQuota(e)) throw Object.assign(err("O espaço deste navegador acabou. Baixe um backup em Meus dados e apague vagas antigas.", 507), { quota: true });
+    if (isQuota(e)) {
+      // Guarda o limite real deste navegador (o que já estava ocupado + o que não coube) para o aviso de espaço.
+      // O limite fica entre o que já cabia e o que não coube: guarda o meio (só quando a diferença é pequena).
+      try { const had = usedChars(), at = had - (localStorage.getItem(key)?.length || 0) + value.length; if (at - had < 2e5) localStorage.setItem(QUOTA_KEY, String(Math.max(1e5, Math.round((had + at) / 2)))); } catch { /* cheio até para isso */ }
+      throw Object.assign(err("O espaço deste navegador acabou. Baixe um backup em Meus dados e apague vagas antigas.", 507), { quota: true });
+    }
     throw e;
   }
+}
+// ---------- espaço ----------
+// O localStorage aceita ~5 M de caracteres no Chrome/Edge/Firefox e ~2,5 M no Safari e em todo navegador do iPhone
+// (WebKit conta 2 bytes por caractere). Medido (rodada 6): 300 candidaturas reais = 3,6 M caracteres sem compactar.
+const QUOTA_KEY = "stampwise-quota";
+const usedChars = () => { let n = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || "").length; } } catch { /* sem acesso */ } return n; };
+const webkit = () => { const ua = globalThis.navigator?.userAgent || ""; return /iPhone|iPad|iPod/.test(ua) || (/AppleWebKit/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Android/.test(ua)); };
+export function storageUse() {
+  const learned = Number(localStorage.getItem(QUOTA_KEY)) || 0;
+  const limit = learned > 0 ? learned : webkit() ? 2.5e6 : 5e6, used = usedChars();
+  const pct = Math.min(100, Math.round((used / limit) * 100));
+  return { used, limit, pct, level: pct >= 90 ? "full" : pct >= 80 ? "high" : "ok", packed: !!db?.packed };
 }
 const setAccounts = (a) => put(ACCOUNTS, JSON.stringify(a));
 // Cada aba fica presa à conta com que abriu (ou entrou). Se outra aba entrar com outra conta,
@@ -120,21 +137,86 @@ export const hasLegacyData = () => Boolean(localStorage.getItem(KEY));
 // sobre os dados novos em vez de apagar o que a outra aba fez.
 let lastRaw = null;
 const STALE = Symbol("stale");
+// Lido por último (ou gravado) por esta aba: se o que está guardado não mudou, não lê tudo de novo.
+// Uma rota que falha no meio descarta essa cópia (forget) para não sobrar mudança pela metade.
+let cacheRaw = null, cacheDb = null;
+const forget = () => { cacheRaw = null; cacheDb = null; };
 function load() {
   const raw = localStorage.getItem(dataKey());
   lastRaw = raw;
-  try { const d = JSON.parse(raw); if (d?.profile) return d; } catch { /* dados corrompidos: recomeça */ }
+  if (raw !== null && raw === cacheRaw && cacheDb) return cacheDb;
+  let d = null;
+  try { d = JSON.parse(raw); } catch { /* dados corrompidos: recomeça */ }
+  // unpackDb pode pedir para tentar de novo (lz.js ainda baixando): esse erro sobe, nunca vira "dados vazios".
+  if (d?.profile) { const out = unpackDb(d); cacheRaw = raw; return (cacheDb = out); }
+  forget();
   return { profile: emptyProfile(), jobs: [], applications: [], events: [], seq: 1 };
 }
+// ---------- compactação sem perda ----------
+// Passando de PACK_AT caracteres, os textos grandes (descrição da vaga, CV, carta, preparação de entrevista) são
+// gravados comprimidos (public/lz.js, ~1/3 do tamanho). Na memória e no backup tudo continua em texto puro.
+// Uma vez compactado, continua compactado (db.packed). Memória das conversões: cada texto é comprimido 1 vez por aba.
+const PACK_AT = 1e6, PACK_MIN = 200, Z = "\u0001z";
+const JOB_FIELDS = ["description", "match_data"], APP_FIELDS = ["cv_data", "cover_letter", "prep", "iv"];
+const zMemo = new Map(), unzMemo = new Map();
+// public/lz.js só baixa para quem tem dados compactados (quase ninguém na 1ª visita: test/platform-budget.test.js).
+let LZ = null, lzP = null;
+const ensureLz = () => (LZ ? Promise.resolve(LZ) : (lzP ||= import("./lz.js").then((m) => (LZ = m), (e) => { lzP = null; throw e; })));
+const looksPacked = (key) => !LZ && (localStorage.getItem(key) || "").includes('"packed":true');
+const memo = (m, k, v) => { if (m.size > 6000) m.clear(); m.set(k, v); };
+function zip(v) {
+  if (v == null) return v;
+  const str = typeof v === "string" ? v : JSON.stringify(v), obj = typeof v !== "string";
+  if (str.length < PACK_MIN || (!obj && str.startsWith(Z))) return v;
+  const key = (obj ? "o" : "s") + str;
+  let p = zMemo.get(key);
+  if (p === undefined) { p = Z + (obj ? "o" : "s") + LZ.lzPack(str); memo(zMemo, key, p); memo(unzMemo, p, key); }
+  return p;
+}
+function unzip(v) {
+  if (typeof v !== "string" || !v.startsWith(Z)) return v;
+  let key = unzMemo.get(v);
+  if (key === undefined) {
+    const str = LZ.lzUnpack(v.slice(Z.length + 1));
+    if (str == null) return null; // estragado: melhor vazio que texto ilegível
+    key = v[Z.length] + str; memo(unzMemo, v, key); memo(zMemo, key, v);
+  }
+  if (key[0] === "s") return key.slice(1);
+  try { return JSON.parse(key.slice(1)); } catch { return null; }
+}
+const mapFields = (row, fields, fn) => { if (!row || typeof row !== "object") return row; const out = { ...row }; for (const f of fields) if (f in out) out[f] = fn(out[f]); return out; };
+function packDb(d) {
+  return { ...d, jobs: (d.jobs || []).map((j) => mapFields(j, JOB_FIELDS, zip)), applications: (d.applications || []).map((a) => mapFields(a, APP_FIELDS, zip)) };
+}
+function unpackDb(d) {
+  if (!d.packed) return d;
+  if (!LZ) { ensureLz().catch(() => {}); throw err("Carregando seus dados. Tente de novo em um instante.", 503); }
+  d.jobs = (d.jobs || []).map((j) => mapFields(j, JOB_FIELDS, unzip));
+  d.applications = (d.applications || []).map((a) => mapFields(a, APP_FIELDS, unzip));
+  return d;
+}
+function serialize(d) {
+  if (!d.packed) {
+    const raw = JSON.stringify(d);
+    if (raw.length > PACK_AT * 0.7 && !LZ) ensureLz().catch(() => {}); // perto do limite: o compactador já fica pronto
+    if (raw.length < PACK_AT) return raw;
+    if (!LZ) { ensureLz().catch(() => {}); return raw; } // compacta na próxima gravação
+    d.packed = true;
+  }
+  return JSON.stringify(packDb(d));
+}
+if (looksPacked(dataKey())) await ensureLz();
 let db = load();
+// Grava só se algo mudou: antes, cada clique (até um GET) reescrevia tudo (3,6 MB com 300 candidaturas).
 const save = (force = false) => {
   if (!session()) return;
   const c = sessionConflict();
   if (c) throw conflictErr(c);
-  if (!force && localStorage.getItem(dataKey()) !== lastRaw) throw Object.assign(err("Outra aba mudou seus dados. Tente de novo.", 409), { [STALE]: true });
-  const raw = JSON.stringify(db);
-  put(dataKey(), raw);
-  lastRaw = raw;
+  const cur = localStorage.getItem(dataKey());
+  if (!force && cur !== lastRaw) throw Object.assign(err("Outra aba mudou seus dados. Tente de novo.", 409), { [STALE]: true });
+  const raw = serialize(db);
+  if (raw !== cur) put(dataKey(), raw);
+  lastRaw = raw; cacheRaw = raw; cacheDb = db;
 };
 
 async function register(b) {
@@ -165,6 +247,7 @@ async function register(b) {
 async function login(b) {
   const email = normEmail(b?.email), acc = accounts()[email];
   if (!acc || (await hashPw(String(b?.password || ""), acc.salt)) !== acc.hash) throw err("E-mail ou senha incorretos", 401);
+  if (looksPacked(dataKey(email))) await ensureLz();
   localStorage.setItem(SESSION, email); tabEmail = email;
   db = load();
   persistStorage();
@@ -183,12 +266,22 @@ export function removeAccount(email) {
 const nextId = () => db.seq++;
 const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
-export const exportData = () => JSON.stringify(db, null, 1);
+// Backup: sempre o que está gravado agora (outra aba pode ter mudado), em texto puro, sem a marca de compactação.
+export const exportData = () => { db = load(); const { packed, ...plain } = db; return JSON.stringify(plain, null, 1); };
 export function wipe() { const e = session(); if (e) removeAccount(e); else { localStorage.removeItem(KEY); db = load(); } }
 export function importData(text) {
-  const d = JSON.parse(text);
-  if (!d?.profile || !Array.isArray(d.jobs)) throw err("Arquivo de backup inválido");
-  db = d; save(true);
+  let d;
+  try { d = typeof text === "string" ? JSON.parse(text) : text; } catch { throw err("Arquivo de backup inválido"); }
+  if (!d?.profile || typeof d.profile !== "object" || !Array.isArray(d.jobs)) throw err("Arquivo de backup inválido");
+  // Backup antigo ou cortado: completa o que falta e acerta o contador de ids (id repetido misturaria candidaturas).
+  d.applications = Array.isArray(d.applications) ? d.applications.filter((a) => a && typeof a === "object") : [];
+  d.events = Array.isArray(d.events) ? d.events.filter((e) => e && typeof e === "object") : [];
+  d.jobs = d.jobs.filter((j) => j && typeof j === "object");
+  const ids = [...d.jobs, ...d.applications, ...d.events].map((x) => Number(x.id)).filter(Number.isFinite);
+  d.seq = Math.max(Number(d.seq) || 1, ...ids.map((i) => i + 1), 1);
+  const prev = db;
+  db = unpackDb(d); delete db.packed; // cópia crua do localStorage também serve
+  try { save(true); } catch (e) { db = prev; throw e; }
 }
 
 const appOf = (jobId) => db.applications.find((a) => a.job_id === jobId);
@@ -269,10 +362,11 @@ function followupDue(a) {
 }
 function autoGhost() {
   const limit = Date.now() - GHOST_DAYS * 864e5;
+  let changed = false;
   for (const a of db.applications) if (a.status === "applied" && a.applied_at && new Date(a.applied_at) < limit) {
-    a.status = "ghosted"; a.updated_at = now(); logEvent(a.id, "status", `Sem resposta após ${GHOST_DAYS} dias → ghosted`);
+    a.status = "ghosted"; a.updated_at = now(); logEvent(a.id, "status", `Sem resposta após ${GHOST_DAYS} dias → ghosted`); changed = true;
   }
-  save();
+  if (changed) save();
 }
 // Piloto automático (versão do navegador): roda quando o app é aberto, no máximo 1 vez por dia.
 function autopilotOf() {
@@ -481,21 +575,24 @@ const routes = [
 export async function localApi(path, { method = "GET", body } = {}) {
   for (let attempt = 0; ; attempt++) {
     try { return await callRoute(path, method, body); }
-    catch (e) { if (!e?.[STALE] || attempt >= 3) throw e; } // outra aba gravou no meio: refaz com os dados novos
+    catch (e) { forget(); if (!e?.[STALE] || attempt >= 3) throw e; } // outra aba gravou no meio: refaz com os dados novos
   }
 }
 async function callRoute(path, method, body) {
+  if (looksPacked(dataKey()) || (lzP && !LZ)) await ensureLz().catch(() => {}); // compactador pedido: espera chegar
   db = load(); // outra aba pode ter alterado
+  if (body && typeof body === "object") body = structuredClone(body); // o app pode mexer no objeto depois: não vaza para os dados
   const open = path.startsWith("/api/auth/") || path === "/api/config";
   if (!open) { const c = sessionConflict(); if (c) { if (c === "out") tabEmail = null; throw conflictErr(c); } }
   if (!open && !session()) throw err("Entre na sua conta", 401);
   for (const [m, re, fn] of routes) {
     const match = m === method && path.match(re);
-    if (match) { if (!LIGHT.test(path)) await engineReady(); const out = await fn(body, match); if (!open) save(); return structuredClone(out); }
+    // GET não muda nada (autoGhost grava sozinho quando muda): não regrava os dados a cada leitura.
+    if (match) { if (!LIGHT.test(path)) await engineReady(); const out = await fn(body, match); if (!open && method !== "GET") save(); return structuredClone(out); }
   }
   throw err(`Rota não disponível na versão estática: ${method} ${path}`, 404);
 }
-export const getApplication = (id) => { db = load(); return { app: detail(id), profile: db.profile }; };
+export const getApplication = (id) => { db = load(); return structuredClone({ app: detail(id), profile: db.profile }); };
 // Para public/attention.js (número no ícone do app): só status e datas, sem texto de CV.
 export const attentionInput = () => {
   if (!session()) return null;

@@ -649,6 +649,11 @@ th { color: var(--ink-3); font-weight: 500; font-size: var(--t-xs); font-family:
 .price li { display: flex; gap: 10px; font-size: var(--t-base); }
 .price li .i { color: var(--moss); margin-top: 2px; }
 .faq.lp-sec { max-width: 780px; margin: 0 auto; }
+/* Links para as páginas de vagas por área e cidade (só na versão do navegador). */
+.lp-links-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s5); margin-top: var(--s5); }
+.lp-links-cols h3 { font-size: var(--t-lg); margin: 0 0 var(--s2); }
+.lp-links-cols ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.lp-links-cols a { display: inline-flex; align-items: center; min-height: 36px; color: var(--moss-ink); text-underline-offset: 3px; }
 .final { margin: 72px 0 40px; background: var(--forest-2); color: var(--on-forest); border-radius: 28px; padding: clamp(32px, 6vw, 64px); text-align: center; }
 .final h2 { font-size: var(--t-3xl); letter-spacing: -.035em; line-height: 1.04; max-width: 18ch; margin: 0 auto 14px; }
 .final p { color: var(--on-forest-2); font-size: var(--t-lg); margin: 0 0 26px; }
@@ -809,7 +814,9 @@ body.app-enter .shell, body.app-enter #app > .wizard { animation: fade .3s; }
 .fr-opts { display: grid; gap: 10px; }
 .fr-opts.grid2 { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .fro { text-align: left; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); border-radius: var(--r); padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; font: inherit; transition: border-color .15s, transform .15s; }
-.fro:hover, .fro:focus-visible { border-color: var(--moss); transform: translateY(-1px); }
+/* Só com mouse: no celular o :hover gruda na opção sob o dedo e parece resposta já marcada (igual a .pre). */
+@media (hover: hover) { .fro:hover { border-color: var(--moss); transform: translateY(-1px); } }
+.fro:focus-visible { border-color: var(--moss); transform: translateY(-1px); }
 .fro b { font-size: var(--t-base); }
 .fro span { font-size: var(--t-sm); color: var(--ink-3); }
 .fro.pre { border-color: var(--moss); background: var(--moss-soft); }
@@ -1079,3 +1086,10 @@ input.autofill { background: var(--gold-soft); }
 .w-auto { width: auto !important; }
 .wrap { flex-wrap: wrap !important; }
 .prices.prices-one { grid-template-columns: minmax(0, 440px); }
+
+/* Novato: primeira hora e acessibilidade */
+.lp-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+.lp-file:focus-visible + .btn { outline: 3px solid var(--moss); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
+@media (max-width: 360px) { .btn { white-space: normal; text-align: center; max-width: 100%; } }

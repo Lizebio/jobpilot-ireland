@@ -10,7 +10,11 @@ export function clean(msg) {
   return String(msg ?? "")
     .replace(/"[^"]*"|'[^']*'|`[^`]*`|“[^”]*”/g, "\"…\"")
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[e-mail]")
-    .replace(/\b(https?|blob|data):[^\s)]+/g, "[link]")
+    .replace(/\b(https?|blob|data|file|chrome-extension|wss?|ftp|mailto|tel):[^\s)]+/gi, "[link]")
+    .replace(/\b[A-Z]:\\(?:[^\\\n]+\\)*[^\\\s]*/g, "[arquivo]") // caminho do Windows (C:\Users\Nome Sobrenome\...)
+    .replace(/\/(?:home|Users)\/[^\s)]+/g, "[arquivo]")
+    .replace(/\b[ACDEFHKNPRTVWXY]\d{2}\s?[0-9ACDEFHKNPRTVWXY]{4}\b/gi, "[eircode]")
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 ? "[n]" : m)) // telefone com espaços
     .replace(/\d{5,}/g, "[n]")
     .replace(/\s+/g, " ").trim().slice(0, 180);
 }

@@ -209,6 +209,16 @@ export const PT_DEGREES = [
   [/^mestrado( em)?\b/i, "Master's degree in"], [/^doutorado( em)?\b/i, "PhD in"], [/^t[ée]cnico em\b/i, "Technical diploma in"],
   [/^ensino m[ée]dio\b.*/i, "Secondary school (Leaving Certificate equivalent)"], [/^curso de ingl[êe]s\b/i, "English language course"],
 ];
+// Área do curso em português → inglês ("Técnico em Enfermagem" → "Technical diploma in Nursing").
+export const PT_FIELDS = { enfermagem: "Nursing", administração: "Business Administration", administracao: "Business Administration", contabilidade: "Accounting",
+  "ciências contábeis": "Accounting", "ciencias contabeis": "Accounting", economia: "Economics", direito: "Law", "recursos humanos": "Human Resources", logística: "Logistics", logistica: "Logistics",
+  informática: "IT", informatica: "IT", "análise e desenvolvimento de sistemas": "Systems Analysis and Development", "ciência da computação": "Computer Science", "ciencia da computacao": "Computer Science",
+  "sistemas de informação": "Information Systems", gastronomia: "Culinary Arts", nutrição: "Nutrition", nutricao: "Nutrition", turismo: "Tourism", hotelaria: "Hospitality Management",
+  "segurança do trabalho": "Occupational Health and Safety", "seguranca do trabalho": "Occupational Health and Safety", marketing: "Marketing", publicidade: "Advertising",
+  "publicidade e propaganda": "Advertising", jornalismo: "Journalism", pedagogia: "Education", psicologia: "Psychology", fisioterapia: "Physiotherapy", farmácia: "Pharmacy", farmacia: "Pharmacy",
+  "engenharia civil": "Civil Engineering", "engenharia mecânica": "Mechanical Engineering", "engenharia elétrica": "Electrical Engineering", "engenharia de produção": "Production Engineering",
+  "comércio exterior": "International Trade", "gestão comercial": "Sales Management", "gestão de recursos humanos": "Human Resources Management", eletrotécnica: "Electrical Technology",
+  mecânica: "Mechanics", "estética": "Beauty Therapy", "radiologia": "Radiography", "análises clínicas": "Clinical Analysis", design: "Design", "design gráfico": "Graphic Design", arquitetura: "Architecture" };
 // Competências comuns escritas em português → inglês (importação de CV).
 export const PT_SKILLS = { "atendimento ao cliente": "Customer service", atendimento: "Customer service", "atendimento ao público": "Customer service", caixa: "Cash handling",
   "operação de caixa": "Cash handling", "operador de caixa": "Cash handling", barista: "Barista", "trabalho em equipe": "Teamwork", "trabalho em equipa": "Teamwork",
@@ -316,14 +326,19 @@ const T = [
   ["manual_handling", "Manual Handling", "Manual Handling", "cert", "logistics,retail,care,cleaning,kitchen", ["manual handling"]],
   ["forklift", "Forklift licence", "a forklift licence", "cert", "logistics", ["forklift", "reach truck", "pallet truck", "empilhadeira"]],
   ["warehouse", "Warehouse work", "warehouse work", "domain", "logistics", ["warehouse", "picking", "packing", "despatch", "dispatch", "armaz[eé]m"], { guard: /data ?warehous/i }],
-  ["delivery", "Delivery driving", "delivery driving", "domain", "logistics", ["delivery driv(er|ing)", "courier", "multi-drop", "entregador"]],
+  ["delivery", "Delivery driving", "delivery driving", "domain", "logistics", ["delivery driv(er|ing)", "courier", "multi-drop", "entregador", "van driv(er|ing)", "deliver(ed|ing)? (\\d[\\d-]* )?parcels", "delivery routes?"]],
   ["safe_pass", "Safe Pass", "Safe Pass", "cert", "construction", ["safe pass"]],
   ["garda_vetting", "Garda vetting", "Garda vetting", "cert", "care,childcare,security", ["garda vett(ing|ed)"]],
   ["qqi", "QQI qualification", "a QQI qualification", "cert", "care,childcare", ["qqi( level \\d+)?", "fetac"]],
   ["first_aid", "First Aid", "First Aid", "cert", "care,childcare,security,hosp_front", ["first aid"]],
   ["personal_care", "Personal care", "personal care", "domain", "care", ["personal care", "patient care", "elderly care", "cuidador(a)?", "activities of daily living"]],
+  ["dementia_care", "Dementia care", "dementia care", "domain", "care", ["dementia( care)?", "alzheimer'?s"]],
+  ["moving_handling", "Moving and handling", "moving and handling", "domain", "care", ["(patient |people |safe )?moving and handling", "hoists?", "slide sheets?"]],
+  ["care_records", "Care records", "care records", "domain", "care", ["care (notes|plans?|records|documentation)", "fluid (charts?|balance)", "nursing notes"]],
+  ["infection_control", "Infection prevention and control", "infection prevention and control", "domain", "care,cleaning", ["infection (prevention|control)", "hand hygiene"]],
+  ["safeguarding", "Safeguarding", "safeguarding", "domain", "care,childcare", ["safeguarding", "children first"]],
   ["childcare", "Childcare", "childcare", "domain", "childcare", ["childcare", "early years", "creche", "bab[áa]", "nanny", "childminding"]],
-  ["driving", "Full driving licence", "a full driving licence", "cert", "logistics,care,sales", ["(full |clean )?driving licen[cs]e", "full clean licen[cs]e", "carteira de motorista"], { guard: /no driving licen[cs]e (is )?(required|needed)/i }],
+  ["driving", "Full driving licence", "a full driving licence", "cert", "logistics,care,sales", ["(full |clean )?driving licen[cs]e", "full clean licen[cs]e", "carteira de motorista", "driver'?s licen[cs]e", "car drivers?(?= (is |are )?(preferred|essential|required|desirable|an advantage))"], { guard: /no driving licen[cs]e (is )?(required|needed)/i }],
   ["psa", "PSA licence", "a PSA licence", "cert", "security", ["psa licen[cs]e"]],
   ["security_officer", "Security", "security work", "domain", "security", ["security officer", "security guard", "cctv", "access control", "patrols?"]],
   ["admin", "Administration", "office administration", "domain", "office", ["administration", "admin", "data entry", "filing", "diary management", "minute taking", "scheduling"], { guard: /admin (rights|panel|console|privileges)/i }],
@@ -425,6 +440,19 @@ export const MARKET_SEED = {"updated_at":"2026-12-23","families":{"hr":{"n":23,"
 // [português (regex, sem acento obrigatório), inglês]. As frases maiores vêm antes das palavras soltas.
 export const PT_EN = [
   // Frases prontas
+  // Trabalhos de entrada (cozinha, cuidado, armazém, limpeza, loja): rodada 6, frases reais de quem começa do zero.
+  ["lou[cç]as? e panelas", "dishes, pots and pans"], ["panelas", "pots and pans"], ["no fechamento", "at closing time"], ["na abertura", "at opening time"],
+  ["no final do turno", "at the end of the shift"], ["no final do dia", "at the end of the day"], ["no (balc[aã]o|atendimento)", "at the counter"], ["balc[aã]o", "counter"],
+  ["(as |os )?entregas d[eo]s? fornecedores", "supplier deliveries"], ["(fazia|fiz|realizava|realizei) entregas", "made deliveries"], ["na regi[aã]o", "in the local area"],
+  ["(fazia|fiz|realizava|realizei) (o |os )?invent[aá]rios?", "carried out stock counts"], ["invent[aá]rios?", "stock counts"],
+  ["(repunha|repus|reabastecia|reabasteci) (o )?estoque", "replenished stock"], ["(repunha|repus) (as )?prateleiras", "restocked shelves"],
+  ["(nas|[aà]s|em) consultas m[eé]dicas", "to medical appointments"], ["(acompanhava|acompanhei)(?= (os|as) (pacientes|idosos|residentes|crian[cç]as))", "accompanied"],
+  ["com (o )?banho", "including washing"], ["banhos?", "washing"], ["alimenta[cç](ão|ao)", "feeding"], ["medica[cç](ão|ao|ões|oes)", "medication"], ["medicamentos?", "medication"],
+  ["sinais vitais", "vital signs"], ["troca de fraldas", "continence care"], ["higiene pessoal", "personal care"], ["residentes?", "~resident"],
+  ["(passava pano|passei pano)( n[oa]s?)?", "mopped the"], ["(varria|varri)", "swept"], ["(aspirava|aspirei)", "vacuumed"], ["banheiros?", "~bathroom"], ["escrit[oó]rios?", "~office"], ["lixo", "rubbish"],
+  ["(colocava|coloquei|punha) etiquetas (nos|em) produtos", "labelled products"], ["(colocava|coloquei|punha)", "put"], ["paletes?", "~pallet"], ["pacotes?", "~parcel"], ["encomendas?", "~parcel"], ["provadores?", "fitting rooms"], ["etiquetas?", "~label"], ["pre[cç]os", "prices"], ["promo[cç](ão|ao|ões|oes)", "~promotion"],
+  ["saladas?", "~salad"], ["sobremesas?", "~dessert"], ["lanches?", "~snack"], ["sandu[ií]ches?", "~sandwich"], ["legumes", "vegetables"], ["verduras", "vegetables"], ["frutas?", "fruit"], ["carnes?", "meat"], ["p(ães|aes|ão|ao)", "bread"],
+  ["descarregar", "unload"], ["carregar", "load"], ["limpar", "clean"], ["lavar", "wash"], ["repor", "restock"], ["organizar", "organise"], ["preparar", "prepare"], ["atender", "serve"], ["cuidar d[eoa]s?", "look after"],
   ["abertura e fechamento (de|do|da) caixa", "opened and closed the till"], ["abertura e fechamento d[ao] loja", "opened and closed the shop"], ["abertura e fechamento d[ao] (restaurante|bar|caf[eé])", "opened and closed the venue"],
   ["(abria|abri) e (fechava|fechei) (o|a) (caixa)", "opened and closed the till"], ["(abria|abri) e (fechava|fechei) a loja", "opened and closed the shop"], ["(abria|abri) e (fechava|fechei) o (restaurante|bar|caf[eé])", "opened and closed the venue"],
   ["(batia|bati|batendo|atingia|atingi|alcancei|alcan[cç]ava|superei|superava) (a |as )?metas? de vendas", "hit the sales target"],

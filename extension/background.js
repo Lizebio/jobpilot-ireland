@@ -69,7 +69,7 @@ async function closeTab(id) {
 }
 
 async function pump() {
-  const it = await withQ((s) => { Q.tick(s); const n = Q.next(s); return n ? { ...n } : null; });
+  const it = await withQ((s) => { Q.tick(s); Q.prune(s); const n = Q.next(s); return n ? { ...n } : null; });
   if (it) { try { await openItem(it); } catch (e) { await withQ((s) => Q.report(s, it.id, { ev: "error", why: "open", detail: e.message })); } }
   const s = await load();
   const active = s.items.some((x) => !Q.DONE.includes(x.st) && !Q.WAIT_USER.includes(x.st) && x.st !== "failed");
@@ -84,8 +84,10 @@ async function pump() {
   // Terminou: apaga os PDFs guardados de quem já saiu da fila.
   for (const x of s.items) if (Q.DONE.includes(x.st)) chrome.storage.local.remove(fileKey(x.id));
 }
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === "q" || a.name === "q-retry") pump(); if (a.name === "daily") daily(); });
-const recover = () => withQ((s) => Q.recover(s)).then(() => chrome.storage.session.remove(["tabs", "runWin"])).then(pump).then(() => dailyStart());
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "q" || a.name === "q-retry") pump(); if (a.name === "daily") daily().finally(scheduleDaily); });
+// Carta e CV abertos para preencher valem 2 horas (page.js); vencidos, saem do navegador.
+const dropStale = async () => { const { pending } = await chrome.storage.local.get("pending"); if (pending && !(Date.now() - pending.at < 2 * 60 * 60e3)) await chrome.storage.local.remove("pending"); };
+const recover = () => dropStale().catch(() => {}).then(() => withQ((s) => Q.recover(s))).then(() => chrome.storage.session.remove(["tabs", "runWin"])).then(pump).then(() => dailyStart());
 chrome.runtime.onStartup.addListener(recover);
 chrome.runtime.onInstalled.addListener(recover);
 
@@ -93,13 +95,20 @@ chrome.runtime.onInstalled.addListener(recover);
 // Configuração vinda do app (q-daily): { on, roles, places, apps: [{ id, title, company, at }] }.
 // Lê o feed do próprio site (o mesmo que o app usa; GitHub Pages responde a qualquer origem), conta e avisa.
 const getDaily = async () => (await chrome.storage.local.get("daily")).daily || {};
+// Alarme de uma vez só, remarcado depois de cada rodada para as próximas 7h (com o fuso daquele dia).
+// Antes era "a cada 1440 min": depois da troca para o horário de verão (ou de volta) passava a tocar às 6h ou 8h.
+async function scheduleDaily() {
+  const d = await getDaily();
+  if (!d.on) return chrome.alarms.clear("daily");
+  const want = D.nextAt(Date.now() + 60e3); // +1 min: o alarme que acabou de tocar não remarca para a mesma hora
+  const have = await chrome.alarms.get("daily");
+  if (!have || have.periodInMinutes || Math.abs(have.scheduledTime - want) > 60e3) await chrome.alarms.create("daily", { when: want });
+}
 async function dailyStart({ quiet = false } = {}) {
   const d = await getDaily();
   if (!d.on) { chrome.alarms.clear("daily"); return; }
-  const tzo = new Date().getTimezoneOffset();
-  const have = await chrome.alarms.get("daily");
-  if (!have) chrome.alarms.create("daily", { when: D.nextAt(Date.now(), tzo), periodInMinutes: 1440 });
-  if (D.overdue(d.last, Date.now(), tzo)) daily({ quiet }); // aberto pelo app: só o número no ícone, sem notificação
+  await scheduleDaily();
+  if (D.overdue(d.last, Date.now(), new Date().getTimezoneOffset())) daily({ quiet }); // aberto pelo app: só o número no ícone, sem notificação
 }
 async function badge(qs) {
   const d = await getDaily();
@@ -112,6 +121,7 @@ let dailyRun = null;
 async function daily({ quiet = false } = {}) {
   if (dailyRun) return dailyRun;
   dailyRun = (async () => {
+    await dropStale().catch(() => {});
     const d = await getDaily();
     if (!d.on || !d.roles?.length) return { ok: false, why: "off" };
     let index = null;
@@ -223,13 +233,35 @@ async function onApp(m) {
   return null;
 }
 
+// Quem pode pedir o quê: a fila e o "esquecer" só pela aba do app; preencher/capturar uma aba qualquer só pelo botão da extensão.
+const APP_PAGE = /^https:\/\/lizebio\.github\.io\/jobpilot-ireland\//;
+const DEV_PAGE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//; // só na extensão carregada da pasta (sem update_url)
+const fromApp = (sender) => !!sender.tab && sender.id === chrome.runtime.id && (APP_PAGE.test(sender.url || "") || (!chrome.runtime.getManifest().update_url && DEV_PAGE.test(sender.url || "")));
+const fromPopup = (sender) => !sender.tab && sender.id === chrome.runtime.id && String(sender.url || "").startsWith(chrome.runtime.getURL(""));
+globalThis.__swSender = { fromApp, fromPopup }; // para os testes
+
+// "Esquecer meu perfil" (botão da extensão) e "Apagar tudo" (app): apaga perfil, fila, PDFs, resumo diário e vaga capturada.
+// Fica só o livro das vagas já enviadas (endereço da vaga, data e empresa), para nunca enviar a mesma vaga duas vezes.
+async function forget() {
+  await withQ((s) => { const keep = Q.init({ ledger: s.ledger, reviewed: s.reviewed, rev: s.rev }); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, keep, { paused: true }); });
+  const all = await chrome.storage.local.get(null);
+  await chrome.storage.local.remove(Object.keys(all).filter((k) => k !== "q"));
+  await chrome.storage.session.remove(["tabs", "runWin", "appTab"]).catch(() => {});
+  chrome.alarms.clear("daily"); chrome.alarms.clear("q"); chrome.alarms.clear("q-retry");
+  chrome.notifications?.clear("sw-daily");
+  await chrome.action.setBadgeText({ text: "" }).catch(() => {});
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   const run = async () => {
     if (m.type === "runner-hello" || m.type === "runner") return onRunner(m, sender.tab);
-    if (m.type?.startsWith("q-")) { if (!sender.tab || sender.id !== chrome.runtime.id) return { ok: false }; return onApp(m); }
-    if (m.type === "app-here") { await chrome.storage.session.set({ appTab: sender.tab?.id }); return { ok: true }; }
+    if (m.type?.startsWith("q-")) { if (!fromApp(sender)) return { ok: false }; return onApp(m); }
+    if (m.type === "forget") { if (!fromApp(sender) && !fromPopup(sender)) return { ok: false }; return forget(); }
+    if (m.type === "app-here") { if (!fromApp(sender)) return { ok: false }; await chrome.storage.session.set({ appTab: sender.tab?.id }); return { ok: true }; }
     if (m.type === "open-app") { await openApp(m.hash || ""); return { ok: true }; }
     if (m.type === "captured") { await saveCaptured(m.job); return { ok: true }; }
+    if ((m.type === "capture-tab" || m.type === "fill-tab") && !fromPopup(sender)) return { ok: false };
     if (m.type === "capture-tab") {
       await inject(m.tabId);
       const [r] = await chrome.scripting.executeScript({ target: { tabId: m.tabId }, func: () => globalThis.__swPage.extract() });

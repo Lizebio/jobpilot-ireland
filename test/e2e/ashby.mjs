@@ -80,7 +80,7 @@ try {
     window.postMessage({ source: "stampwise-app", type: "ready" }, location.origin);
     setTimeout(() => done(null), 3000);
   }));
-  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.4.0", `a extensão 1.4.0 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
+  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.4.1", `a extensão 1.4.1 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
 
   // ---------- 1. Ashby, preenchida para você ----------
   const reply = await ask("q-add", { items: [item], cap: 10, auto: true });
@@ -130,7 +130,7 @@ try {
   ok(await sw.evaluate(() => chrome.action.getBadgeText({})) === "1", "abrir as novas no app zera a parte das novas (fica o follow-up)");
   const alarm = await sw.evaluate(() => chrome.alarms.get("daily"));
   const h = alarm ? new Date(alarm.scheduledTime).getHours() : -1;
-  ok(h === 7 && alarm.periodInMinutes === 1440, `próxima rodada às 7h do relógio da pessoa, todo dia (${alarm && new Date(alarm.scheduledTime).toString()})`);
+  ok(h === 7 && !alarm.periodInMinutes, `próxima rodada às 7h do relógio da pessoa, remarcada a cada rodada (${alarm && new Date(alarm.scheduledTime).toString()})`);
   await ask("q-daily", { on: false, roles: ["x"] });
   ok(!(await sw.evaluate(() => chrome.alarms.get("daily"))), "desligar no app tira o alarme");
 } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }

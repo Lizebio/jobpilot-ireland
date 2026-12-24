@@ -87,7 +87,10 @@ test("offline e atualização no navegador", { skip: !chromium && "Playwright n�
       v2 = await version().catch(() => v1);
     }
     assert.notEqual(v2, v1, "a versão nova entrou");
-    const caches = await page.evaluate(() => caches.keys());
+    // A versão nova responde já durante o "activate" (que apaga o cache velho): espera a ativação terminar.
+    // Sem isto o teste oscilava com a máquina carregada (rodada 6).
+    await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated", null, { timeout: 15000 }).catch(() => {});
+    const caches = await page.evaluate(async () => { for (let i = 0; i < 50; i++) { const k = (await caches.keys()).filter((x) => x.startsWith("stampwise-shell-")); if (k.length === 1) return k; await new Promise((r) => setTimeout(r, 100)); } return caches.keys(); });
     assert.deepEqual(caches.filter((k) => k.startsWith("stampwise-shell-")), [`stampwise-shell-${v2}`], "o cache da versão velha saiu");
     const ui = await page.evaluate(() => fetch("ui.js").then((r) => r.text()));
     assert.match(ui, /nova versão/);

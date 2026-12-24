@@ -84,9 +84,9 @@ async function viewDashboard() {
     ${metrics ? `<p class="sub">Você enviou <b>${pl(s.applied, "candidatura")}</b> e ${s.responded === 1 ? "<b>1</b> empresa respondeu" : `<b>${s.responded}</b> empresas responderam`}.</p>` : ""}</div></div>
   <div class="dash-top${st.score >= 40 ? "" : " solo"}">
     ${st.score >= 40 ? `<nav class="today-strip" aria-label="Resumo de hoje">
-      <a class="ts hot" href="#/hoje"><b id="ts-new">–</b><span>novas hoje</span></a>
+      <a class="ts hot" href="#/hoje"><b id="ts-new">–</b><span id="ts-new-l">novas hoje</span></a>
       <a class="ts" href="#/pipeline"><b>${ready.length}</b><span>${ready.length === 1 ? "pronta" : "prontas"}</span></a>
-      <a class="ts" href="${due.length ? `#/pipeline/${due[0].id}` : "#/pipeline"}"><b>${due.length}</b><span>follow-up</span></a></nav>` : ""}
+      <a class="ts" href="${due.length ? `#/pipeline/${due[0].id}` : "#/pipeline"}"><b>${due.length}</b><span>sem resposta</span></a></nav>` : ""}
     <div class="dash-main">
       <div class="card hero next"><div><span class="eyebrow">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
       ${tip ? `<a class="card flat guia-tip" href="#/guia">${icon("globe")}<span><b>${esc(tip.t)}</b><small>${esc(tip.d)}</small></span>${icon("arrow")}</a>` : ""}
@@ -140,7 +140,7 @@ async function fillHoje(apps = []) {
   const box = $("#hoje-box"); if (!box) return;
   const my = ++hojeSeq, alive = () => my === hojeSeq && document.body.contains(box);
   const done = (html) => { if (!alive()) return; box.innerHTML = html; box.removeAttribute("aria-busy"); };
-  const setNew = (n) => { const b = $("#ts-new"); if (b) b.textContent = n; window.__swAttention?.({ newMatches: n }); };
+  const setNew = (n) => { const b = $("#ts-new"); if (b) b.textContent = n; const l = $("#ts-new-l"); if (l) l.textContent = n === 1 ? "nova hoje" : "novas hoje"; window.__swAttention?.({ newMatches: n }); };
   try {
     const mod = await import("./hoje.js").catch(() => null);
     if (mod?.createHoje) {

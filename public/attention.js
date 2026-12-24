@@ -45,3 +45,15 @@ export function feedAge(updated, now = Date.now()) {
   return { hours, fresh, late, date, when: fresh ? "hoje" : `em ${date}`, label: fresh ? "Vagas de hoje" : `Vagas de ${date}`,
     note: late ? "A atualização diária atrasou." : "" };
 }
+
+// Aviso de espaço (local-api.js › storageUse): uma vez por dia em cada nível, a partir de 80% do limite do navegador.
+// last = o que já foi avisado ("AAAA-MM-DD:nível"). Devolve { key, text } ou null.
+export function storageWarning(use, last = "", today = new Date().toISOString().slice(0, 10)) {
+  if (!use || !["high", "full"].includes(use.level)) return null;
+  const key = `${today}:${use.level}`;
+  if (last === key) return null;
+  const pct = Math.min(100, Math.max(0, Math.round(+use.pct || 0)));
+  return { key, text: use.level === "full"
+    ? `O espaço deste navegador está quase no fim (${pct}%). Baixe um backup agora: sem espaço, nada novo é gravado.`
+    : `O espaço do StampWise neste navegador está ${pct}% cheio. Baixe um backup e apague vagas que você não vai usar.` };
+}

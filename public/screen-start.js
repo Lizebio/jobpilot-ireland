@@ -288,7 +288,7 @@ async function viewMagic() {
     ${guest ? `<div class="fr-guest"><p class="small">${icon("lock")} Seus dados estão só neste navegador.</p><div class="row"><button class="btn sm" id="fr-save">Guardar com senha</button><button class="linkbtn danger" id="fr-wipe">Apagar tudo deste navegador</button></div></div>` : ""}`;
   if ($("#fr-save")) $("#fr-save").onclick = () => { localStorage.setItem("jp-started", "1"); goAuth("register"); };
   if ($("#fr-answer")) $("#fr-answer").onclick = () => { FR.questions = pending; FR.qi = 0; FR.confira = []; frNext(); };
-  if ($("#fr-wipe")) $("#fr-wipe").onclick = () => { if (confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { local.wipe(); state.me = null; state.profile = null; resetFR(); location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); } };
+  if ($("#fr-wipe")) $("#fr-wipe").onclick = () => { if (confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { const gone = state.me?.email || ""; local.wipe(); import("./safe.js").then((m) => m.wipeLeftovers(gone, { othersLeft: local.hasAccounts() })).catch(() => {}); state.me = null; state.profile = null; resetFR(); location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); } };
   // 1º CV: o melhor da vaga que sai em 1 clique, preparado sozinho só uma vez.
   let got = null;
   try { got = await frFirstCv(FR.plan); } catch (e) { if (e?.upgrade) { $("#fr-cv").innerHTML = ""; return showUpgrade(e.message); } console.warn(e); }
@@ -297,11 +297,26 @@ async function viewMagic() {
   if (!got) { cvBox.innerHTML = `<p class="small muted">Ainda não achei uma vaga boa para o primeiro CV. Abra a busca e escolha uma.</p>`; frActs(null); return; }
   mark("sw:cv");
   const { a, job } = got;
-  cvBox.innerHTML = `<button class="fr-cvcard" data-open-app="${a.id}"><span class="ring-mini">${job.match_score || "–"}</span><span><small>${a.cv_data?.needs_fix ? "Seu primeiro CV: falta passar uns pontos para o inglês" : "Seu primeiro CV, feito para esta vaga"}</small><b>${esc(job.title)}</b><em>${esc([job.company, job.location].filter(Boolean).join(" · "))}</em></span>${icon("arrow")}</button>`;
+  cvBox.innerHTML = `<button class="fr-cvcard" data-open-app="${a.id}"><span class="ring-mini"><span class="sr-only">Encaixe </span>${job.match_score || "–"}<span class="sr-only"> de 100. </span></span><span><small>${a.cv_data?.needs_fix ? "Seu primeiro CV: falta passar uns pontos para o inglês" : "Seu primeiro CV, feito para esta vaga"}</small><b>${esc(job.title)}</b><em>${esc([job.company, job.location].filter(Boolean).join(" · "))}</em></span>${icon("arrow")}</button>`;
   cvBox.querySelector("[data-open-app]").onclick = () => openApplication(a.id);
   // O plano não contou nenhuma pronta, mas esta vaga sai pelo StampWise: a frase acompanha o botão.
   if (!ready && oneClick(job) && $(".fr-sub")) $(".fr-sub").innerHTML = `<span data-n="ready" hidden>0</span>Esta vaga sai pelo StampWise: o formulário é preenchido e enviado com o CV feito para ela.${MOBILE ? " O envio roda no computador, com a extensão do Chrome." : EXT.on ? "" : " Falta só a extensão do Chrome."}`;
   frActs(got);
+}
+// A vaga é da área do CV (ou do perfil)? Todas as palavras de um cargo da área aparecem no título da vaga
+// ("Barista" em "Catering Assistant/ Barista"; "Warehouse Operative" em "Warehouse Operative - Limerick").
+// Cargos da área = os do CV e os que o feed mais tem na mesma família (src/firstrun.js, roles com source "cv").
+const ROLE_SKIP = new Set(["senior", "junior", "jr", "sr", "lead", "head", "trainee", "assistant", "the", "and", "of", "de", "e"]);
+const roleWords = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+// Devolve 2 testes: cv (o cargo escrito no CV ou no perfil) e fam (qualquer cargo da mesma área).
+function ownRole(plan, p) {
+  const own = (plan.roles || []).filter((r) => r.source === "cv");
+  const test = (titles) => {
+    const sets = titles.map((t) => { const w = roleWords(t), core = w.filter((x) => !ROLE_SKIP.has(x)); return core.length ? core : w; }).filter((w) => w.length);
+    return (j) => { const tw = new Set(roleWords(j?.title)); return sets.some((w) => w.every((x) => tw.has(x) || tw.has(x.replace(/s$/, "")) || tw.has(x + "s"))); };
+  };
+  const cvT = [...own.flatMap((r) => r.cvTitles || []), ...(p.targetRoles || [])];
+  return { cv: test(cvT), fam: test([...cvT, ...own.flatMap((r) => r.feedTitles || [])]) };
 }
 async function frFirstCv(plan) {
   const firstKey = `jp-firstcv:${state.me?.email || "guest"}`;
@@ -317,8 +332,16 @@ async function frFirstCv(plan) {
   const r = await turboScan(terms, where);
   const byExt = new Map(r.jobs.map((j) => [String(j.external_id), j]));
   const fromBatch = (plan.batch || []).map((b) => byExt.get(String(b.id))).filter(Boolean);
-  const lane = (j) => laneJob(j).lane;
-  const job = fromBatch.find((j) => ["ready", "ext"].includes(lane(j))) || r.jobs.find((j) => ["ready", "ext"].includes(lane(j)) && !offField(j)) || fromBatch[0] || r.jobs[0];
+  const lane = (j) => laneJob(j).lane, sends = (j) => ["ready", "ext"].includes(lane(j));
+  // O 1º CV é para o cargo do próprio CV quando há vaga dele (um barista não entende um 1º CV de "Sales Associate").
+  // Cargos vizinhos só entram quando o feed não tem nenhuma vaga do cargo da pessoa.
+  // Ordem: área do CV que sai pelo StampWise (ou sai preenchida, no computador); qualquer uma que sai (como antes, e
+  // aparece no Turbo: QA-01); a melhor da área na ordem do plano; e só no fim a 1ª do lote, que pode ser de área vizinha.
+  const own = ownRole(plan, p), best = (xs) => [...xs].sort((x, y) => (y.match_score || 0) - (x.match_score || 0))[0];
+  const pickBy = (ok) => fromBatch.find((j) => ok(j) && !offField(j)) || best(r.jobs.filter((j) => ok(j) && !offField(j)));
+  const shows = (j) => sends(j) || (!MOBILE && lane(j) === "assist");
+  const job = pickBy((j) => own.cv(j) && sends(j)) || pickBy((j) => own.fam(j) && sends(j)) || pickBy((j) => own.fam(j) && shows(j))
+    || fromBatch.find(sends) || r.jobs.find((j) => sends(j) && !offField(j)) || pickBy(own.fam) || fromBatch[0] || r.jobs[0];
   if (!job) return null;
   if (PREFS?.addPlanJob(p, job.external_id)) saveProfile().catch(() => {});
   const a = await api(`/api/jobs/${job.id}/prepare`, { method: "POST" });

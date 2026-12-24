@@ -1,7 +1,7 @@
 // Testes de ponta a ponta num Chrome de verdade, com a extensão carregada.
 // Roda as duas versões: a do navegador (GitHub Pages, montada com um feed de vagas de exemplo) e a com servidor.
 // Uso: node test/e2e/run.mjs   (precisa do Playwright: npm i --no-save playwright && npx playwright install chromium)
-// Roda também test/e2e/workable.mjs, smartrecruiters.mjs, ashby.mjs, csp.mjs, personas.mjs e dados.mjs (cada um roda sozinho: node test/e2e/personas.mjs). E2E_FULL=0 pula personas e dados.
+// Roda também test/e2e/workable.mjs, smartrecruiters.mjs, ashby.mjs, csp.mjs, seguranca.mjs, personas.mjs e dados.mjs (cada um roda sozinho: node test/e2e/personas.mjs). E2E_FULL=0 pula personas e dados.
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -240,7 +240,7 @@ try {
 if (fails) { console.log(`\n${fails} falha(s)`); if (srvLog.includes("Error")) console.log(srvLog.slice(-2000)); process.exit(1); }
 {
   // Workable, personas (Ana e Rafael) e segurança dos dados. E2E_FULL=0 pula os dois últimos.
-  for (const f of ["workable.mjs", "smartrecruiters.mjs", "ashby.mjs", "csp.mjs", "toque.mjs", ...(process.env.E2E_FULL === "0" ? [] : ["personas.mjs", "dados.mjs"])]) {
+  for (const f of ["workable.mjs", "smartrecruiters.mjs", "ashby.mjs", "csp.mjs", "seguranca.mjs", "toque.mjs", ...(process.env.E2E_FULL === "0" ? [] : ["personas.mjs", "dados.mjs"])]) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "test/e2e", f)], { stdio: "inherit" });
     if (r.status !== 0) { console.log(`\n${f} falhou`); process.exit(1); }
   }
