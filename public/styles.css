@@ -890,7 +890,7 @@ body.app-enter .shell, body.app-enter #app > .wizard { animation: fade .3s; }
 .hj-card:nth-child(2) { animation-delay: .04s; } .hj-card:nth-child(3) { animation-delay: .08s; } .hj-card:nth-child(4) { animation-delay: .12s; } .hj-card:nth-child(5) { animation-delay: .16s; }
 .hj-card:has(.hj-sel:checked) { border-color: var(--moss); box-shadow: 0 0 0 1px var(--moss) inset; }
 .hj-b { min-width: 0; }
-.hj-t { all: unset; display: block; cursor: pointer; font-weight: 650; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-t { all: unset; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 100%; box-sizing: border-box; text-align: left; cursor: pointer; font-weight: 650; line-height: 1.25; overflow: hidden; overflow-wrap: anywhere; }
 .hj-t:hover { text-decoration: underline; text-underline-offset: 3px; } .hj-t:focus-visible { outline: 2.5px solid var(--gold); outline-offset: 2px; border-radius: var(--r-xs); }
 .hj-c { font-size: var(--t-sm); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hj-why { font-size: var(--t-xs); color: var(--ink-2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

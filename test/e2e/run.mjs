@@ -215,6 +215,13 @@ async function run(BASE, label) {
     const hj = await pg.waitForSelector("#hoje-box .hj-card:not(.sk), #hoje-box .hj-empty, #hoje-box .hj-err", { timeout: 30000 }).then(() => true, () => false);
     ok(hj && !(await pg.$("#hoje-box .hj-err")), "o Início mostra as novas de hoje (ou o estado vazio), sem erro");
     ok(!(await pg.$$eval("#hoje-box .hj-sel", (xs) => xs.some((x) => x.checked))), "nenhuma vaga vem marcada");
+    {
+      // Título longo não pode passar da borda do cartão no celular (o body esconde a rolagem lateral, então só medindo).
+      await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(200);
+      const out = await pg.$$eval("#hoje-box .hj-card[data-j]", (cs) => cs.flatMap((c) => { const r = c.getBoundingClientRect(); return [...c.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > r.right + 1).map((e) => e.className || e.tagName); }));
+      ok(!out.length, `no celular, nada sai do cartão da vaga${out.length ? ": " + out.slice(0, 3).join(", ") : ""}`);
+      await pg.setViewportSize({ width: 1280, height: 860 });
+    }
     const daily = await (async () => { for (let i = 0; i < 30; i++) { const d = await sw.evaluate(async () => (await chrome.storage.local.get("daily")).daily); if (d?.roles?.length) return d; await pg.waitForTimeout(300); } return null; })();
     ok(daily?.on === true && daily.roles.length > 0 && Array.isArray(daily.apps), `o app liga o resumo diário da extensão e manda cargo e candidaturas (cargos: ${JSON.stringify(daily?.roles)}, candidaturas sem resposta: ${daily?.apps?.length})`);
   } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }
