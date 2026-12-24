@@ -144,7 +144,7 @@ export function cvPdfBytes(cv, profile) {
   const h2 = (t) => { d.keepTogether(48); d.space(9); d.para([{ t: LY.upper ? t.toUpperCase() : t, bold: true, color: A }], { size: LY.upper ? 10 : 11.5, gap: 0 }); if (LY.rule) d.rule(A); else d.space(4); };
   d.para([{ t: name, bold: true, color: A }], { size: 20, gap: 2 });
   if (cv.headline) d.para(plain(cv.headline), { size: 11.5, color: "#333333" });
-  const contact = [p.location, p.phone, p.email, p.linkedin, p.github, p.website].filter(Boolean).join("  |  ");
+  const contact = [String(p.location || "").replace(/\s*\((home|work|casa|trabalho)\)/gi, ""), p.phone, p.email, p.linkedin, p.github, p.website].filter(Boolean).join("  |  ");
   if (contact) { d.space(2); d.para(contact, { size: 9.5, color: "#333333" }); }
   const visa = VISA[profile?.ireland?.visaStatus];
   if (visa) d.para([{ t: "Work authorisation: ", bold: true }, { t: visa }], { size: 9.5, color: "#333333" });
@@ -182,7 +182,7 @@ export function letterPdfBytes(letter, profile) {
   const name = String(p.name || "").trim();
   const d = pdfDoc({ title: `${name} Cover Letter`.trim(), author: name });
   d.para([{ t: p.name || "", bold: true, color: ACC }], { size: 16, gap: 2 });
-  const contact = [p.location, p.phone, p.email, p.linkedin].filter(Boolean).join("  ·  ");
+  const contact = [String(p.location || "").replace(/\s*\((home|work|casa|trabalho)\)/gi, ""), p.phone, p.email, p.linkedin].filter(Boolean).join("  ·  ");
   if (contact) d.para(contact, { size: 9.5, color: "#333333" });
   d.space(6); d.rule(ACC); d.space(6);
   d.para(new Date().toLocaleDateString("en-IE", { day: "numeric", month: "long", year: "numeric" }), { size: 10, color: SOFT });

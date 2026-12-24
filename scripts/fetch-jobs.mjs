@@ -6,8 +6,12 @@
 // Uso: node scripts/fetch-jobs.mjs _site/feed
 // Roda todo dia no workflow do GitHub Pages. Se a busca falhar, mantém o feed anterior (--keep).
 import { mkdir, writeFile, readFile } from "node:fs/promises";
-import { buildFeed, splitFeed, addForms, COMPANIES } from "../src/feed.js";
+import { buildFeed, splitFeed, addForms, COMPANIES, PLATFORMS, inIreland } from "../src/feed.js";
+import { SOURCES, probeCandidates } from "../src/providers/catalog.js";
+import { getText } from "../src/providers/util.js";
 import { ghSpec, wkSpec, classifySpec } from "../src/oneclick.js";
+import { extractSalary } from "../src/salary.js";
+import { packJob } from "../src/jobpack.js";
 
 const out = process.argv[2] || "_site/feed";
 const UA = "StampWiseIE/1.0 (job search assistant; +https://lizebio.github.io/jobpilot-ireland/)";
@@ -30,15 +34,32 @@ async function get(url, tries = 3) {
 }
 
 // Chave de segurança: false aqui pausa o envio automático daquela plataforma em todos os apps (lido antes de cada envio).
-// smartrecruiters: modo assistido (a extensão preenche, a pessoa clica em Enviar). Não é "1 clique".
-const AUTO = { greenhouse: true, workable: true, smartrecruiters: true };
+// smartrecruiters e ashby: modo assistido (a extensão preenche, a pessoa clica em Enviar). Não é "1 clique".
+const AUTO = { greenhouse: true, workable: true, smartrecruiters: true, ashby: true };
 const boards = JSON.parse(await readFile(new URL("./boards-ie.json", import.meta.url), "utf8")).boards;
 const seen = new Set(COMPANIES.map(([p, s]) => `${p}:${s.toLowerCase()}`));
 const companies = [...COMPANIES, ...boards.filter(([p, s]) => !seen.has(`${p}:${s.toLowerCase()}`) && seen.add(`${p}:${s.toLowerCase()}`))];
 
+// Fontes novas (só leitura de feeds públicos de divulgação): Recruitee, Personio, Teamtailor, Pinpoint, Breezy.
+// Registradas aqui e não em src/feed.js: o navegador copia src/feed.js sozinho e não tem src/providers/.
+Object.assign(PLATFORMS, SOURCES);
+// Empregadores candidatos (hotelaria, varejo, limpeza, cuidados): a sonda tenta os feeds públicos de cada um.
+// 404 ou nenhuma vaga na Irlanda = fica de fora. As vagas ainda passam pelo filtro de local do buildFeed.
+try {
+  const cand = JSON.parse(await readFile(new URL("./sources-candidates.json", import.meta.url), "utf8")).candidates || [];
+  const pr = await probeCandidates(cand, { get, getText, inScope: (j) => inIreland(j.location), concurrency: 3, gapMs: 150 });
+  let added = 0;
+  for (const f of pr.found) { const k = `${f.platform}:${f.slug.toLowerCase()}`; if (!seen.has(k)) { seen.add(k); companies.push([f.platform, f.slug, f.name]); added++; } }
+  console.log(`Candidatos: ${cand.length} empregadores, ${pr.tried} tentativas, ${added} com vagas na Irlanda${pr.found.length ? ": " + pr.found.map((f) => `${f.name} (${f.platform}, ${f.ie})`).join(", ") : ""}`);
+} catch (e) { console.log("  ! candidatos: " + e.message); }
+
 const t0 = Date.now();
 const feed = await buildFeed(get, { companies, log: (m) => console.log("  " + m) });
 await addForms(feed, get, { ghSpec, wkSpec, classifySpec, log: (m) => console.log("  " + m) });
+// Salário só quando o anúncio diz (src/salary.js) e a leitura da vaga pronta para o celular (src/jobpack.js, campo "a").
+let withPay = 0;
+for (const j of feed.jobs) { const s = !j.salary && extractSalary(j.description || ""); if (s) j.salary = s.text; if (j.salary) withPay++; j.a = packJob(j); }
+console.log(`Salário no anúncio: ${withPay} vagas`);
 const { index, shards, forms } = splitFeed(feed);
 index.auto = AUTO;
 console.log(`\n${index.count} vagas de ${index.companies} empresas em ${((Date.now() - t0) / 1000).toFixed(0)}s; falhas: ${feed.failures.length}`);

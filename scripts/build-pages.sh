@@ -8,7 +8,7 @@ mkdir -p "$OUT"
 cp -r public/. "$OUT"/
 # Manifest válido (um erro de JSON derruba a instalação, o "Compartilhar" e o "Abrir com" sem aviso nenhum).
 node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$OUT/manifest.webmanifest"
-cp src/heuristic.js src/render.js src/feed.js src/oneclick.js src/lexicon.js src/jobtext.js src/review.js src/answers.js src/search-core.js src/cvread.js src/firstrun.js "$OUT"/
+cp src/heuristic.js src/render.js src/feed.js src/rank.js src/places.js src/jobpack.js src/oneclick.js src/lexicon.js src/jobtext.js src/review.js src/answers.js src/search-core.js src/worktype.js src/cvread.js src/firstrun.js src/interview.js "$OUT"/
 # Vagas reais: FEED_SRC aponta para a pasta gerada por scripts/fetch-jobs.mjs (o workflow faz isso todo dia).
 if [ -n "${FEED_SRC:-}" ] && [ -f "$FEED_SRC/index.json" ]; then mkdir -p "$OUT/feed" && cp "$FEED_SRC"/*.json "$OUT/feed/"; fi
 # Leitor de PDF no navegador (o mesmo do servidor), para enviar o CV em PDF também nesta versão.

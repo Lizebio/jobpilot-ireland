@@ -126,6 +126,12 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
     // Entrevista nas candidaturas do teste: liberada.
     const a1 = batch.find((b) => b.ok).application;
     assert.equal((await req("POST", `/api/applications/${a1.id}/interview-prep`)).status, 200);
+    // Respostas da entrevista e conferência da oferta (public/entrevista.js) ficam com a preparação.
+    const iv = { answers: { about: "I'm a barista." }, when: "2027-01-12T10:30:00.000Z", offer: { amount: 15, unit: "hour", hours: 20 } };
+    assert.equal((await req("PATCH", `/api/applications/${a1.id}`, { iv })).status, 200);
+    const back = (await req("GET", `/api/applications/${a1.id}`)).json;
+    assert.deepEqual(back.prep.iv, iv);
+    assert.ok(back.prep.questions?.length, "a preparação continua lá");
     // Só acompanhar (enviada por fora): grátis e ilimitado, mas sem recursos Pro.
     const tracked = (await req("POST", `/api/jobs/${jobs[4].id}/track`)).json;
     assert.equal(tracked.status, "applied");

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workzag-jobs>
+  <position>
+    <id>1820001</id>
+    <subcompany>The Example Hotel Dublin</subcompany>
+    <office>Dublin</office>
+    <additionalOffices><office>Dublin</office></additionalOffices>
+    <department>Housekeeping</department>
+    <recruitingCategory>Hospitality</recruitingCategory>
+    <name>Room Attendant &amp; Housekeeper</name>
+    <jobDescriptions>
+      <jobDescription>
+        <name>Your role</name>
+        <value><![CDATA[<p>Clean and prepare guest rooms to our standard.</p><ul><li>Morning shifts</li><li>Staff meals</li></ul>]]></value>
+      </jobDescription>
+      <jobDescription>
+        <name>What we look for</name>
+        <value><![CDATA[<p>Attention to detail &amp; a friendly attitude.</p>]]></value>
+      </jobDescription>
+    </jobDescriptions>
+    <employmentType>permanent</employmentType>
+    <seniority>entry-level</seniority>
+    <schedule>part-time</schedule>
+    <yearsOfExperience>lt-1</yearsOfExperience>
+    <keywords>housekeeping,hotel</keywords>
+    <occupation>cleaning</occupation>
+    <occupationCategory>hospitality</occupationCategory>
+    <createdAt>2026-12-21T08:30:00+00:00</createdAt>
+  </position>
+  <position>
+    <id>1820002</id>
+    <subcompany>Example Hospitality Group Ltd</subcompany>
+    <office>Galway</office>
+    <department>Kitchen</department>
+    <name>Commis Chef</name>
+    <jobDescriptions>
+      <jobDescription><name>About the job</name><value>&lt;p&gt;Busy kitchen in Galway city.&lt;/p&gt;</value></jobDescription>
+    </jobDescriptions>
+    <employmentType>permanent</employmentType>
+    <schedule>full-time</schedule>
+    <createdAt>2026-12-15T12:00:00+00:00</createdAt>
+  </position>
+  <position>
+    <id>1820003</id>
+    <office>Berlin</office>
+    <name>Rezeptionist (m/w/d)</name>
+    <jobDescriptions></jobDescriptions>
+    <schedule>Vollzeit</schedule>
+    <createdAt>2026-12-14T12:00:00+00:00</createdAt>
+  </position>
+  <position>
+    <id>bad id with spaces</id>
+    <office>Dublin</office>
+    <name>Should be skipped</name>
+  </position>
+</workzag-jobs>

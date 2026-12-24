@@ -4,7 +4,7 @@
   if (globalThis.__swPage) return;
   const SW = globalThis.SW;
   const PENDING_MAX_AGE = 2 * 60 * 60e3;
-  const state = { profile: null, pending: null, mine: new WeakMap(), report: null, dismissed: false, lastUrl: location.href };
+  const state = { profile: null, pending: null, mine: new WeakMap(), busy: new WeakSet(), tasks: [], report: null, dismissed: false, lastUrl: location.href };
 
   // ---------- descobrir o que cada campo pede ----------
   const norm = (s) => String(s || "").toLowerCase().replace(/[_[\]]+/g, " ").replace(/\s+/g, " ").trim();
@@ -21,8 +21,11 @@
     if (el.id) { try { const l = root.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) parts.push(l.textContent); } catch { /* id estranho */ } }
     const wrap = el.closest("label"); if (wrap) parts.push(wrap.textContent);
     (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).forEach((id) => parts.push((root.getElementById?.(id) || document.getElementById(id))?.textContent || ""));
-    parts.push(el.getAttribute("aria-label"), el.placeholder, el.name, el.id, el.getAttribute("autocomplete"), el.getAttribute("data-automation-id"), el.getAttribute("data-qa"));
-    if (parts.filter(Boolean).join("").length < 3 || el.type === "file" || el.type === "radio" || el.type === "checkbox" || el.tagName === "TEXTAREA") {
+    if (el.getAttribute("aria-label")) parts.push(el.getAttribute("aria-label"));
+    const own = parts.some((x) => String(x || "").trim()); // tem rótulo de verdade (não só placeholder ou nome técnico)
+    parts.push(el.placeholder, el.name, el.id, el.getAttribute("autocomplete"), el.getAttribute("data-automation-id"), el.getAttribute("data-qa"));
+    // Sem rótulo próprio (Ashby: lista de local só com "Start typing..."), o título fica no bloco da pergunta.
+    if (!own || el.type === "file" || el.type === "radio" || el.type === "checkbox" || el.tagName === "TEXTAREA") {
       let c = el.parentElement;
       for (let i = 0; i < 5 && c; i++, c = c.parentElement) {
         const l = c.querySelector(":scope > label, :scope > legend, :scope > .application-label, :scope > [class*='label' i], :scope > [class*='question' i]");
@@ -39,25 +42,28 @@
   // Pode trabalhar sem patrocínio hoje (o mesmo do app). Stamp 1G e Stamp 2 também, com regras: o app trata os detalhes.
   const CAN_WORK = ["irish", "eu", "stamp4", "stamp1g", "stamp2"];
   const NO_SPONSOR = ["irish", "eu", "stamp4"]; // nunca vai precisar de patrocínio
-  function rules(P, pend) {
+  function rules(P, pend, hasLast = false) {
     const [first, ...rest] = String(P.name || "").trim().split(/\s+/);
     const exp = P.experience?.[0] || {};
     return [
       // O que só a pessoa deve responder: fica em branco (e destacado se for obrigatório).
-      ["skip", (d) => /captcha|referr?al code|salary|pay expect|compensation|notice period|start date|available from|date of birth|\bdob\b|gender|ethnic|race\b|veteran|disabilit|pronoun|sexual|religio|criminal|conviction|how did you hear|source/.test(d)],
-      ["first", (d, el) => el.autocomplete === "given-name" || /first.?name|given.?name|forename|\bfname\b|legal first/.test(d), first],
-      ["last", (d, el) => el.autocomplete === "family-name" || /last.?name|surname|family.?name|\blname\b/.test(d), rest.join(" ")],
-      ["email", (d, el) => el.type === "email" || /e-?mail/.test(d), P.email],
-      ["phone", (d, el) => (el.type === "tel" || /phone|mobile|telephone|contact number/.test(d)) && !/code|type|extension/.test(d), P.phone],
+      // Formulário traduzido pelo idioma do navegador (pt, es, fr, de): os mesmos campos com outros nomes.
+      ["skip", (d) => /captcha|referr?al code|salary|pay expect|compensation|notice period|start date|earliest date|available from|date of birth|\bdob\b|gender|ethnic|race\b|veteran|disabilit|pronoun|sexual|religio|criminal|conviction|how did you hear|source|sal[aá]ri|pretens[aã]o|salaire|gehalt|nascimento|nacimiento|naissance|geburt|g[eê]nero|sexo|etnia|defici[eê]ncia|discapacidad|como (voc[eê] )?(soube|conheceu)|c[oó]mo (te )?enteraste/.test(d)],
+      ["first", (d, el) => el.autocomplete === "given-name" || /first.?name|given.?name|forename|\bfname\b|legal first|primeiro nome|pr[eé]nom|vorname|nombre de pila/.test(d) || (hasLast && /^(nome|nombre|name)\b(?! completo)/.test(d)), first],
+      ["last", (d, el) => el.autocomplete === "family-name" || /last.?name|surname|family.?name|\blname\b|sobrenome|apellido|nom de famille|nachname|cognome/.test(d), rest.join(" ")],
+      ["email", (d, el) => el.type === "email" || /e-?mail|correo|courriel/.test(d), P.email],
+      ["phone", (d, el) => (el.type === "tel" || /phone|mobile|telephone|contact number|telefone|tel[eé]fono|t[eé]l[eé]phone|telefon|celular|handy/.test(d)) && !/code|type|extension|c[oó]digo/.test(d), P.phone],
       ["linkedin", (d) => /linked.?in/.test(d), P.linkedin],
       ["github", (d) => /github/.test(d), P.github],
       ["website", (d) => /website|portfolio|personal (site|url|page)|other (url|link)/.test(d), P.website || P.github],
-      ["name", (d) => /full.?name|^name\b|your name|\bname\b/.test(d) && !/company|employer|school|university|reference|manager|recruiter|user ?name|file|preferred|nick/.test(d), P.name],
-      ["city", (d) => /\bcity\b|\blocation\b|\btown\b|where .*based|current address|address line/.test(d) && !/relocat|prefer|willing|country/.test(d), P.location],
-      ["country", (d) => /\bcountry\b/.test(d) && !/code|phone|citizen|national/.test(d), "Ireland"],
+      ["name", (d) => /full.?name|^name\b|your name|\bname\b|nome completo|nombre completo|nom complet|vollst[aä]ndiger name|^nome\b|^nombre\b/.test(d) && !/company|employer|school|university|reference|manager|recruiter|user ?name|file|preferred|nick|empresa|escola|universidad/.test(d), P.name],
+      ["city", (d) => /\bcity\b|\blocation\b|\btown\b|where .*based|current address|address line|cidade|ciudad|\bville\b|\bstadt\b|\bwohnort\b|localiza[cç][aã]o|ubicaci[oó]n/.test(d) && !/relocat|prefer|willing|country|pa[ií]s|work|authori|sponsor|visa|eligible|remote|onsite|office|trabalh|trabaj/.test(d), P.location],
+      ["country", (d) => /\bcountry\b|\bpa[ií]s\b|\bpays\b|\bland\b/.test(d) && !/code|phone|citizen|national|c[oó]digo|telefon|work|authori|sponsor|visa|eligible|right|relocat|trabalh|trabaj/.test(d), "Ireland"],
       ["company", (d) => /current (company|employer)|most recent (company|employer)|present employer/.test(d), exp.company],
       ["title", (d) => /current (job )?title|current role|current position|most recent (job )?title/.test(d), exp.role],
       ["sponsor", (d) => /(require|need).{0,40}(sponsor|visa|work permit)|sponsorship/.test(d), NO_SPONSOR.includes(P.visa) ? "no" : null],
+      // "Agora e no futuro": Stamp 2 e 1G têm prazo, então só responde sozinho quem nunca vai precisar de visto.
+      ["authorized", (d) => /(authori[sz]ed|right|eligible|legally (able|entitled|permitted)|permission).{0,40}work/.test(d) && /future|futuro|avenir|zukunft/.test(d), NO_SPONSOR.includes(P.visa) ? "yes" : null],
       ["authorized", (d) => /(authori[sz]ed|right|eligible|legally (able|entitled|permitted)|permission).{0,40}work/.test(d), CAN_WORK.includes(P.visa) ? "yes" : null],
       ["letter", (d, el) => el.tagName === "TEXTAREA" && /cover.?letter|motivation|why (do )?you want|why .{0,30}(join|work here|interested|this role)|additional information|message to (the )?(hiring|recruit)/.test(d), pend?.letter],
     ];
@@ -95,16 +101,55 @@
     } catch { return false; }
   }
   const required = (el) => el.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test((rootOf(el).querySelector(`label[for="${CSS.escape(el.id || "x")}"]`)?.textContent || "").trim());
+  // Lista de sugestões (local do Ashby, Greenhouse): digita a cidade e escolhe a opção da Irlanda. Sem opção da Irlanda, não escolhe nada.
+  const isList = (el) => el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list";
+  const hasPick = (el) => Boolean(el.closest(".select-shell, .select, [class*=container]")?.querySelector("[class*=single-value], [class*=singleValue], [class*=multi-value]"));
+  async function pickList(el, key, val, done) {
+    const city = String(val || "").split(",")[0].replace(/\s+\d+\w?$/, "").trim();
+    const [typed, want] = key === "city" ? [city, (o) => /ireland|irlanda|irlande|irland/i.test(o.textContent) && norm(o.textContent).includes(norm(city))]
+      : key === "country" ? [val, (o) => norm(o.textContent) === norm(val)]
+        : ["sponsor", "authorized"].includes(key) ? [val, (o) => new RegExp(`^${val}\\b`).test(norm(o.textContent))]
+          : [val, (o) => norm(o.textContent) === norm(val)];
+    if (!typed) return false;
+    state.busy.add(el);
+    try {
+      (el.closest("[class*=control]") || el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      el.focus(); setValue(el, String(typed).slice(0, 40));
+      const box = el.closest("[data-field-path], .select, .field, fieldset") || el.parentElement;
+      let opt = null;
+      for (let i = 0; i < 40 && !opt; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        const lb = el.getAttribute("aria-controls") && document.getElementById(el.getAttribute("aria-controls"));
+        opt = [...(lb || box).querySelectorAll("[role=option]")].find(want); // só a lista deste campo
+      }
+      if (!opt) { setValue(el, ""); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); mark(el, false); return false; } // texto solto não vale
+      opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); opt.click();
+      await new Promise((r) => setTimeout(r, 200));
+      mark(el, true);
+      if (!done.includes(key)) done.push(key);
+      render();
+      return true;
+    } finally { state.busy.delete(el); }
+  }
+  const yesNoGroups = () => deepAll(".ashby-application-form-input-yesno, [role=group]").filter((g) => {
+    const bs = [...g.querySelectorAll(":scope > button")];
+    return bs.length === 2 && bs.every((b) => /^(yes|no)$/.test(norm(b.dataset.option || b.textContent))) && visible(bs[0]);
+  });
+  const questionOf = (g) => (g.closest("[data-field-path], fieldset, .field, [class*=question]")?.querySelector("label, legend, [class*=title]")?.textContent || g.getAttribute("aria-label") || "");
+  const isRequiredQ = (g) => { const t = g.closest("[data-field-path], fieldset, .field")?.querySelector("label, legend, [class*=title]"); return Boolean(t && (/_required_|required/.test(t.className) || /\*\s*$/.test(t.textContent.trim()))); };
   const mark = (el, ok) => { el.style.outline = ok ? "2px solid rgba(29,84,57,.55)" : "2px solid #e9b949"; el.style.outlineOffset = "2px"; };
 
   function fill() {
     const P = state.profile || {}, pend = state.pending;
-    const R = rules(P, pend);
-    const done = [], attention = [], files = [];
     const fs = fields();
+    const lastT = rules(P, pend).find(([k]) => k === "last")[1];
+    const R = rules(P, pend, fs.some((el) => lastT(labelOf(el), el)));
+    const done = [], attention = [], files = [];
+    state.tasks = [];
     for (const el of fs) {
       const d = labelOf(el);
       if (el.type === "file") {
+        if (el.closest("[class*=autofill]")) continue; // "Autofill from resume" (Ashby) reescreveria o formulário
         if (/cover/.test(d)) { if (attach(el, pend?.coverPdf, pend?.coverName)) { files.push("carta"); mark(el, true); } }
         else if (/resume|\bcv\b|curriculum|attach/.test(d) || fs.filter((x) => x.type === "file").length === 1) { if (attach(el, pend?.cv, pend?.cvName)) { files.push("CV"); mark(el, true); } }
         continue;
@@ -120,9 +165,25 @@
       let ok = false;
       if (el.type === "radio") ok = chooseRadio(el, val);
       else if (el.tagName === "SELECT") ok = el.value && el.selectedIndex > 0 ? true : chooseOption(el, val);
+      else if (isList(el)) { // lista com busca (react-select do Greenhouse, local do Ashby): escolhe na lista, nunca deixa texto solto
+        if (hasPick(el)) ok = true;
+        else if (key === "country" && el.id === "country" && /^\+(?!353)/.test(String(P.phone || "").trim())) continue; // país do telefone: o do número
+        // Uma lista por vez: o site fecha a lista aberta quando o foco vai para outra.
+        else { if (!state.busy.has(el)) { state.busy.add(el); state.tasks.push(state.chain = (state.chain || Promise.resolve()).then(() => pickList(el, key, val, done)).catch(() => false)); } continue; }
+      }
       else if (!el.value) { if (["sponsor", "authorized"].includes(key)) continue; setValue(el, val); state.mine.set(el, val); ok = true; }
       else ok = true; // já tinha valor (digitado pela pessoa ou por nós): não mexe
       if (ok) { mark(el, true); if (!done.includes(key)) done.push(key); }
+    }
+    // Perguntas Sim/Não em botões (Ashby e outros): só visto e direito de trabalhar, pelo perfil. O resto é da pessoa.
+    for (const g of yesNoGroups()) {
+      const q = questionOf(g), d = norm(q);
+      if (g.querySelector("button[aria-pressed=true]")) continue;
+      const rule = R.find(([k, test]) => ["sponsor", "authorized"].includes(k) && test(d, g));
+      const want = rule?.[2];
+      const b = want && [...g.querySelectorAll("button")].find((x) => norm(x.dataset.option || x.textContent) === want);
+      if (b) { b.click(); mark(g, true); if (!done.includes(rule[0])) done.push(rule[0]); }
+      else if (isRequiredQ(g)) { mark(g, false); attention.push(q.trim().slice(0, 60)); }
     }
     state.report = { done, attention: [...new Set(attention)], files: [...new Set(files)] };
     render();
@@ -220,6 +281,7 @@
     }, 700);
   }).observe(document.documentElement, { childList: true, subtree: true });
 
-  globalThis.__swPage = { fill: async () => { state.dismissed = false; await load(); if (!state.profile) return render(), { error: "noprofile" }; return fill(); }, extract: () => SW.extractJob() };
+  // Quem chama pelo código (runner) espera também as listas de sugestão terminarem.
+  globalThis.__swPage = { fill: async () => { state.dismissed = false; await load(); if (!state.profile) return render(), { error: "noprofile" }; const r = fill(); await Promise.allSettled(state.tasks || []); return r; }, extract: () => SW.extractJob() };
   start();
 })();

@@ -265,7 +265,7 @@ export function ghSpec(job, { board, id } = {}) {
 }
 
 // ---------- Classificação (no robô diário, sem conhecer a pessoa) ----------
-// oc: "form" (sai em 1 clique pela extensão) | "assist" (SmartRecruiters: preenchida, a pessoa envia) | null; need: respostas prontas que a vaga usa; mm: a vaga pede algo de fora da Irlanda.
+// oc: "form" (sai em 1 clique pela extensão) | "assist" (SmartRecruiters e Ashby: preenchida, a pessoa envia) | null; need: respostas prontas que a vaga usa; mm: a vaga pede algo de fora da Irlanda.
 // ---------- Leitura do formulário (Workable, apply.workable.com/api/v1/jobs/<shortcode>/form) ----------
 // Mesmo formato do ghSpec. Campos do sistema têm id fixo (firstname, resume…); perguntas da empresa são QA_<n> / CA_<n>.
 // O nome do campo (n) é o "name"/"data-ui" do campo na página.
@@ -304,9 +304,14 @@ export function queueKey(job) {
   m = u.match(/greenhouse\.io\/(?:embed\/job_app\?for=|)([^/?&#]+)(?:\/jobs\/|&token=)(\d+)/);
   if (m) return `gh:${m[1].toLowerCase()}:${m[2]}`;
   m = u.match(/jobs\.smartrecruiters\.com\/([^/?#]+)\/(\d+)/i);
-  return m ? `sr:${m[1].toLowerCase()}:${m[2]}` : null;
+  if (m) return `sr:${m[1].toLowerCase()}:${m[2]}`;
+  m = u.match(/jobs\.ashbyhq\.com\/([^/?#]+)\/([0-9a-f-]{36})/i);
+  return m ? `ab:${m[1].toLowerCase()}:${m[2].toLowerCase()}` : null;
 }
 // SmartRecruiters: o link da vaga com ?oga=true abre direto o formulário (o mesmo applyUrl da API pública).
+// Ashby: o formulário fica em <link da vaga>/application. Modo "preenchida para você": a pessoa clica em Enviar.
+export const ashbyApplyUrl = (url = "") => { const m = String(url).match(/^https:\/\/jobs\.ashbyhq\.com\/([^/?#]+)\/([0-9a-f-]{36})/i); return m ? `https://jobs.ashbyhq.com/${m[1]}/${m[2]}/application` : null; };
+export const assistUrl = (url = "") => srApplyUrl(url) || ashbyApplyUrl(url);
 export const srApplyUrl = (url = "") => /^https:\/\/jobs\.smartrecruiters\.com\//.test(url) ? url.replace(/[?#].*$/, "") + "?oga=true" : null;
 
 export function classifySpec(spec) {
@@ -526,19 +531,20 @@ export function resolveSpec(spec, ctx = {}) {
 // Situação da vaga para o Turbo (a partir do índice do feed, antes de baixar o formulário).
 // Devolve { ok, why, needs: [chaves que faltam] }.
 // auto = index.auto do feed ({ greenhouse: true, workable: true }): chave de desligar por plataforma, sem nova versão do app.
+const ASSIST_ATS = ["smartrecruiters", "ashby"];
 export function laneOf(job, { answers = {}, ext = false, server = false, auto = null } = {}) {
   if (job.apply_email && server) return { ok: true, lane: "email" };
   // Mesmas regras do Turbo (laneJob em public/app.js): vaga para quem é de fora fica de fora; Workable só com o feed ligando.
   if (job.mm) return { ok: false, why: "A vaga pede alguém de fora da Irlanda ou outro idioma" };
-  // Preenchida para você (SmartRecruiters): a extensão preenche e a pessoa confere e clica em Enviar.
+  // Preenchida para você (SmartRecruiters e Ashby): a extensão preenche e a pessoa confere e clica em Enviar.
   // Não é "1 clique": ok fica false, para não entrar nas contas de envio automático.
   if (job.oc === "assist") {
-    if (job.ats !== "smartrecruiters" || auto?.smartrecruiters !== true) return { ok: false, why: "O formulário desta empresa ainda não foi analisado", needs: [] };
+    if (!ASSIST_ATS.includes(job.ats) || auto?.[job.ats] !== true) return { ok: false, why: "O formulário desta empresa ainda não foi analisado", needs: [] };
     return { ok: false, lane: "assist", why: ext ? "Preenchida para você: você confere e clica em Enviar" : "Instale a extensão do StampWise: ela preenche e você clica em Enviar", needs: [] };
   }
   if (job.oc === "form" && auto && job.ats && auto[job.ats] === false) return { ok: false, why: "O envio automático nesta plataforma está pausado. Use “Abrir e preencher”.", needs: [] };
   if (job.oc === "form" && job.ats !== "greenhouse" && !(job.ats === "workable" && auto?.workable === true)) return { ok: false, why: "Formulário que o StampWise ainda não envia sozinho" };
-  if (job.oc !== "form") return { ok: false, why: job.mm ? "A vaga pede alguém de fora da Irlanda" : job.ats === "lever" ? "O site da vaga exige captcha" : job.ats === "smartrecruiters" ? "O formulário desta empresa ainda não foi analisado" : job.ats ? "Pergunta própria da empresa que só você pode responder" : "Candidatura pelo site da empresa (precisa de cadastro)" };
+  if (job.oc !== "form") return { ok: false, why: job.mm ? "A vaga pede alguém de fora da Irlanda" : job.ats === "lever" ? "O site da vaga exige captcha" : job.ats === "smartrecruiters" ? "O formulário desta empresa ainda não foi analisado" : ["greenhouse", "workable"].includes(job.ats) ? "Pergunta própria da empresa que só você pode responder" : "Candidatura no site da empresa" };
   if (!ext) return { ok: false, why: "Instale a extensão do StampWise para enviar sozinho", needs: [] };
   const needs = (job.need || []).filter((k) => !hasAnswer(k, answers));
   return needs.length ? { ok: false, why: `Falta: ${needs.map((k) => NEED_LABEL[k] || k).join(", ")}`, needs } : { ok: true, lane: "form" };

@@ -1,0 +1,52 @@
+// Sistema visual: o número de exceções só pode cair, e os pares de cor passam no AA (4,5:1) no claro e no escuro.
+// Se um teste daqui falhar: use uma classe e os tokens de public/styles.css em vez de style="" ou font-size solto.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+// Base medida em 24/12/2026. Baixou? Atualize o número para baixo.
+const BASE = { inlineStyles: 218, offScaleFonts: 3 };
+
+test("app.js não ganha style=\"\" novo", () => {
+  const n = (app.match(/style="/g) || []).length;
+  assert.ok(n <= BASE.inlineStyles, `app.js tem ${n} style="" (base ${BASE.inlineStyles}). Use uma classe em styles.css.`);
+});
+
+test("styles.css não ganha font-size fora da escala", () => {
+  const off = (css.match(/font-size:\s*[^;}]+/g) || []).filter((d) => !/var\(--t-/.test(d));
+  assert.ok(off.length <= BASE.offScaleFonts, `font-size fora da escala (--t-2xs a --t-3xl): ${off.join(" | ")}`);
+});
+
+test("modo escuro tem um bloco só, ligado a html[data-theme]", () => {
+  assert.equal((css.match(/:root\[data-theme="dark"\]\s*\{/g) || []).length, 1);
+  assert.doesNotMatch(css, /prefers-color-scheme/);
+});
+
+const block = (sel) => {
+  const i = css.indexOf(sel); assert.ok(i >= 0, sel);
+  const body = css.slice(css.indexOf("{", i) + 1, css.indexOf("}", i));
+  return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1], m[2]]));
+};
+const light = block(":root {");
+const dark = { ...light, ...block(':root[data-theme="dark"] {') };
+const lum = (h) => {
+  const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort(); return (y + 0.05) / (x + 0.05); };
+const PAIRS = [["ink", "paper"], ["ink-2", "paper"], ["ink-3", "paper"], ["ink-3", "card"], ["ink-3", "surface"],
+  ["on-forest-2", "forest-2"], ["on-btn", "btn"], ["gold-ink", "gold-soft"], ["warn-ink", "warn-soft"],
+  ["moss-ink", "moss-soft"], ["bad-ink", "bad-soft"], ["moss", "card"]];
+
+for (const [mode, t] of [["claro", light], ["escuro", dark]]) {
+  test(`contraste AA no ${mode}`, () => {
+    for (const [fg, bg] of PAIRS) {
+      assert.ok(t[fg] && t[bg], `token ausente: --${fg} ou --${bg}`);
+      const r = ratio(t[fg], t[bg]);
+      assert.ok(r >= 4.5, `--${fg} em --${bg} no ${mode}: ${r.toFixed(2)}:1 (mínimo 4,5)`);
+    }
+  });
+}

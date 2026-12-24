@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Example Care Services - Jobs</title>
+    <link>https://examplecare.teamtailor.com</link>
+    <description>Open positions</description>
+    <item>
+      <title>Healthcare Assistant – Home Care</title>
+      <description><![CDATA[<p>Support older people at home across Limerick.</p><p>QQI Level 5 or working towards it.</p>]]></description>
+      <pubDate>Mon, 21 Dec 2026 09:00:00 +0000</pubDate>
+      <link>https://examplecare.teamtailor.com/jobs/5120001-healthcare-assistant-home-care</link>
+      <guid>https://examplecare.teamtailor.com/jobs/5120001-healthcare-assistant-home-care</guid>
+      <remoteStatus>none</remoteStatus>
+      <tt:department>Care</tt:department>
+      <tt:locations>
+        <tt:location><tt:name>Limerick office</tt:name><tt:city>Limerick</tt:city><tt:country>Ireland</tt:country></tt:location>
+        <tt:location><tt:name>Ennis</tt:name><tt:city>Ennis</tt:city><tt:country>Ireland</tt:country></tt:location>
+      </tt:locations>
+    </item>
+    <item>
+      <title>Care Coordinator</title>
+      <description>&lt;p&gt;Hybrid role, Belfast.&lt;/p&gt;</description>
+      <pubDate>Fri, 18 Dec 2026 09:00:00 +0000</pubDate>
+      <link>https://careers.examplecare.ie/jobs/5120002-care-coordinator</link>
+      <guid>5120002</guid>
+      <remoteStatus>hybrid</remoteStatus>
+      <tt:locations><tt:location><tt:city>Belfast</tt:city><tt:country>United Kingdom</tt:country></tt:location></tt:locations>
+    </item>
+    <item>
+      <title>Payroll Specialist</title>
+      <description>&lt;p&gt;Fully remote.&lt;/p&gt;</description>
+      <pubDate>Thu, 17 Dec 2026 09:00:00 +0000</pubDate>
+      <link>https://examplecare.teamtailor.com/jobs/5120003-payroll-specialist</link>
+      <remoteStatus>fully</remoteStatus>
+    </item>
+    <item>
+      <title>No link here</title>
+      <link>javascript:alert(1)</link>
+    </item>
+  </channel>
+</rss>

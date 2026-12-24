@@ -30,6 +30,9 @@ self.addEventListener("activate", (e) => {
     for (const k of await caches.keys()) if (k.startsWith("stampwise-shell-") && k !== SHELL) await caches.delete(k);
     await self.clients.claim();
     // O leitor de PDF é o 1º passo de quase todo mundo: guarda já, para soltar o CV funcionar mesmo sem internet.
+    // Mesma regra do app (warmReader): ~430 KB gzip só com rede boa e sem "economia de dados".
+    const net = self.navigator?.connection;
+    if (net && (net.saveData || (net.effectiveType && net.effectiveType !== "4g"))) return;
     try {
       const c = await caches.open(RUNTIME);
       for (const p of ["vendor/unpdf/index.mjs", "vendor/unpdf/pdfjs.mjs"]) if (!(await c.match(abs(p)))) { const r = await fetch(abs(p)); if (r.ok) await c.put(abs(p), r); }
@@ -142,6 +145,24 @@ async function staleWhileRevalidate(e, req, key, isIndex) {
   });
   if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
   return net;
+}
+// Periodic Background Sync (Chrome/Edge com o app instalado; public/offline.js registra a tag "feed"):
+// busca o feed do dia por trás, para o app abrir já com as vagas novas, mesmo sem internet depois.
+// Sem push de servidor e sem notificação: só guarda no cache e avisa abas abertas.
+self.addEventListener("periodicsync", (e) => { if (e.tag === "feed") e.waitUntil(refreshFeed()); });
+async function refreshFeed() {
+  if (self.navigator?.connection?.saveData) return;
+  const c = await caches.open(FEED);
+  for (const rel of ["feed/meta.json", "feed/index.json"]) {
+    try {
+      const key = abs(rel), hit = rel === "feed/index.json" ? await c.match(key) : null;
+      const old = hit ? await hit.json().catch(() => null) : null;
+      const res = await fetch(key, { cache: "no-cache" });
+      if (!res.ok) continue;
+      await c.put(key, res.clone());
+      if (old) await announce(old, await res.json().catch(() => null));
+    } catch { /* sem rede: tenta na próxima */ }
+  }
 }
 // Chegou o feed do dia: avisa as abas abertas (o app mostra "N vagas novas").
 async function announce(old, now) {

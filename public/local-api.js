@@ -1,18 +1,27 @@
 // Versão estática (GitHub Pages): imita a API do servidor dentro do navegador.
 // Os dados ficam no localStorage deste navegador. Sem IA (a chave ficaria exposta).
-import { heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicFollowup, heuristicInterviewPrep, detectVisa } from "./heuristic.js";
-import { pickApplyEmail } from "./feed.js";
-import { searchFull, feedJob } from "./search.js";
+import { feedAge } from "./attention.js";
+// O motor (heuristic, feed, search: ~95 KB gzip) só carrega na 1ª rota que precisa dele, não na 1ª tela
+// (test/platform-budget.test.js). Rotas leves (conta, painel, candidaturas) respondem sem ele.
+let heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicFollowup, heuristicInterviewPrep, detectVisa, pickApplyEmail, searchFull, feedJob;
+let engineP = null;
+// "atualizadas hoje" só com feed de menos de 36 h; senão a data e, passando de 48 h, o aviso do atraso (QA-19).
+const feedWhen = (u) => { const a = feedAge(u); return !a ? "" : a.fresh ? ", atualizadas hoje" : `, de ${a.date}${a.late ? ": a atualização diária atrasou" : ""}`; };
+export const engineReady = () => (engineP ||= Promise.all([import("./heuristic.js"), import("./feed.js"), import("./search.js")])
+  .then(([h, f, s]) => { ({ heuristicMatch, heuristicTailor, heuristicLetter, heuristicImport, heuristicProposal, heuristicFollowup, heuristicInterviewPrep, detectVisa } = h); ({ pickApplyEmail } = f); ({ searchFull, feedJob } = s); })
+  .catch((e) => { engineP = null; throw e; }));
+const LIGHT = /^\/api\/(auth\/|me$|config$|jobs\/seen$|stats$|autopilot$|profile$|applications(\/\d+)?$|jobs\?kind=\w+$|jobs\/\d+(\/save)?$)/;
 
 // ---------- Vagas reais: feed diário publicado junto com o site (scripts/fetch-jobs.mjs) ----------
 // A busca roda no worker (search.js): índice, correção de digitação, descrições e encaixe fora da tela.
 const FEED_BASE = new URL("./feed/", import.meta.url);
 const toJob = (j) => ({ source: "feed", external_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url,
   apply_email: j.apply_email || null, description: j.description, desc_partial: Boolean(j.desc_partial), remote: !!j.remote, posted_at: j.posted_at || null,
+  salary: j.salary || null, sector: j.sector || null, hours: j.hours || null,
   apply: j.ats ? { ats: j.ats, oc: j.oc || null, lvl: j.lvl || null, need: j.need || [], mm: !!j.mm } : null, _match: j.match || null });
 async function feedSearch(keywords, location, profile) {
   const r = await searchFull(keywords, { location, profile, limit: 40 });
-  return { wide: r.wide, jobs: r.jobs.map(toJob) };
+  return { wide: r.wide, titleHits: r.titleHits ?? null, hits: new Set(r.jobs.filter((j) => j.title_hit).map((j) => j.id)), jobs: r.jobs.map(toJob) };
 }
 // Resumo do feed (meta.json é pequeno e sempre conferido na rede: traz a chave de pausa do envio automático).
 export async function feedInfo() {
@@ -209,7 +218,7 @@ function saveJob(kind, j, persist = true) {
       id: nextId(), kind, source: j.source, external_id: j.external_id || crypto.randomUUID(), title: j.title || "Sem título",
       company: j.company || null, location: j.location || null, url: j.url || null,
       apply_email: j.apply_email || pickApplyEmail(j.description || "", j.url) || null,
-      description: j.description || "", desc_partial: Boolean(j.desc_partial), salary: j.salary || null, remote: !!j.remote, visa_sponsorship: detectVisa(j.description || ""),
+      description: j.description || "", desc_partial: Boolean(j.desc_partial), salary: j.salary || null, sector: j.sector || null, hours: j.hours || null, remote: !!j.remote, visa_sponsorship: detectVisa(j.description || ""),
       posted_at: j.posted_at || null, match_score: m.match_score, match_data: { ...m, mode: "heuristic" }, created_at: now(), apply: j.apply || null,
     };
     if (persist) db.jobs.push(row); else temp.set(row.id, row);
@@ -242,7 +251,8 @@ function prepare(jobId) {
   let a = appOf(j.id);
   if (!a) { a = { id: nextId(), job_id: j.id, status: "ready", notes: "", applied_at: null, responded_at: null, created_at: now() }; db.applications.push(a); }
   Object.assign(a, { cv_data: cv, cover_letter: letter, ai_mode: "heuristic", updated_at: now() });
-  if (a.status === "draft") a.status = "ready";
+  // CV com português não fica "Pronta para enviar" (QA-12): volta a pronta quando gerado de novo sem bloqueio.
+  if (["draft", "ready"].includes(a.status)) a.status = cv?.needs_fix ? "draft" : "ready";
   if (cv) j.match_score = Math.round(cv.match_score);
   logEvent(a.id, "prepared", "CV e carta gerados (heurístico)");
   save();
@@ -366,7 +376,7 @@ const routes = [
   }],
   ["GET", /^\/api\/sources$/, async () => {
     const i = await feedInfo();
-    return [{ id: "feed", label: i ? `Vagas reais de ${i.companies} empresas na Irlanda (${i.count} abertas, atualizadas todo dia)` : "Vagas reais de empresas na Irlanda", kind: "job", enabled: true }];
+    return [{ id: "feed", label: i ? `Vagas reais de ${i.companies} empresas na Irlanda (${i.count} abertas${feedWhen(i.updated_at)})` : "Vagas reais de empresas na Irlanda", kind: "job", enabled: true }];
   }],
   ["POST", /^\/api\/search$/, async (b) => {
     if (!b?.keywords?.trim()) throw err("Informe palavras-chave");
@@ -375,11 +385,14 @@ const routes = [
     let r;
     try { r = await feedSearch(b.keywords, b.location || "", db.profile); }
     catch { throw err("Não consegui carregar as vagas agora. Confira a internet e tente de novo."); }
-    const found = r.jobs.map((j) => saveJob(kind, j, false));
+    const found = r.jobs.map((j) => saveJob(kind, j, false)), hit = new Set(r.jobs.map((j, i) => (r.hits.has(j.external_id) ? found[i].id : null)).filter(Boolean));
     save();
     const errors = r.wide ? [`Poucas vagas em ${b.location} para “${b.keywords}”: mostrando toda a Irlanda.`] : [];
+    // Nenhum título com o cargo buscado: diz isso e mostra as parecidas (QA-24), em vez de uma lista que parece resposta.
+    if (found.length && r.titleHits === 0) errors.push(`Nenhuma vaga de “${b.keywords.trim()}” hoje. Parecidas com o que você buscou:`);
     if (!found.length) errors.push("Nenhuma vaga aberta com esse cargo agora. Tente em inglês (ex.: customer service, kitchen, warehouse) ou outra área. Vagas de outros sites: use “Colar vaga” ou a extensão StampWise.");
-    return { jobs: found.map(jobOut).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)), errors };
+    // O cargo buscado primeiro (QA-24); o encaixe ordena dentro de cada grupo.
+    return { jobs: found.map((j) => ({ ...jobOut(j), title_hit: hit.has(j.id) })).sort((x, y) => (y.title_hit - x.title_hit) || (y.match_score || 0) - (x.match_score || 0)), errors };
   }],
   ["GET", /^\/api\/jobs\?kind=(\w+)$/, (b, [, kind]) => db.jobs.filter((j) => j.kind === kind).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)).map(jobOut)],
   ["GET", /^\/api\/jobs\/(\d+)$/, (b, [, id]) => { const j = jobById(+id); if (!j) throw err("Vaga não encontrada", 404); return { ...j, application: appOf(j.id) || null }; }],
@@ -423,7 +436,7 @@ const routes = [
   ["GET", /^\/api\/applications$/, () => {
     autoGhost();
     return db.applications.map((a) => { const j = db.jobs.find((x) => x.id === a.job_id) || {};
-      return { id: a.id, status: a.status, applied_at: a.applied_at, responded_at: a.responded_at, updated_at: a.updated_at, notes: a.notes, ai_mode: a.ai_mode,
+      return { id: a.id, status: a.status, applied_at: a.applied_at, responded_at: a.responded_at, updated_at: a.updated_at, notes: a.notes, ai_mode: a.ai_mode, cv_blocked: Boolean(a.cv_data?.needs_fix),
         job_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url, source: j.source, kind: j.kind, match_score: j.match_score, salary: j.salary, followup_due: followupDue(a) };
     }).sort((x, y) => (y.updated_at > x.updated_at ? 1 : -1));
   }],
@@ -441,6 +454,8 @@ const routes = [
       if (a.auto.st === "sent") logEvent(a.id, "auto_sent", a.auto.url ? `Enviada pelo StampWise · confirmação: ${a.auto.url}` : "Enviada pelo StampWise");
     }
     if (b.notes !== undefined) a.notes = b.notes;
+    // Entrevista e oferta (public/entrevista.js): respostas, checklist, data. Só o que a pessoa escreveu, com limite de tamanho.
+    if (b.iv && typeof b.iv === "object" && JSON.stringify(b.iv).length < 60000) a.iv = b.iv;
     if (b.cv_data) a.cv_data = b.cv_data;
     if (b.cover_letter) a.cover_letter = b.cover_letter;
     a.updated_at = now(); save(); return detail(a.id);
@@ -476,8 +491,14 @@ async function callRoute(path, method, body) {
   if (!open && !session()) throw err("Entre na sua conta", 401);
   for (const [m, re, fn] of routes) {
     const match = m === method && path.match(re);
-    if (match) { const out = await fn(body, match); if (!open) save(); return structuredClone(out); }
+    if (match) { if (!LIGHT.test(path)) await engineReady(); const out = await fn(body, match); if (!open) save(); return structuredClone(out); }
   }
   throw err(`Rota não disponível na versão estática: ${method} ${path}`, 404);
 }
 export const getApplication = (id) => { db = load(); return { app: detail(id), profile: db.profile }; };
+// Para public/attention.js (número no ícone do app): só status e datas, sem texto de CV.
+export const attentionInput = () => {
+  if (!session()) return null;
+  db = load();
+  return { applications: db.applications.map(({ id, status, applied_at }) => ({ id, status, applied_at })), events: db.events.filter((e) => e.type === "followup_sent").map(({ application_id, type }) => ({ application_id, type })) };
+};

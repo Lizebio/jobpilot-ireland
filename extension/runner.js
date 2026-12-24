@@ -7,7 +7,7 @@
 // Nada de truques contra captcha: captcha, código por e-mail ou campo desconhecido = a pessoa resolve.
 (() => {
   if (globalThis.__swRunner) return;
-  const SITE = /(^|\.)greenhouse\.io$/.test(location.hostname) ? "gh" : location.hostname === "apply.workable.com" ? "wk" : location.hostname === "jobs.smartrecruiters.com" ? "sr" : null;
+  const SITE = /(^|\.)greenhouse\.io$/.test(location.hostname) ? "gh" : location.hostname === "apply.workable.com" ? "wk" : location.hostname === "jobs.smartrecruiters.com" ? "sr" : location.hostname === "jobs.ashbyhq.com" ? "ab" : null;
   if (!SITE) { globalThis.__swRunner = Promise.resolve(false); return; }
   // A janela da fila costuma ficar atrás das outras: com a página escondida, o Chrome segura cada setTimeout em 1 s ou mais
   // e um formulário longo passava dos 2 min. Esperas curtas usam MessageChannel (não é segurado) e as esperas por
@@ -45,7 +45,9 @@
   function byId(n) {
     const base = String(n || "").replace(/\[\]$/, "");
     if (!base) return null;
-    const el = document.getElementById(base) || document.querySelector(`[name="${CSS.escape(n)}"], [name="${CSS.escape(base)}"], [name="job_application[${CSS.escape(base)}]"], [data-ui="${CSS.escape(base)}"]`);
+    const el = document.getElementById(base) || document.querySelector(`[name="${CSS.escape(n)}"], [name="${CSS.escape(base)}"], [name="job_application[${CSS.escape(base)}]"], [data-ui="${CSS.escape(base)}"]`)
+      // Ashby: o bloco da pergunta traz o path da API (data-field-path); radios usam "<entrada>_<path>" como nome.
+      || document.querySelector(`[data-field-path="${CSS.escape(base)}"], input[type=radio][name$="_${CSS.escape(base)}"]`);
     // Workable: data-ui pode estar no bloco do campo, não no input.
     if (el && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.getAttribute("role") !== "combobox") return el.querySelector(INPUT) || el;
     return el;
@@ -61,7 +63,20 @@
     return box?.querySelector("input:not([type=hidden]), textarea, select") || null;
   }
   const findEl = (f) => byId(f.n) || byLabel(f.l);
-  const boxOf = (el) => el.closest(".field, .select, fieldset, .question, [class*=field], [class*=question]") || el.parentElement;
+  const boxOf = (el) => el.closest("[data-field-path], .field, .select, fieldset, .question, [class*=field], [class*=question]") || el.parentElement;
+  // Mesmo texto de opção mesmo com acento, aspas curvas (don’t), espaço duro ou pontuação diferente.
+  const same = (a, b) => norm(a) === norm(b) || (fold(a) !== "" && fold(a) === fold(b));
+  // Sim/Não em botões (Ashby): clica no botão pedido e confere que ficou marcado.
+  const yesNoBtns = (el) => [...(boxOf(el)?.querySelectorAll("button[data-option], .ashby-application-form-input-yesno button, [role=group] > button[aria-pressed]") || [])];
+  async function pickYesNo(el, want) {
+    const w = fold(want), bs = yesNoBtns(el);
+    const b = bs.find((x) => fold(x.dataset.option || "") === w || fold(x.textContent) === w)
+      || ({ true: "yes", false: "no" }[w] && bs.find((x) => fold(x.dataset.option || x.textContent) === { true: "yes", false: "no" }[w]));
+    if (!b) return false;
+    if (b.getAttribute("aria-pressed") !== "true") b.click();
+    await sleep(80);
+    return b.getAttribute("aria-pressed") === "true" || /active|selected/i.test(b.className);
+  }
 
   // ---------- escrever como uma pessoa escreveria (React percebe) ----------
   function setNative(el, v) {
@@ -90,7 +105,7 @@
     ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     el.focus();
     setNative(el, String(type).slice(0, 40));
-    const ok = match || ((o) => norm(o.textContent) === norm(want));
+    const ok = match || ((o) => same(o.textContent, want));
     let opt = await waitFor(() => optionsNear(el).find(ok), 2500);
     if (!opt) { setNative(el, ""); ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); opt = await waitFor(() => optionsNear(el).find(ok), 1500); }
     if (!opt) { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return false; }
@@ -103,10 +118,11 @@
   }
   async function pickSelect(el, want) {
     if (el.tagName === "SELECT") {
-      const o = [...el.options].find((x) => norm(x.textContent) === norm(want) || norm(x.value) === norm(want));
+      const o = [...el.options].find((x) => same(x.textContent, want) || norm(x.value) === norm(want));
       if (!o) return false;
       setNative(el, o.value); return el.value === o.value;
     }
+    if (yesNoBtns(el).length) return pickYesNo(el, want);
     if (el.type === "radio" || el.type === "checkbox") return pickChoice(el, [want]);
     return pickCombo(el, want);
   }
@@ -118,7 +134,7 @@
     let ok = true;
     for (const w of wants) {
       const tf = { yes: "true", no: "false" }[norm(w)];
-      const i = inputs.find((x) => textOf(x) === norm(w)) || inputs.find((x) => norm(x.value) === norm(w)) || (tf && inputs.find((x) => norm(x.value) === tf));
+      const i = inputs.find((x) => same(textOf(x), w)) || inputs.find((x) => norm(x.value) === norm(w)) || (tf && inputs.find((x) => norm(x.value) === tf));
       if (!i) { ok = false; continue; }
       if (!i.checked) i.click();
       ok = ok && i.checked;
@@ -126,9 +142,24 @@
     return ok;
   }
   async function setCheck(el, on) {
+    if (el.type === "checkbox" && yesNoBtns(el).length) return pickYesNo(el, on ? "yes" : "no");
     if (el.type !== "checkbox") return isCombo(el) ? pickCombo(el, "", { match: (o) => /confirm|yes|agree|accept|acknowledge/i.test(o.textContent) }) : false;
     if (el.checked !== on) el.click();
     return el.checked === on;
+  }
+  // Data: campo nativo recebe AAAA-MM-DD; seletor de data com texto (Ashby, react-datepicker) recebe o texto e Enter.
+  async function setDate(el, v) {
+    const iso = String(v || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+    if (el.type === "date") { setNative(el, iso); return el.value === iso; }
+    const [y, m, d] = iso.split("-");
+    const ph = String(el.placeholder || "");
+    const txt = /dd.?mm/i.test(ph) ? `${d}/${m}/${y}` : /mm.?dd/i.test(ph) ? `${m}/${d}/${y}` : iso;
+    el.focus(); setNative(el, txt);
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    el.dispatchEvent(new Event("blur", { bubbles: true }));
+    await sleep(120);
+    return String(el.value || "").trim() !== "";
   }
   async function setLocation(el, v) {
     const city = String(v).split(",")[0].replace(/\s+\d+\w?$/, "").trim() || "Dublin"; // "Dublin 8" → "Dublin"
@@ -163,7 +194,7 @@
   // se não existir na lista, "Other" só quando o formulário oferece. Nunca outra escola parecida.
   async function pickSchool(el, name) {
     const want = fold(name);
-    const short = want.replace(/\(.*?\)/g, "").trim();
+    const short = fold(String(name).replace(/\(.*?\)/g, "")); // "Universidade de São Paulo (USP)" → sem a sigla
     const same = (o) => { const t = fold(o.textContent).replace(/\(.*?\)/g, "").trim(); return t === want || t === short || fold(o.textContent) === want; };
     if (await pickCombo(el, name, { type: String(name).replace(/\(.*?\)/g, "").trim().slice(0, 40), match: same })) return true;
     return pickCombo(el, "Other", { type: "Other", match: (o) => /^other\b/i.test(norm(o.textContent)) });
@@ -188,17 +219,36 @@
     for (const el of FORM().querySelectorAll("[aria-required=true], [required]")) {
       if (!visible(el) || el.disabled || el.type === "hidden" || el.type === "submit") continue;
       let filled;
-      if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) filled = Boolean(el.querySelector("input:checked")) || selected(el).length > 0 || Boolean([...el.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea")].some((x) => String(x.value || "").trim()));
+      if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) filled = Boolean(el.querySelector("input:checked")) || selected(el).length > 0 || Boolean([...el.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea")].some((x) => String(x.value || "").trim()))
+        // Greenhouse novo: o bloco do arquivo (role=group) pode trocar o campo pelo nome do arquivo anexado.
+        || (/file-upload/.test(el.className) && /\.(pdf|docx?|rtf|txt)\b/i.test(el.textContent));
       else if (el.type === "file") filled = el.files?.length > 0 || /\.pdf|\.docx?/i.test(boxOf(el).textContent);
       else if (el.type === "checkbox" || el.type === "radio") filled = el.type === "checkbox" && !el.name ? el.checked : [...FORM().querySelectorAll(`[name="${CSS.escape(el.name)}"]`)].some((x) => x.checked);
       else if (isCombo(el) && el.tagName === "INPUT") filled = selected(el).length > 0 || Boolean(el.value && !el.closest("[class*=select]"));
       else filled = String(el.value || "").trim().length > 0;
       if (!filled) {
-        const lab = (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent) || el.getAttribute("aria-label") || boxOf(el).querySelector("label, legend")?.textContent || el.name || el.id;
+        // Rótulo da pergunta, não da opção: grupo de caixas usa a legenda; bloco de arquivo usa aria-labelledby ("Resume/CV", não "Attach").
+        const lby = el.getAttribute("aria-labelledby") && document.getElementById(el.getAttribute("aria-labelledby").split(/\s+/)[0])?.textContent;
+        const leg = (el.type === "checkbox" || el.type === "radio") && el.name && el.closest("fieldset")?.querySelector("legend")?.textContent;
+        const lab = lby || leg || (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent) || el.getAttribute("aria-label") || boxOf(el).querySelector("label, legend")?.textContent || el.name || el.id;
         out.push(String(lab || "").replace(/\s+/g, " ").replace(/\*/g, "").trim().slice(0, 140));
       }
     }
+    if (SITE === "ab") out.push(...emptyAshby());
     return [...new Set(out)];
+  }
+  // Ashby: a obrigatória é marcada no título da pergunta (classe _required_), não no campo. Sim/Não e radios não têm "required".
+  function emptyAshby() {
+    const out = [];
+    for (const box of document.querySelectorAll("[data-field-path]")) {
+      const t = box.querySelector(".ashby-application-form-question-title");
+      if (!t || !/_required_/.test(t.className) || !visible(box)) continue;
+      const filled = [...box.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select")].some((x) => String(x.value || "").trim())
+        || Boolean(box.querySelector("input[type=radio]:checked, input[type=checkbox]:checked, button[aria-pressed=true]"))
+        || [...box.querySelectorAll("input[type=file]")].some((x) => x.files?.length);
+      if (!filled) out.push(String(t.textContent || box.dataset.fieldPath).replace(/\s+/g, " ").replace(/\*/g, "").trim().slice(0, 140));
+    }
+    return out;
   }
   const signature = () => [...FORM().querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden").map((e) => `${e.id || e.name}:${e.getAttribute("role") || e.type || e.tagName}`).join(",").slice(0, 3000);
   const mark = (el) => { const b = boxOf(el) || el; b.style.outline = "3px solid #e9b949"; b.style.outlineOffset = "4px"; b.style.borderRadius = "6px"; };
@@ -209,7 +259,9 @@
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 40 || r.height < 40 || r.bottom < 0 || r.top > innerHeight + 2000) return false; return el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : getComputedStyle(el).visibility !== "hidden"; };
   // Turnstile (Cloudflare, no Workable): costuma se resolver sozinho e entregar um token. Sem token e com o quadro
   // na tela = desafio para a pessoa. Nada de clicar nele ou tentar contornar.
-  const turnstile = () => document.querySelector(".cf-turnstile, [class*=turnstile], iframe[src*='challenges.cloudflare.com'], input[name='cf-turnstile-response']");
+  // O Greenhouse novo traz <div class="application--turnstile"> vazio em todo formulário (sonda de 23/12): sem quadro nem token dentro, não é desafio.
+  const turnstile = () => document.querySelector(".cf-turnstile, iframe[src*='challenges.cloudflare.com'], input[name='cf-turnstile-response']")
+    || [...document.querySelectorAll("[class*=turnstile]")].find((x) => x.querySelector("iframe, input"));
   const turnstileToken = () => [...document.querySelectorAll("input[name='cf-turnstile-response']")].some((i) => i.value);
   // O quadro do Turnstile aparece enquanto ele se resolve sozinho: só conta como desafio na hora de enviar, depois de esperar o token.
   const isCf = (f) => /challenges\.cloudflare|cloudflare/i.test(f.src + " " + f.title) || f.closest(".cf-turnstile, [class*=turnstile]");
@@ -220,7 +272,7 @@
   }
 
   // ---------- resultado ----------
-  const SUBMIT = "button[type=submit], input[type=submit], #submit_app, button.application--submit, button[data-ui='apply-button']";
+  const SUBMIT = "button[type=submit], input[type=submit], #submit_app, button.application--submit, button[data-ui='apply-button'], button.ashby-application-form-submit-button";
   const submitBtn = () => [...FORM().querySelectorAll(SUBMIT)].find(visible) || [...document.querySelectorAll("button")].find((b) => /^(submit|send)( (my |your )?application)?$/i.test(b.textContent.trim()) && visible(b));
   const codeInputs = () => [...document.querySelectorAll("input[id^=security-input-], #security_code, input[name=security_code], input[autocomplete=one-time-code]")].filter(visible);
   const THANKS = /thank you for (applying|your application|your interest)|thanks for applying|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully submitted/i;
@@ -309,6 +361,7 @@
           else { ok = true; for (const w of f.v) ok = (await pickCombo(el, w)) && ok; }
         }
         else if (f.ty === "checkbox") ok = await setCheck(el, f.v === true || f.v === "true");
+        else if (f.ty === "date") ok = await setDate(el, f.v);
         else if (f.ty === "location") ok = isCombo(el) || el.getAttribute("aria-autocomplete") ? await setLocation(el, f.v) : await setText(el, f.v);
         else ok = isCombo(el) && el.tagName === "INPUT" ? await pickCombo(el, f.v) : await setText(el, f.v);
       } catch { ok = false; }
@@ -344,7 +397,8 @@
     try { return await fillAndGo(item, files); } finally { clearInterval(hb); }
   }
   // O formulário é montado por script: espera aparecer.
-  const FIRST = { gh: "#first_name, [name='job_application[first_name]'], input[autocomplete=given-name]", wk: "[name=firstname], #firstname, [data-ui=firstname] input, input[autocomplete=given-name]", sr: "input[autocomplete=given-name], [name=firstName], #first-name-input, input" }[SITE];
+  const FIRST = { gh: "#first_name, [name='job_application[first_name]'], input[autocomplete=given-name]", wk: "[name=firstname], #firstname, [data-ui=firstname] input, input[autocomplete=given-name]", sr: "input[autocomplete=given-name], [name=firstName], #first-name-input, input",
+    ab: "input[name=_systemfield_name], #_systemfield_name, input[name=_systemfield_email], input[type=email]" }[SITE]; // ab = Ashby (automacao)
   const deepAll = (sel, root = document, out = []) => {
     out.push(...root.querySelectorAll(sel));
     for (const el of root.querySelectorAll("*")) if (el.shadowRoot) deepAll(sel, el.shadowRoot, out);
@@ -356,7 +410,18 @@
     if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : challenge() ? "captcha" : "no_form" });
     if (challenge()) return send({ ev: "error", why: "captcha" });
     let done = [], bad = [];
-    if (SITE === "sr") {
+    if (SITE === "ab" && item.fills?.length) ({ done, bad } = await fillAll(item, files)); // Ashby com respostas prontas (n = path do campo na API)
+    else if (SITE === "ab") {
+      // Ashby (modo preenchida para você): preenche pelo perfil e anexa o CV no campo "Resume", nunca no "Autofill from resume"
+      // do topo (ele reescreve o formulário). Quem clica em Submit Application é sempre a pessoa.
+      await waitFor(() => globalThis.__swPage, 3000, 100); // page.js (o mesmo do botão Preencher) pode chegar depois
+      let rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null);
+      if (!rep?.done?.length) { await sleep(800); rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null) || rep; } // formulário ainda montando
+      done = rep?.done || [];
+      const cvIn = document.querySelector("#_systemfield_resume, input[name=_systemfield_resume]")
+        || [...document.querySelectorAll("input[type=file]")].find((i) => /resume|\bcv\b/i.test(boxOf(i)?.textContent || "") && !/autofill/i.test(boxOf(i)?.textContent || ""));
+      if (cvIn && files?.cv && !cvIn.files?.length && await attach(cvIn, files.cv, files.cvName)) done.push("CV");
+    } else if (SITE === "sr") {
       // SmartRecruiters: sem a lista oficial de perguntas. Preenche pelo perfil (o mesmo do botão "Preencher") e a pessoa envia.
       const rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null);
       done = rep?.done || [];
@@ -369,7 +434,7 @@
     const missing = [...new Set([...bad, ...empty])];
     const res = await send({ ev: "filled", missing, sig: signature(), answers: done.length });
     watchUserSubmit();
-    const btn = SITE === "gh" ? "Submit" : SITE === "wk" ? "Submit application" : "Enviar";
+    const btn = SITE === "gh" ? "Submit" : SITE === "wk" ? "Submit application" : SITE === "ab" ? "Submit Application" : "Enviar";
     if (res?.go === "review") {
       banner(res.assist ? "Preenchemos o que deu. Confira tudo: aqui você clica em Enviar (Submit) no fim do formulário."
         : missing.length ? `Preenchemos quase tudo. Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn} no fim do formulário.`
@@ -378,7 +443,7 @@
       submitBtn()?.scrollIntoView({ block: "center" });
       return;
     }
-    if (res?.go !== "submit" || SITE === "sr") { if (missing.length) banner(`Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn}.`); return; }
+    if (res?.go !== "submit" || SITE === "sr" || SITE === "ab") { if (missing.length) banner(`Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn}.`); return; }
     await sleep(800 + Math.random() * 1200);
     if (emptyRequired().length) return send({ ev: "error", why: "form_changed", detail: emptyRequired().join(" | ") });
     // Turnstile: espera o token que ele entrega sozinho. Sem token, a pessoa resolve (nunca mexemos no desafio).

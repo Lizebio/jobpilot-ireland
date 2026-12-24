@@ -11,7 +11,7 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
 const FEED = path.join(ROOT, "test/e2e/fixtures/feed");
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "stampwise-local-"));
 // Monta a pasta como o build do GitHub Pages: public/ + os módulos de src/ que o navegador usa.
-for (const f of ["local-api.js", "search.js", "search-engine.js", "sample-profile.js"]) fs.copyFileSync(path.join(ROOT, "public", f), path.join(DIR, f));
+for (const f of ["local-api.js", "attention.js", "search.js", "search-engine.js", "sample-profile.js"]) fs.copyFileSync(path.join(ROOT, "public", f), path.join(DIR, f));
 for (const f of fs.readdirSync(path.join(ROOT, "src")).filter((f) => f.endsWith(".js"))) fs.copyFileSync(path.join(ROOT, "src", f), path.join(DIR, f));
 
 // localStorage compartilhado entre as "abas", com limite de espaço ajustável.

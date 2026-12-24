@@ -277,8 +277,9 @@ export async function addForms(feed, get, { concurrency = 6, log = () => {}, ghS
       } catch { fail++; }
     }
   }));
-  // SmartRecruiters: a extensão preenche pelo perfil e a pessoa confere e clica em Enviar (nunca envia sozinha).
-  for (const j of feed.jobs) if (j.ats === "smartrecruiters" && !j.mm) j.oc ??= "assist";
+  // SmartRecruiters e Ashby: a extensão preenche pelo perfil e a pessoa confere e clica em Enviar (nunca envia sozinha).
+  // Ashby: o mesmo modo (preenchida, a pessoa envia). Não lemos os formulários reais daqui; envio sozinho só depois de um piloto de verdade.
+  for (const j of feed.jobs) if ((j.ats === "smartrecruiters" || (j.ats === "ashby" && /^https:\/\/jobs\.ashbyhq\.com\//.test(j.url || ""))) && !j.mm) j.oc ??= "assist";
   for (const j of feed.jobs) if (j.apply_email) j.oc ??= "email";
   log(`formulários lidos: ${ok} (falhas: ${fail}); 1 clique: ${feed.jobs.filter((j) => j.oc).length}`);
   return feed;

@@ -76,13 +76,13 @@ export function createEngine(base) {
     }
     setProfile(msg.profile || null);
     const r = search(ix, msg.q, msg.opts || {});
-    const base = { total: r.total, corrected: r.corrected, wide: r.wide, facets: r.facets, updated_at: feed.updated_at };
+    const base = { total: r.total, titleHits: r.titleHits, corrected: r.corrected, wide: r.wide, facets: r.facets, updated_at: feed.updated_at };
     if (msg.op === "full") {
       // Busca completa (a rota /api/search): descrições e encaixe de cada vaga, numa resposta só.
-      const jobs = r.items.map((x) => x.j), desc = await describe(jobs);
+      const jobs = r.items.map((x) => x.j), hits = new Set(r.items.filter((x) => x.hit).map((x) => x.j.id)), desc = await describe(jobs);
       return reply({ ...base, jobs: jobs.map((j) => {
         const d = desc.get(j.id), m = msg.profile ? match(msg.profile, j, d) : null;
-        return { ...j, description: d ?? (j.snippet || ""), desc_partial: d == null, match: m };
+        return { ...j, description: d ?? (j.snippet || ""), desc_partial: d == null, match: m, title_hit: hits.has(j.id) };
       }) });
     }
     // Busca rápida (enquanto digita): responde já; as notas vêm depois, sem travar a tela.

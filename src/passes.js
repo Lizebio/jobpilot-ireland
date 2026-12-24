@@ -5,7 +5,7 @@
 
 export const DEFAULT_PASSES = [
   { days: 7, price: "€4,90", name: "Sprint de 7 dias", note: "Para uma semana de candidaturas intensas" },
-  { days: 30, price: "€12,90", name: "Passe de 30 dias", note: "O mais escolhido", best: true },
+  { days: 30, price: "€12,90", name: "Passe de 30 dias", note: "Um mês de busca", best: true },
   { days: 90, price: "€29,90", name: "Passe de 90 dias", note: "Até a vaga certa aparecer" },
 ];
 

@@ -681,8 +681,9 @@ async function generate(uid, j) {
     const { lastInsertRowid } = run("INSERT INTO applications(user_id,job_id,status) VALUES(?,?,'ready')", uid, j.id);
     a = { id: lastInsertRowid, status: "ready" };
   }
-  run("UPDATE applications SET cv_data=?, cover_letter=?, ai_mode=?, status=CASE WHEN status='draft' THEN 'ready' ELSE status END, updated_at=datetime('now') WHERE id=?",
-    cv ? JSON.stringify(cv) : null, JSON.stringify({ subject: letter.subject, body: letter.body }), letter.mode, a.id);
+  // CV com português não fica "Pronta para enviar" (QA-12); gerado de novo sem bloqueio, volta a pronta.
+  run("UPDATE applications SET cv_data=?, cover_letter=?, ai_mode=?, status=CASE WHEN status IN ('draft','ready') THEN ? ELSE status END, updated_at=datetime('now') WHERE id=?",
+    cv ? JSON.stringify(cv) : null, JSON.stringify({ subject: letter.subject, body: letter.body }), letter.mode, cv?.needs_fix ? "draft" : "ready", a.id);
   if (cv) run("UPDATE jobs SET match_score=? WHERE id=?", Math.round(cv.match_score), j.id);
   logEvent(a.id, "prepared", `CV e carta gerados (${letter.mode === "ai" ? "IA" : "heurístico"})`);
   return appDetail(uid, a.id);
@@ -812,9 +813,10 @@ function autoGhost(uid) {
 app.get("/api/applications", auth, (req, res) => {
   autoGhost(req.uid);
   const rows = all(`SELECT a.id,a.status,a.applied_at,a.responded_at,a.updated_at,a.notes,a.ai_mode,
+                    COALESCE(json_extract(a.cv_data,'$.needs_fix'),0) AS cv_blocked,
                     j.id AS job_id,j.title,j.company,j.location,j.url,j.source,j.kind,j.match_score,j.salary
                     FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? ORDER BY a.updated_at DESC`, req.uid);
-  res.json(rows.map((r) => ({ ...r, followup_due: followupDue(r) })));
+  res.json(rows.map((r) => ({ ...r, cv_blocked: Boolean(r.cv_blocked), followup_due: followupDue(r) })));
 });
 // Entrevista e follow-up: Pro, ou candidaturas completas feitas no teste grátis.
 const proFeatureAllowed = (user, d) => isPro(user.email) || Boolean(d.cover_letter);
@@ -845,7 +847,7 @@ app.get("/api/applications/:id", auth, (req, res) => {
 app.patch("/api/applications/:id", auth, wrap((req, res) => {
   const a = one("SELECT * FROM applications WHERE id=? AND user_id=?", req.params.id, req.uid);
   if (!a) throw bad("Candidatura não encontrada");
-  const { status, notes, cv_data, cover_letter, auto } = req.body || {};
+  const { status, notes, cv_data, cover_letter, auto, iv } = req.body || {};
   // Envio automático pela extensão: guarda a prova (página de confirmação) com a candidatura.
   if (auto && typeof auto === "object") {
     const clean = { st: String(auto.st || "").slice(0, 20), at: auto.at || null, url: String(auto.proof?.url || "").slice(0, 500), text: String(auto.proof?.text || "").slice(0, 400), answers: Number(auto.answers) || 0, byUser: !!auto.byUser };
@@ -860,6 +862,8 @@ app.patch("/api/applications/:id", auth, wrap((req, res) => {
     logEvent(a.id, "status", `${a.status} → ${status}`);
   }
   if (notes !== undefined) run("UPDATE applications SET notes=? WHERE id=?", notes, a.id);
+  // Entrevista e oferta (public/entrevista.js): guardado junto da preparação, em prep.iv.
+  if (iv && typeof iv === "object" && JSON.stringify(iv).length < 60000) run("UPDATE applications SET prep=? WHERE id=?", JSON.stringify({ ...(a.prep ? JSON.parse(a.prep) : {}), iv }), a.id);
   if (cv_data) run("UPDATE applications SET cv_data=? WHERE id=?", JSON.stringify(cv_data), a.id);
   if (cover_letter) run("UPDATE applications SET cover_letter=? WHERE id=?", JSON.stringify(cover_letter), a.id);
   run("UPDATE applications SET updated_at=datetime('now') WHERE id=?", a.id);
@@ -1066,7 +1070,7 @@ app.get("/stampwise-extension.zip", (req, res) => {
 // Arquivos do app: public/ mais os módulos de src/ que o navegador também usa (na versão do GitHub Pages eles são
 // copiados para junto do app). Com brotli/gzip, ETag e o service worker versionado (src/static.js).
 const readVendor = (f) => import("node:fs/promises").then((m) => m.readFile(f));
-const BROWSER_MODULES = ["oneclick.js", "review.js", "answers.js", "heuristic.js", "jobtext.js", "lexicon.js", "cvread.js", "firstrun.js", "feed.js", "search-core.js"];
+const BROWSER_MODULES = ["rank.js", "places.js", "jobpack.js", "oneclick.js", "review.js", "answers.js", "heuristic.js", "jobtext.js", "lexicon.js", "cvread.js", "firstrun.js", "feed.js", "search-core.js", "worktype.js", "interview.js"];
 // Leitores que rodam no navegador (PDF e foto do CV): o arquivo é lido no aparelho e só o texto vai ao servidor.
 // Os mesmos arquivos que scripts/build-pages.sh copia para o site estático.
 const VENDOR = {

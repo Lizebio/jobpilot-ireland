@@ -1,0 +1,6 @@
+[
+ {"id":"a1b2c3d4e5f6","friendly_id":"a1b2c3d4e5f6-commercial-cleaner","name":"Commercial Cleaner (Evenings)","url":"https://examplecleaning.breezy.hr/p/a1b2c3d4e5f6-commercial-cleaner","published_date":"2026-12-19T07:45:00.000Z","type":{"id":"partTime","name":"Part-Time"},"location":{"country":{"name":"Ireland","id":"IE"},"state":{"name":"Dublin","id":"D"},"city":"Dublin","name":"Dublin, IE","is_remote":false},"department":"Operations","salary":"€13.50/hr","company":{"name":"Example Cleaning Ltd","friendly_id":"examplecleaning"}},
+ {"id":"f6e5d4c3b2a1","friendly_id":"f6e5d4c3b2a1-supervisor","name":"Cleaning Supervisor","url":"https://evil.example/phish","published_date":"2026-12-10T07:45:00.000Z","type":{"id":"fullTime","name":"Full-Time"},"location":{"country":{"name":"Ireland","id":"IE"},"city":"Swords","name":"Swords, IE","is_remote":false},"company":{"name":"Example Cleaning Ltd"}},
+ {"id":"zzz","friendly_id":"zzz-ops","name":"Ops Analyst","url":"https://examplecleaning.breezy.hr/p/zzz-ops","type":{"id":"other","name":"Other"},"location":{"country":{"name":"Spain","id":"ES"},"city":"Madrid","is_remote":false}},
+ {"id":"","name":"broken"}
+]

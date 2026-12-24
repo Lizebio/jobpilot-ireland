@@ -1,7 +1,7 @@
 // Testes de ponta a ponta num Chrome de verdade, com a extensão carregada.
 // Roda as duas versões: a do navegador (GitHub Pages, montada com um feed de vagas de exemplo) e a com servidor.
 // Uso: node test/e2e/run.mjs   (precisa do Playwright: npm i --no-save playwright && npx playwright install chromium)
-// Roda também test/e2e/workable.mjs, smartrecruiters.mjs, csp.mjs, personas.mjs e dados.mjs (cada um roda sozinho: node test/e2e/personas.mjs). E2E_FULL=0 pula personas e dados.
+// Roda também test/e2e/workable.mjs, smartrecruiters.mjs, ashby.mjs, csp.mjs, personas.mjs e dados.mjs (cada um roda sozinho: node test/e2e/personas.mjs). E2E_FULL=0 pula personas e dados.
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -158,7 +158,8 @@ async function run(BASE, label) {
     await sw.evaluate(() => chrome.storage.local.set({ q: { gapMs: 0, reviewed: 2 } }));
     const runners = []; ctx.on("page", (p) => { p.on("pageerror", (e) => errs.push("form: " + e.message)); runners.push(p); });
     await pg.goto(BASE + "#/turbo"); await pg.waitForSelector("#tf");
-    await pg.fill("#tf [name=roles]", "Customer Support, Customer Success, Support Specialist"); // a área do perfil de exemplo (Mariana) await pg.selectOption("#tf [name=location]", "");
+    // Inclui um cargo de gerente de propósito: sem ele, o filtro de nível (QA-22) tira as vagas de chefia, que a Mariana nunca teve.
+    await pg.fill("#tf [name=roles]", "Customer Support, Customer Success, Support Specialist, Customer Success Operations Manager"); // a área do perfil de exemplo (Mariana) await pg.selectOption("#tf [name=location]", "");
     await pg.evaluate(() => { const r = document.querySelector("#tf [name=min]"); r.value = "0"; r.dispatchEvent(new Event("input")); });
     await pg.click("#tgo"); await pg.waitForSelector(".tstat", { timeout: 20000 });
     ok(/Responda uma vez/.test(await pg.textContent("#turbo")), "Turbo mostra as respostas que faltam para liberar vagas");
@@ -193,8 +194,10 @@ async function run(BASE, label) {
     await f1.click("button[type=submit]");
     const sentN = (n) => pg.waitForFunction((n) => document.querySelectorAll(".tcard.sent").length >= n, n, { timeout: 45000 }).then(() => true, () => false);
     ok(await sentN(1), "depois do Submit, a candidatura aparece como enviada (com a página de confirmação)");
-    ok(await sentN(2) && submits.length >= 2, "a próxima é enviada sozinha, sem clique");
-    await pg.waitForSelector("[data-code] input", { timeout: 45000 });
+    const qDump = async () => JSON.stringify((await sw.evaluate(async () => (await chrome.storage.local.get("q")).q))?.items?.map((x) => [x.st, x.why, x.mode, x.score, x.tries]));
+    const s2 = await sentN(2) && submits.length >= 2;
+    ok(s2, `a próxima é enviada sozinha, sem clique${s2 ? "" : " " + await qDump()}`);
+    if (!await pg.waitForSelector("[data-code] input", { timeout: 45000 }).then(() => true, () => false)) throw new Error("sem pedido de código: " + await qDump());
     ok(true, "quando o site pede o código do e-mail, o app pede para a pessoa colar");
     await pg.fill("[data-code] input", "AB12CD34"); await pg.click("[data-code] button");
     ok(await sentN(3), "com o código, termina o envio");
@@ -206,6 +209,14 @@ async function run(BASE, label) {
     await pg.goto(BASE + "#/turbo"); await pg.waitForSelector("#tf");
     const qs = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
     ok(Object.keys(qs.ledger).length === 3 && qs.items.every((x) => x.st === "sent"), "a extensão guarda o registro permanente das enviadas");
+
+    // ---------- Início "Hoje" (hoje.js) e resumo diário da extensão 1.4 ----------
+    await pg.goto(BASE + "#/hoje");
+    const hj = await pg.waitForSelector("#hoje-box .hj-card:not(.sk), #hoje-box .hj-empty, #hoje-box .hj-err", { timeout: 30000 }).then(() => true, () => false);
+    ok(hj && !(await pg.$("#hoje-box .hj-err")), "o Início mostra as novas de hoje (ou o estado vazio), sem erro");
+    ok(!(await pg.$$eval("#hoje-box .hj-sel", (xs) => xs.some((x) => x.checked))), "nenhuma vaga vem marcada");
+    const daily = await (async () => { for (let i = 0; i < 30; i++) { const d = await sw.evaluate(async () => (await chrome.storage.local.get("daily")).daily); if (d?.roles?.length) return d; await pg.waitForTimeout(300); } return null; })();
+    ok(daily?.on === true && daily.roles.length > 0 && Array.isArray(daily.apps), `o app liga o resumo diário da extensão e manda cargo e candidaturas (cargos: ${JSON.stringify(daily?.roles)}, candidaturas sem resposta: ${daily?.apps?.length})`);
   } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }
   ok(!outside.some((u) => /greenhouse|irishjobs/.test(u)), `nenhum site de vaga de verdade foi acessado${outside.length ? ": " + outside.slice(0, 3).join(" ") : ""}`);
   ok(!errs.length, `sem erros no navegador${errs.length ? ": " + errs.join(" · ") : ""}`);
@@ -222,7 +233,7 @@ try {
 if (fails) { console.log(`\n${fails} falha(s)`); if (srvLog.includes("Error")) console.log(srvLog.slice(-2000)); process.exit(1); }
 {
   // Workable, personas (Ana e Rafael) e segurança dos dados. E2E_FULL=0 pula os dois últimos.
-  for (const f of ["workable.mjs", "smartrecruiters.mjs", "csp.mjs", ...(process.env.E2E_FULL === "0" ? [] : ["personas.mjs", "dados.mjs"])]) {
+  for (const f of ["workable.mjs", "smartrecruiters.mjs", "ashby.mjs", "csp.mjs", "toque.mjs", ...(process.env.E2E_FULL === "0" ? [] : ["personas.mjs", "dados.mjs"])]) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "test/e2e", f)], { stdio: "inherit" });
     if (r.status !== 0) { console.log(`\n${f} falhou`); process.exit(1); }
   }

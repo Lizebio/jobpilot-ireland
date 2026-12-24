@@ -7,6 +7,8 @@
 //  freeCredits: candidaturas completas (CV + carta + entrevista + follow-up) no plano grátis.
 //  legalName / legalAddress: quem opera o serviço (aparece na privacidade e nos termos). Preencha antes de cobrar.
 //  alertsApi: servidor que envia os alertas de vagas por e-mail (padrão: o appUrl). Vazio, o cartão de alertas não aparece.
+//  guarantee: true liga a "Garantia de resposta" (reembolso se 30 candidaturas em 30 dias não tiverem resposta).
+//            Fica false até o dono decidir bancar e o advogado revisar os termos.
 //  extensionStoreUrl: link da extensão na Chrome Web Store. Preenchido, a Ajuda mostra "Instalar da Chrome Web Store" em vez da instalação manual.
 window.JOBPILOT_SITE = {
   appUrl: "",
@@ -17,4 +19,5 @@ window.JOBPILOT_SITE = {
   legalAddress: "",
   alertsApi: "",
   extensionStoreUrl: "",
+  guarantee: false,
 };

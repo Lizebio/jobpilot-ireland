@@ -5,6 +5,7 @@
 // Antes disso, a página diz "Grátis durante o lançamento" e não fala de Stripe, passe nem reembolso.
 import { icon, esc, brandLockup } from "./ui.js";
 import { art } from "./auth.js";
+import { feedAge } from "./attention.js";
 
 const DEFAULT_PASSES = [
   { days: 7, price: "€4,90", name: "Sprint de 7 dias" }, { days: 30, price: "€12,90", name: "Passe de 30 dias", best: true }, { days: 90, price: "€29,90", name: "Passe de 90 dias" },
@@ -22,6 +23,14 @@ export function oneclickShare(meta) {
   return !n ? "uma parte das" : n <= 1 ? "quase todas as" : `cerca de 1 em cada ${n}`;
 }
 
+// Feed parado (QA-19): "abertas em 23/12" no lugar de "hoje", e a data da última atualização no lugar de "toda manhã".
+export function applyFeedAge(root, meta, now = Date.now()) {
+  const a = feedAge(meta?.updated_at, now);
+  if (!a || a.fresh || !root?.querySelectorAll) return a;
+  root.querySelectorAll("[data-feed-when]").forEach((el) => (el.textContent = a.when));
+  root.querySelectorAll("[data-feed-fresh]").forEach((el) => (el.textContent = `Última atualização: ${a.date}.${a.note ? " " + a.note : ""}`));
+  return a;
+}
 // Troca os números genéricos da página pelos do dia (usado no app e na pré-renderização).
 export function fillFeedNumbers(html, meta) {
   if (!meta?.count) return html;
@@ -33,7 +42,7 @@ export function fillFeedNumbers(html, meta) {
   return html;
 }
 
-export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, local = false, appUrl = "", contactEmail = "", legalName = "", paymentLink = "", passes = DEFAULT_PASSES } = {}) {
+export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, local = false, appUrl = "", contactEmail = "", legalName = "", paymentLink = "", passes = DEFAULT_PASSES, guarantee = false } = {}) {
   const sell = canSell({ local, appUrl, passes, paymentLink, contactEmail, legalName });
   if (!passes?.length) passes = DEFAULT_PASSES;
   const share = `<span data-feed-share>uma parte das</span>`;
@@ -48,7 +57,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
     ["E o LinkedIn e o Indeed?", "Esses sites proíbem robôs e suspendem contas. Lá o StampWise nunca envia: a extensão só traz a vaga para você preparar o CV."],
     sell ? ["Preciso cancelar alguma assinatura?", "Não há assinatura. Você compra um passe de 7, 30 ou 90 dias, com pagamento único. Quando acaba, a conta volta ao plano grátis e nada é apagado. Desistiu nos primeiros 14 dias? Devolvemos o valor (inteiro, se você ainda não usou o passe)."]
       : ["Quanto custa?", "Hoje, nada. O StampWise está em lançamento e tudo é grátis, sem cartão. Se um dia houver um plano pago, o preço aparece aqui antes, nada é cobrado sem você escolher e o que você fez continua seu."],
-    ...(local || !sell ? [] : [["Como funciona a garantia?", "Com um passe de 30 dias ou mais, envie pelo menos 30 candidaturas pelo StampWise em 30 dias e registre as respostas no quadro. Se nenhuma empresa responder, nem para dizer não, devolvemos 100% do valor pago."]]),
+    ...(local || !sell || !guarantee ? [] : [["Como funciona a garantia?", "Com um passe de 30 dias ou mais, envie pelo menos 30 candidaturas pelo StampWise em 30 dias e registre as respostas no quadro. Se nenhuma empresa responder, nem para dizer não, devolvemos 100% do valor pago."]]),
   ];
   return `<div class="lp">
   <header class="lp-nav"><a class="brand" href="#">${brandLockup()}</a>
@@ -61,10 +70,10 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
       <span class="eyebrow">Para quem procura emprego na Irlanda</span>
       <h1>Um CV sob medida para cada vaga na Irlanda.</h1>
       <p class="lead">Mande seu CV, em PDF, Word ou foto. Em segundos o StampWise monta seu perfil, acha as vagas que combinam com você e prepara um CV e uma carta em inglês para cada uma. No computador, com a extensão do Chrome, ele também preenche e envia por você em ${share} vagas. No celular, você prepara e envia pelo site da empresa.</p>
-      <div class="row lp-cta"><button class="btn primary lg" id="lp-pick">${icon("upload")} Escolher meu CV</button><button class="btn ghost lg" data-go="start">Sem CV? Comece do zero</button><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
+      <div class="row lp-cta"><button class="btn primary lg" id="lp-pick">${icon("upload")} Escolher meu CV</button><button class="btn ghost lg" data-go="zero">Sem CV? Comece do zero</button><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
       <p class="lp-drop"><span class="lp-draghint">Ou arraste o PDF ou o Word para qualquer lugar desta página. </span><span class="lp-safe">${icon("lock")} ${local ? "Lido neste aparelho. Nada sai daqui." : "Nada é enviado antes de você criar a conta."}</span></p>
       <p class="lp-ios tiny muted" hidden></p>
-      <p class="trust"><span>${icon("check")} <span><b data-feed-count>Centenas de</b> vagas abertas hoje</span></span><span>${icon("check")} ${sell ? "Grátis para começar" : "Grátis no lançamento"}</span><span>${icon("check")} Sem cartão</span><span>${icon("check")} Em português</span></p>
+      <p class="trust"><span>${icon("check")} <span><b data-feed-count>Centenas de</b> vagas abertas <span data-feed-when>hoje</span></span></span><span>${icon("check")} ${sell ? "Grátis para começar" : "Grátis no lançamento"}</span><span>${icon("check")} Sem cartão</span><span>${icon("check")} Em português</span></p>
     </div>
     <div class="hero-art" aria-hidden="true"><div class="hero-panel">${art()}</div></div>
   </section>
@@ -81,7 +90,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
   <section class="lp-sec turbo-sec" id="turbo">
     <div><span class="eyebrow">Envio automático</span><h2 class="lp-h2">Escolha as vagas. O StampWise envia.</h2>
       <p class="lead">No computador, com a extensão do Chrome, o StampWise lê o formulário de cada vaga e separa as que ele consegue preencher inteiras com o seu perfil e as suas respostas. Hoje são <b data-feed-oneclick>centenas de</b> vagas, ${share} do feed. Em hotelaria e varejo são menos. As outras ficam separadas, com o motivo.</p>
-      <ul class="ap-points">${["Um CV e uma carta feitos para cada vaga, nunca o mesmo para todas", "As 3 primeiras você confere antes de enviar", "“Enviada” só com a página de confirmação da empresa", "Até 15 por dia e no máximo 2 por empresa por mês", "Nunca no LinkedIn nem no Indeed"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul></div>
+      <ul class="ap-points">${["Um CV e uma carta feitos para cada vaga, nunca o mesmo para todas", "As 3 primeiras você confere antes de enviar", "“Enviada” só com a página de confirmação da empresa", "15 por dia por padrão (você escolhe de 5 a 30, no Modo Turbo) e no máximo 2 por empresa por mês", "Nunca no LinkedIn nem no Indeed"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul></div>
     <div class="ts-demo" aria-hidden="true">
       <div class="ts-head"><b>Fila do dia</b><span class="tag">Exemplo</span></div>
       ${[["Customer Support Specialist", "Empresa Exemplo Ltd", 92, "pronta"], ["Operations Coordinator", "Modelo & Co. (fictícia)", 86, "você confere"], ["Data Analyst", "Demo Medtech (fictícia)", 81, "na fila"]].map(([t, c, n, st]) => `<div class="ap-row"><span class="ring-mini sm">${n}</span><span><b>${t}</b><small>${esc(c)}</small></span><span class="tag ${st === "pronta" ? "ok" : ""}">${st === "pronta" ? icon("check") : icon("clock")} ${st}</span></div>`).join("")}
@@ -90,7 +99,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
 
   <section class="lp-sec" id="recursos"><span class="eyebrow">O que vem junto</span><h2 class="lp-h2">O resto da busca de emprego, num lugar só.</h2>
     <dl class="spec">
-      ${[["Vagas reais, todo dia", `<b data-feed-count>Centenas de</b> vagas abertas em empresas na Irlanda, direto das páginas de carreira. Atualizadas toda manhã.`],
+      ${[["Vagas reais, todo dia", `<b data-feed-count>Centenas de</b> vagas abertas em empresas na Irlanda, direto das páginas de carreira. <span data-feed-fresh>Atualizadas toda manhã.</span>`],
         ["Visto sem susto", "Marca as vagas que não oferecem sponsorship, sobe as part-time para quem tem Stamp 2 e põe a linha certa de permissão no CV."],
         ["Padrão irlandês", "2 páginas, sem foto nem data de nascimento, com work authorisation e legível pelos sistemas de triagem (ATS)."],
         ["Follow-up na hora certa", "Depois de 7 dias sem resposta, o e-mail de follow-up já vem escrito."],
@@ -105,9 +114,9 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
         <ul>${["Perfil, busca de vagas e quadro de candidaturas", "Piloto automático que busca vagas todo dia", `<b>${freeCredits} candidaturas completas</b> com CV e carta sob medida, para testar`].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn block lg" data-go="start">Começar grátis</button></div>
       <div class="price pro"><span class="pro-badge">${icon("star")} Pro, por passe</span>
-        <div class="pass-rows">${passes.map((p) => `<div class="${p.best ? "best" : ""}"><span>${esc(p.name || `${p.days} dias`)}${p.best ? ` <em>mais escolhido</em>` : ""}</span><b>${esc(p.price)}</b></div>`).join("")}</div>
+        <div class="pass-rows">${passes.map((p) => `<div class="${p.best ? "best" : ""}"><span>${esc(p.name || `${p.days} dias`)}${p.best ? ` <em>sugerido</em>` : ""}</span><b>${esc(p.price)}</b></div>`).join("")}</div>
         <p class="muted">Pagamento único. Sem renovação automática.</p>
-        <ul>${["Tudo do plano grátis", "<b>CV e carta ilimitados</b>, sob medida para cada vaga", "<b>Envio automático</b> nas vagas de formulário Greenhouse e Workable", ...(local ? [] : ["Envio por e-mail, com o CV em PDF", "<b>Garantia de resposta</b> ou seu dinheiro de volta"]), "Treino de entrevista e follow-up em todas"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
+        <ul>${["Tudo do plano grátis", "<b>CV e carta ilimitados</b>, sob medida para cada vaga", "<b>Envio automático</b> nas vagas de formulário Greenhouse e Workable", ...(local ? [] : ["Envio por e-mail, com o CV em PDF", ...(guarantee ? ["<b>Garantia de resposta</b> ou seu dinheiro de volta"] : [])]), "Treino de entrevista e follow-up em todas"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Testar grátis primeiro</button></div>
     </div>
     <p class="muted small center">Pagamento seguro pelo Stripe. Quando o passe acaba, a conta volta ao grátis e nada é apagado. <a href="terms.html">Regras de reembolso</a>.</p></section>` : `<section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2">Grátis durante o lançamento.</h2>

@@ -24,6 +24,9 @@ export const VERBS = {
   standardise: "standardised", stock: "stocked", streamline: "streamlined", supervise: "supervised", support: "supported", teach: "taught",
   test: "tested", track: "tracked", train: "trained", translate: "translated", troubleshoot: "troubleshot", update: "updated",
   upsell: "upsold", use: "used", verify: "verified", welcome: "welcomed", win: "won", write: "wrote", prepped: "prepped",
+  // Trabalho prático (hotelaria, limpeza, varejo, armazém): "Making coffees…" → "Made coffees…".
+  make: "made", take: "took", keep: "kept", receive: "received", refill: "refilled", unload: "unloaded", wash: "washed", fold: "folded",
+  stack: "stacked", bake: "baked", pour: "poured", wrap: "wrapped", sweep: "swept", tidy: "tidied", vacuum: "vacuumed", scan: "scanned", mop: "mopped",
 };
 delete VERBS.prepped;
 export const PAST_TO_PRESENT = Object.fromEntries(Object.entries(VERBS).map(([p, s]) => [s, p]));

@@ -1,8 +1,8 @@
 // Abre o StampWise com a vaga capturada, preenche/captura a aba atual quando pedido pelo botão da extensão
 // e cuida da fila de envio automático (regras em queue.js; o formulário em runner.js).
-importScripts("queue.js");
-const Q = globalThis.SWQ;
-const QUEUE_URL = /^https:\/\/(([a-z0-9-]+\.)*greenhouse\.io|apply\.workable\.com|jobs\.smartrecruiters\.com)\//;
+importScripts("queue.js", "daily.js");
+const Q = globalThis.SWQ, D = globalThis.SWD;
+const QUEUE_URL = /^https:\/\/(([a-z0-9-]+\.)*greenhouse\.io|apply\.workable\.com|jobs\.smartrecruiters\.com|jobs\.ashbyhq\.com)\//;
 const APP_DEFAULT = "https://lizebio.github.io/jobpilot-ireland/";
 const appUrl = async () => (await chrome.storage.local.get("appUrl")).appUrl || APP_DEFAULT;
 
@@ -74,16 +74,67 @@ async function pump() {
   const s = await load();
   const active = s.items.some((x) => !Q.DONE.includes(x.st) && !Q.WAIT_USER.includes(x.st) && x.st !== "failed");
   if (active && !s.paused) chrome.alarms.create("q", { periodInMinutes: 0.5 }); else chrome.alarms.clear("q");
+  // Falha técnica esperando a nova tentativa (1 h depois): o relógio toca na hora certa, mesmo com a fila parada.
+  const retry = Q.retryAt(s);
+  if (retry && !active) chrome.alarms.create("q-retry", { when: Math.max(Date.now() + 60e3, retry + 1e3) });
+  badge(s);
   // O alarme só toca a cada 30 s: se o próximo envio está para daqui a pouco, não espera o alarme.
   const wait = (s.nextAt || 0) - Date.now();
   if (active && !s.paused && !s.cur && wait > 0 && wait < 30e3) { clearTimeout(pump.t); pump.t = setTimeout(pump, wait + 100); }
   // Terminou: apaga os PDFs guardados de quem já saiu da fila.
   for (const x of s.items) if (Q.DONE.includes(x.st)) chrome.storage.local.remove(fileKey(x.id));
 }
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === "q") pump(); });
-const recover = () => withQ((s) => Q.recover(s)).then(() => chrome.storage.session.remove(["tabs", "runWin"])).then(pump);
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "q" || a.name === "q-retry") pump(); if (a.name === "daily") daily(); });
+const recover = () => withQ((s) => Q.recover(s)).then(() => chrome.storage.session.remove(["tabs", "runWin"])).then(pump).then(() => dailyStart());
 chrome.runtime.onStartup.addListener(recover);
 chrome.runtime.onInstalled.addListener(recover);
+
+// ---------- rodada diária: avisa, nunca envia ----------
+// Configuração vinda do app (q-daily): { on, roles, places, apps: [{ id, title, company, at }] }.
+// Lê o feed do próprio site (o mesmo que o app usa; GitHub Pages responde a qualquer origem), conta e avisa.
+const getDaily = async () => (await chrome.storage.local.get("daily")).daily || {};
+async function dailyStart({ quiet = false } = {}) {
+  const d = await getDaily();
+  if (!d.on) { chrome.alarms.clear("daily"); return; }
+  const tzo = new Date().getTimezoneOffset();
+  const have = await chrome.alarms.get("daily");
+  if (!have) chrome.alarms.create("daily", { when: D.nextAt(Date.now(), tzo), periodInMinutes: 1440 });
+  if (D.overdue(d.last, Date.now(), tzo)) daily({ quiet }); // aberto pelo app: só o número no ícone, sem notificação
+}
+async function badge(qs) {
+  const d = await getDaily();
+  const b = D.badge({ queue: qs || await load(), apps: d.on ? d.apps : [], fresh: d.on ? (d.fresh || []).length : 0 });
+  await chrome.action.setBadgeText({ text: b.text }).catch(() => {});
+  if (b.text) await chrome.action.setBadgeBackgroundColor({ color: b.color }).catch(() => {});
+  return b;
+}
+let dailyRun = null;
+async function daily({ quiet = false } = {}) {
+  if (dailyRun) return dailyRun;
+  dailyRun = (async () => {
+    const d = await getDaily();
+    if (!d.on || !d.roles?.length) return { ok: false, why: "off" };
+    let index = null;
+    try {
+      const r = await fetch(new URL("feed/index.json", await appUrl()), { cache: "no-cache" });
+      if (r.ok) index = await r.json();
+    } catch { /* sem internet: tenta na próxima rodada */ }
+    if (!index) return { ok: false, why: "feed" };
+    const now = Date.now(), res = D.round(index, d, d.seen || [], now);
+    const due = D.nudgesDue(d.apps || [], d.nudged || {}, now);
+    const fresh = [...new Set([...(d.fresh || []), ...res.fresh])];
+    const nudged = { ...(d.nudged || {}) };
+    for (const n of due) nudged[n.id] = n.stage;
+    await chrome.storage.local.set({ daily: { ...d, last: now, seen: res.seen, fresh, nudged, feed: index.updated_at || "" } });
+    const b = await badge();
+    const t = D.text({ fresh: res.fresh.length, form: res.form, assist: res.assist, forms: b.forms, nudges: due.length });
+    if (t && !quiet && chrome.notifications) chrome.notifications.create("sw-daily", { type: "basic", iconUrl: "icons/128.png", title: t.title, message: t.message, priority: 0 }, () => void chrome.runtime.lastError);
+    return { ok: true, fresh: res.fresh.length, form: res.form, assist: res.assist, nudges: due.length, text: t };
+  })();
+  try { return await dailyRun; } finally { dailyRun = null; }
+}
+globalThis.__swDaily = daily; // para os testes de ponta a ponta
+chrome.notifications?.onClicked.addListener((id) => { if (id === "sw-daily") { chrome.notifications.clear(id); openApp("#/hoje"); } });
 // Fechou a janela da fila = pausa (o que estava no meio é tratado como interrompido).
 chrome.windows.onRemoved.addListener(async (id) => {
   if (id !== (await chrome.storage.session.get("runWin")).runWin) return;
@@ -157,6 +208,17 @@ async function onApp(m) {
     return { ok: true };
   }
   if (m.type === "q-get") return Q.view(await load());
+  if (m.type === "q-daily") {
+    // O app manda o cargo, os lugares e as candidaturas sem resposta. Ligar/desligar fica com a pessoa (Ajustes no app).
+    const d = await getDaily();
+    const apps = (Array.isArray(m.apps) ? m.apps : []).slice(0, 200).map((a) => ({ id: String(a.id), title: String(a.title || "").slice(0, 120), company: String(a.company || "").slice(0, 80), at: String(a.at || "") })).filter((a) => Date.parse(a.at));
+    const next = { ...d, on: m.on !== false, roles: (m.roles || []).map(String).slice(0, 8), places: (m.places || []).map(String).slice(0, 6), apps };
+    await chrome.storage.local.set({ daily: next });
+    await dailyStart({ quiet: true }); await badge();
+    return { ok: true, on: next.on, last: next.last || null, fresh: (next.fresh || []).length };
+  }
+  if (m.type === "q-daily-seen") { const d = await getDaily(); await chrome.storage.local.set({ daily: { ...d, fresh: [] } }); await badge(); return { ok: true }; }
+  if (m.type === "q-daily-run") return daily({ quiet: !!m.quiet });
   return null;
 }
 

@@ -13,7 +13,7 @@ test("extensão: manifesto válido e todos os arquivos citados existem", () => {
   assert.equal(m.manifest_version, 3);
   const files = [m.background.service_worker, m.action.default_popup, ...Object.values(m.icons), ...m.content_scripts.flatMap((c) => c.js)];
   for (const f of files) assert.ok(fs.existsSync(`extension/${f}`), f);
-  assert.deepEqual(m.permissions.sort(), ["activeTab", "alarms", "scripting", "storage"], "sem permissões além do necessário");
+  assert.deepEqual(m.permissions.sort(), ["activeTab", "alarms", "notifications", "scripting", "storage"], "sem permissões além do necessário (notifications: resumo diário, 1.4.0)");
 });
 
 test("extensão: .zip para baixar tem todos os arquivos", () => {
@@ -39,10 +39,12 @@ test("PDF do navegador: CV e carta com texto de verdade, acentos e várias pági
   assert.equal(pdfName("Ana", "Cover_Letter"), "Ana_Cover_Letter.pdf");
 });
 
-test("extensão 1.3.0: localhost só na extensão carregada da pasta (a da loja ignora)", async () => {
+test("extensão 1.4.0: localhost só na extensão carregada da pasta (a da loja ignora)", async () => {
   const vm = await import("node:vm");
   const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
-  assert.equal(m.version, "1.3.0");
+  assert.equal(m.version, "1.4.0");
+  assert.deepEqual(m.permissions, ["storage", "activeTab", "scripting", "alarms", "notifications"], "1.4.0: só notifications de novo (justificada na loja)");
+  assert.ok(!m.host_permissions, "nenhum host novo: o feed vem do próprio site (GitHub Pages aceita qualquer origem)");
   const code = fs.readFileSync("extension/bridge.js", "utf8");
   const run = (host, manifest) => {
     const ds = {};
@@ -60,6 +62,6 @@ test("extensão 1.3.0: localhost só na extensão carregada da pasta (a da loja 
   // A fila só aceita formulários que sabe preencher.
   const bg = fs.readFileSync("extension/background.js", "utf8");
   const re = new RegExp(bg.match(/const QUEUE_URL = \/(.+)\/;/)[1]);
-  for (const u of ["https://job-boards.greenhouse.io/embed/job_app?for=a&token=1", "https://apply.workable.com/yugo/j/0CDA6985AD/apply/", "https://jobs.smartrecruiters.com/Acme/1"]) assert.ok(re.test(u), u);
+  for (const u of ["https://job-boards.greenhouse.io/embed/job_app?for=a&token=1", "https://apply.workable.com/yugo/j/0CDA6985AD/apply/", "https://jobs.smartrecruiters.com/Acme/1", "https://jobs.ashbyhq.com/wayflyer/6326ad30-84e0-43a8-860b-6b2eb720aec5/application"]) assert.ok(re.test(u), u);
   for (const u of ["https://www.linkedin.com/jobs/view/1", "https://ie.indeed.com/viewjob?jk=1", "https://jobs.lever.co/x/1", "https://evil.com/apply.workable.com/"]) assert.ok(!re.test(u), u);
 });

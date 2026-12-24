@@ -43,12 +43,12 @@ test("Ana (barista, Cork, estudante): pista de Stamp 2, termos certos e aviso ho
   assert.ok(p.firstBatch.every((b) => !/manager|supervisor|head chef|sous chef/i.test(b.title)), "não sobe de nível sozinho");
   assert.equal(p.fields.county.value, "Cork");
   assert.ok(p.scarcity, "Cork tem pouca vaga de balcão no feed");
-  assert.equal(p.scarcity.local, 5);
+  assert.equal(p.scarcity.local, 4, "a de 30h por semana não conta para Stamp 2 (QA-13)");
   assert.ok(p.scarcity.nearCounties.includes("Limerick") && p.scarcity.nearCounties.includes("Waterford"));
-  assert.match(p.scarcity.message, /^Em Cork achamos 5 vagas/);
+  assert.match(p.scarcity.message, /^Em Cork achamos 4 vagas/);
   assert.equal(p.questions[1].key, "near", "a pergunta dos vizinhos vem logo depois do visto");
   assert.deepEqual({ found: p.stats.found, oneclick: p.stats.oneclick, ready: p.stats.ready, readyAfterVisa: p.stats.readyAfterVisa, readyAfterAll: p.stats.readyAfterAll },
-    { found: 19, oneclick: 4, ready: 0, readyAfterVisa: 0, readyAfterAll: 4 });
+    { found: 18, oneclick: 3, ready: 0, readyAfterVisa: 0, readyAfterAll: 3 }); // sem a de 30h por semana (QA-13)
   assert.ok(p.suggestions.values.age_18 === true, "trabalha desde 2019: maior de idade (para confirmar)");
   // Aceitou os vizinhos: a escassez some e entram mais vagas no topo.
   const p2 = plan("cvs/ana-pt.txt", { accept: { near: true } });
@@ -105,8 +105,10 @@ test("números do plano batem com a regra do Turbo (OC.laneOf)", () => {
   const { raw, profile } = load("cv-import/word.txt");
   const p = firstRun(profile, feed, { rawText: raw, now, limit: 999 });
   const byId = new Map(feed.jobs.map((j) => [j.id, j]));
-  const A = { ...p.suggestions.values };
+  // A regra do Turbo: só as respostas que a pessoa já deu (sugestão sem confirmar não conta como pronta).
+  const A = { ...(profile.answers || {}) };
   const lanes = p.firstBatch.map((b) => laneOf(byId.get(b.id), { answers: A, ext: true, auto: feed.auto }));
+  assert.equal(p.firstBatch.map((b) => laneOf(byId.get(b.id), { answers: { ...A, ...p.suggestions.values }, ext: true, auto: feed.auto })).filter((l) => l.ok).length >= p.stats.ready, true);
   assert.equal(p.firstBatch.length, p.stats.found);
   assert.equal(lanes.filter((l) => l.ok || l.needs?.length).length, p.stats.oneclick);
   assert.equal(lanes.filter((l) => l.ok).length, p.stats.ready);

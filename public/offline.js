@@ -42,7 +42,29 @@ function start() {
     // Procura versão nova quando a pessoa volta ao app e a cada hora.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); });
     setInterval(() => r.update().catch(() => {}), 60 * 60 * 1000);
+    navigator.serviceWorker.ready.then(periodicFeed).catch(() => {});
   }).catch(() => { /* sem service worker: o app funciona como site comum */ });
+}
+// Feed do dia por trás (sw.js › periodicsync), onde existe: Chrome/Edge com o app instalado.
+// O navegador decide quando roda (pelo uso do app); sem permissão ou sem suporte, nada muda.
+export async function periodicFeed(r = reg) {
+  try {
+    if (!r?.periodicSync) return false;
+    const s = await navigator.permissions.query({ name: "periodic-background-sync" });
+    if (s.state !== "granted") return false;
+    await r.periodicSync.register("feed", { minInterval: 12 * 60 * 60 * 1000 });
+    return true;
+  } catch { return false; }
+}
+// Instalar o app: o boot.js guarda o evento beforeinstallprompt (Chrome/Edge no Android e no PC).
+export const installed = () => Boolean(globalThis.matchMedia?.("(display-mode: standalone)")?.matches) || navigator.standalone === true;
+export const canInstall = () => Boolean(globalThis.__swInstall) && !installed();
+export const iosManual = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !installed();
+export async function promptInstall() {
+  const e = globalThis.__swInstall;
+  if (!e) return "unavailable";
+  globalThis.__swInstall = null;
+  try { await e.prompt(); return (await e.userChoice)?.outcome || "dismissed"; } catch { return "dismissed"; }
 }
 
 function waiting(w) {

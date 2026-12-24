@@ -7,6 +7,9 @@
 //  - No máximo 2 candidaturas por empresa a cada 30 dias (enviadas + na fila), para não parecer disparo em massa.
 //  - Cada plataforma começa com as 3 primeiras conferidas pela pessoa. SmartRecruiters: sempre a pessoa clica em Enviar.
 //  - O limite diário conta pelo dia do relógio da pessoa (não o dia UTC).
+//  - Ordem: encaixe × frescor (vaga nova e com bom encaixe primeiro); empate = ordem de chegada.
+//  - Falha técnica antes de qualquer clique em Enviar (não abriu, não carregou): 1 nova tentativa sozinha, 1 h depois.
+//  - Ashby e SmartRecruiters: só preenche; quem clica em Enviar é sempre a pessoa.
 (() => {
   const Q = {};
   Q.CAP_DEFAULT = 15;
@@ -17,6 +20,9 @@
   Q.OPEN_MAX = 6 * 60e3; // formulário longo: o "ainda estou preenchendo" estende o prazo até 6 min no total
   Q.CO_MAX = 2; Q.CO_DAYS = 30;
   Q.REVIEW_OPEN_MAX = 3; // formulários abertos esperando a pessoa ao mesmo tempo (os outros seguem a fila)
+  Q.RETRY_MS = 60 * 60e3; // falha técnica: tenta de novo 1 vez, 1 h depois
+  Q.TECH = ["open", "timeout", "no_form", "script"]; // falhas do caminho (nada a ver com respostas da pessoa)
+  Q.ASSIST = ["smartrecruiters", "ashby"]; // plataformas em que a extensão só preenche
   const DONE = ["sent", "skipped", "removed"];
   const WAIT_USER = ["needs_you", "needs_code", "unconfirmed"];
   Q.DONE = DONE; Q.WAIT_USER = WAIT_USER;
@@ -24,8 +30,15 @@
   const day = (now, tzo) => new Date(now - (tzo ?? new Date(now).getTimezoneOffset()) * 60e3).toISOString().slice(0, 10);
   Q.day = day;
   const coOf = (c) => String(c || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\(.*?\)|\b(inc|ltd|limited|plc|llc|gmbh|group|careers?)\b|[^a-z0-9]+/g, " ").trim();
-  const atsOf = (u) => /(^|\.)greenhouse\.io\//.test(String(u).replace(/^https?:\/\//, "")) ? "greenhouse" : /apply\.workable\.com\//.test(u) ? "workable" : /smartrecruiters\.com\//.test(u) ? "smartrecruiters" : "other";
+  const atsOf = (u) => /(^|\.)greenhouse\.io\//.test(String(u).replace(/^https?:\/\//, "")) ? "greenhouse" : /apply\.workable\.com\//.test(u) ? "workable" : /jobs\.ashbyhq\.com\//.test(u) ? "ashby" : /smartrecruiters\.com\//.test(u) ? "smartrecruiters" : "other";
   Q.coOf = coOf; Q.atsOf = atsOf;
+  // Prioridade: encaixe (0–100, sem nota = 50) × frescor (1 até 2 dias, cai até 0,5 com 30 dias; sem data = 0,8).
+  Q.prio = (x, now = Date.now()) => {
+    const sc = Number.isFinite(x.score) ? Math.max(0, Math.min(100, x.score)) : 50;
+    const p = Date.parse(x.posted || ""), age = Number.isFinite(p) ? Math.max(0, (now - p) / 864e5) : null;
+    const fresh = age == null ? 0.8 : age <= 2 ? 1 : Math.max(0.5, 1 - (age - 2) / 56);
+    return sc * fresh;
+  };
   // Quantas já foram conferidas pela pessoa nesta plataforma (Greenhouse usa o contador antigo "reviewed").
   const revOf = (s, ats) => (!ats || ats === "greenhouse" ? s.reviewed : (s.rev || {})[ats] || 0);
   Q.revOf = revOf;
@@ -58,8 +71,9 @@
       if (old) s.items.splice(s.items.indexOf(old), 1);
       if (co && Q.companyCount(s, co, now) >= Q.CO_MAX) { if (old) s.items.push(old); refused.push({ id: x.id, why: "company_limit" }); continue; }
       const ats = x.ats || atsOf(x.url);
-      s.items.push({ id: x.id, key: x.key, url: x.url, title: x.title || "", company: x.company || "", ats, assist: ats === "smartrecruiters" || !!x.assist,
-        fills: x.fills || [], hasFiles: !!x.hasFiles, st: "queued", at: now, tries: 0 });
+      s.items.push({ id: x.id, key: x.key, url: x.url, title: x.title || "", company: x.company || "", ats, assist: Q.ASSIST.includes(ats) || !!x.assist,
+        fills: x.fills || [], hasFiles: !!x.hasFiles, st: "queued", at: now, tries: 0,
+        ...(Number.isFinite(x.score) ? { score: x.score } : {}), ...(x.posted ? { posted: String(x.posted).slice(0, 30) } : {}) });
       added.push(x.id);
     }
     s.paused = false;
@@ -75,7 +89,9 @@
     if (pend.some((x) => x.st !== "queued")) return null;
     if (s.items.filter((x) => x.st === "review" && x.rel).length >= Q.REVIEW_OPEN_MAX) return null;
     if (s.sentToday + s.items.filter((x) => x.st === "submitting").length >= s.cap) return null;
-    const it = pend.find((x) => x.st === "queued");
+    // Maior prioridade primeiro; empate fica na ordem de chegada.
+    let it = null, best = -1;
+    for (const x of pend) if (x.st === "queued") { const p = Q.prio(x, now); if (p > best) { best = p; it = x; } }
     if (!it) return null;
     it.st = "opening"; it.tries++; it.mode = s.auto && !it.assist && revOf(s, it.ats) >= Q.REVIEW_FIRST ? "auto" : "review";
     it.deadline = now + Q.OPEN_MS; it.openedAt = now; it.why = undefined; it.rel = undefined;
@@ -130,7 +146,7 @@
         break;
       case "code": it.st = "needs_code"; it.deadline = now + Q.CODE_MS; it.why = "security_code"; finish(s, it, now); break;
       case "error":
-        it.why = r.why || "error"; it.detail = r.detail || "";
+        it.why = r.why || "error"; it.detail = r.detail || ""; it.failedAt = now;
         it.st = it.submittedAt ? (r.why === "validation" ? "needs_you" : "unconfirmed") : r.why === "closed" ? "queued" : "needs_you";
         if (r.why === "closed" && it.tries >= 2) it.st = "needs_you";
         finish(s, it, now);
@@ -144,13 +160,20 @@
     const it = s.cur && item(s, s.cur);
     const changed = [];
     if (it && it.deadline && now > it.deadline) {
-      if (it.submittedAt) { it.st = "unconfirmed"; it.why = "timeout"; } else { it.why = it.st === "review" ? "review_timeout" : "timeout"; it.st = "needs_you"; }
+      if (it.submittedAt) { it.st = "unconfirmed"; it.why = "timeout"; } else { it.why = it.st === "review" ? "review_timeout" : "timeout"; it.st = "needs_you"; it.failedAt = now; }
       finish(s, it, now); changed.push(it.id);
     }
     for (const x of s.items) if (x.st === "needs_code" && x.deadline && now > x.deadline) { x.st = "unconfirmed"; x.why = "code_timeout"; changed.push(x.id); }
     for (const x of s.items) if (x.st === "review" && x.rel && x.id !== s.cur && x.deadline && now > x.deadline && !x.submittedAt) { x.st = "needs_you"; x.why = "review_timeout"; changed.push(x.id); }
+    // Falha técnica (nada foi enviado): volta para a fila 1 vez, sozinha.
+    for (const x of s.items) if (Q.canRetry(s, x) && now >= x.failedAt + Q.RETRY_MS) { x.st = "queued"; x.autoRetry = true; x.why = undefined; changed.push(x.id); }
     return changed;
   };
+  Q.canRetry = (s, x) => x.st === "needs_you" && Q.TECH.includes(x.why) && !x.submittedAt && !x.autoRetry && !s.ledger[x.key] && Number.isFinite(x.failedAt);
+  // Quando o relógio precisa tocar para a nova tentativa (ou null).
+  Q.retryAt = (s) => { let t = null; for (const x of s.items) if (Q.canRetry(s, x)) t = Math.min(t ?? Infinity, x.failedAt + Q.RETRY_MS); return t; };
+  // O que pede a pessoa agora (para o número no ícone da extensão).
+  Q.waiting = (s) => s.items.filter((x) => WAIT_USER.includes(x.st) && !Q.canRetry(s, x)).length;
 
   // Depois de reiniciar o navegador ou atualizar a extensão: o que estava no meio para de vez.
   Q.recover = (s, now = Date.now()) => {

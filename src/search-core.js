@@ -3,8 +3,9 @@
 // - tolera erro de digitação (distância de edição contra as palavras que existem nas vagas)
 // - entende português (sinônimos de feed.js e cargos de lexicon.js)
 // - completa a última palavra enquanto a pessoa digita ("barist" → barista)
-// - filtros: cidade, área, remoto, envio em 1 clique, idade da vaga
+// - filtros: cidade, área, remoto, envio em 1 clique, idade da vaga, meio período e sem experiência (src/worktype.js)
 import { expandQuery } from "./feed.js";
+import { workType } from "./worktype.js";
 import { PT_TITLES } from "./lexicon.js";
 
 const STOP = new Set(["de", "da", "do", "das", "dos", "em", "para", "and", "the", "of", "in", "na", "no", "e", "a", "o", "com", "for", "to", "at", "or"]);
@@ -98,10 +99,22 @@ function placeOk(d, place) {
   if (place === "remote") return d.j.remote || /remote/.test(d.loc);
   return d.loc.includes(place) || /remote|anywhere in ireland/.test(d.loc);
 }
+// Tipo da vaga (meio período, sem experiência), refeito quando a descrição completa chega.
+const wtOf = (d) => (d.wtLen === d.text.length ? d.wt : (d.wtLen = d.text.length, d.wt = workType({ title: d.j.title, description: d.text, hours: d.j.hours })));
 const cleanPlace = (s) => norm(s).replace(/ireland|irlanda|county|co\.?/g, "").trim();
 
 // Busca. Devolve { items: [{ j, s }], total, corrected, wide, facets }.
-export function search(ix, q = "", { location = "", sector = "", remote = false, oneclick = false, days = 0, limit = 40, typing = false, now = Date.now() } = {}) {
+// Cargo que a pessoa digitou, como aparece no título: a frase dela e os cargos em inglês de PT_TITLES sem parênteses
+// ("recepcionista" → receptionist; "pedreiro" → nenhum, porque "General Operative (Construction)" não é o mesmo cargo).
+export function titlePhrases(q) {
+  const raw = norm(q).replace(/\s+/g, " ").trim();
+  const out = new Set(raw.length > 1 ? [raw] : []);
+  for (const [re, en] of PT_TITLES) if (re.test(String(q || ""))) for (const t of en) if (!/[()]/.test(t)) t.split("/").forEach((x) => out.add(norm(x).trim()));
+  return [...out].filter(Boolean);
+}
+const hasPhrase = (title, p) => new RegExp(`(^|[^a-z0-9])${escRe(p)}(e?s)?([^a-z0-9]|$)`).test(title);
+
+export function search(ix, q = "", { location = "", sector = "", remote = false, oneclick = false, part = false, entry = false, days = 0, limit = 40, typing = false, now = Date.now() } = {}) {
   const { terms, sectors, corrected } = parseQuery(ix, q, { typing });
   const res = terms.map((t) => [t, new RegExp(`(^|[^a-z0-9])${escRe(t)}(e?s)?([^a-z0-9]|$)`)]);
   const scored = [];
@@ -118,14 +131,18 @@ export function search(ix, q = "", { location = "", sector = "", remote = false,
   }
   const run = (place) => {
     const inPlace = scored.filter((x) => placeOk(x.d, place));
-    const facets = { sector: {}, oneclick: 0, remote: 0 };
-    for (const { d } of inPlace) { facets.sector[d.j.sector] = (facets.sector[d.j.sector] || 0) + 1; if (isOneClick(d.j)) facets.oneclick++; if (d.j.remote) facets.remote++; }
-    const list = inPlace.filter(({ d, age }) => (!sector || d.j.sector === sector) && (!remote || d.j.remote || /remote/.test(d.loc)) && (!oneclick || isOneClick(d.j)) && (!days || age <= days));
+    const facets = { sector: {}, oneclick: 0, remote: 0, part: 0, entry: 0 };
+    for (const { d } of inPlace) { facets.sector[d.j.sector] = (facets.sector[d.j.sector] || 0) + 1; if (isOneClick(d.j)) facets.oneclick++; if (d.j.remote) facets.remote++; const w = wtOf(d); if (w.part) facets.part++; if (w.entry) facets.entry++; }
+    const list = inPlace.filter(({ d, age }) => (!sector || d.j.sector === sector) && (!remote || d.j.remote || /remote/.test(d.loc)) && (!oneclick || isOneClick(d.j)) && (!part || wtOf(d).part) && (!entry || wtOf(d).entry) && (!days || age <= days));
     return { list, facets };
   };
   const place = cleanPlace(location);
   let { list, facets } = run(place), wide = false;
   if (list.length < 5 && place && place !== "remote") { const all = run(""); if (all.list.length > list.length) { ({ list, facets } = all); wide = true; } }
-  list.sort((a, b) => b.s - a.s || b.d.time - a.d.time);
-  return { items: list.slice(0, limit).map(({ d, s }) => ({ j: d.j, s })), total: list.length, corrected, wide, facets };
+  // O cargo buscado vem antes (QA-24): títulos com a frase digitada formam o 1º grupo; o encaixe ordena dentro dele.
+  const phrases = titlePhrases(q);
+  for (const x of list) x.hit = phrases.some((p) => hasPhrase(x.d.title, p));
+  list.sort((a, b) => b.hit - a.hit || b.s - a.s || b.d.time - a.d.time);
+  const titleHits = list.filter((x) => x.hit).length;
+  return { items: list.slice(0, limit).map(({ d, s, hit }) => ({ j: d.j, s, hit })), total: list.length, titleHits, corrected, wide, facets };
 }

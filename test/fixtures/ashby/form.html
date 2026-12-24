@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Customer Success Manager - Wayflyer (simulado)</title></head>
+<body>
+<!-- Formulário simulado do Ashby (jobs.ashbyhq.com/<org>/<id>/application): nomes _systemfield_*, "Autofill from resume" no topo. -->
+<h1>Customer Success Manager</h1>
+<div class="autofill"><label for="af">Autofill from resume</label><input id="af" type="file" name="autofill"></div>
+<form id="ab" onsubmit="return false">
+  <div class="field"><label for="_systemfield_name">Name *</label><input id="_systemfield_name" name="_systemfield_name" required></div>
+  <div class="field"><label for="_systemfield_email">Email *</label><input id="_systemfield_email" name="_systemfield_email" type="email" required></div>
+  <div class="field"><label for="ph">Phone</label><input id="ph" name="phone" type="tel"></div>
+  <div class="field"><label for="_systemfield_resume">Resume *</label><input id="_systemfield_resume" name="_systemfield_resume" type="file" required></div>
+  <div class="field"><label for="li">LinkedIn Profile</label><input id="li" name="linkedin"></div>
+  <div class="field"><label for="why">Why do you want to join Wayflyer? *</label><textarea id="why" name="why" required></textarea></div>
+  <div class="field"><label><input type="checkbox" name="consent"> I consent to the processing of my data</label></div>
+  <button type="submit" id="go">Submit Application</button>
+</form>
+<script>
+  document.getElementById("go").addEventListener("click", () => {
+    const f = document.getElementById("ab");
+    const q = new URLSearchParams({ name: f._systemfield_name.value, email: f._systemfield_email.value, cv: f._systemfield_resume.files[0]?.name || "", autofill: document.getElementById("af").files.length });
+    fetch("/__ab_submit?" + q).then(() => { document.body.innerHTML = "<h2>Your application was successfully submitted.</h2><p>We'll be in touch.</p>"; });
+  });
+</script>
+</body></html>

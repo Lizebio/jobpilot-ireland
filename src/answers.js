@@ -172,18 +172,40 @@ export function answerQuestion(question, profile, job, letter, opts = {}) {
     case "motivation": {
       if (!job || choice) return null;
       const L = letterParts(p, job, { P, A });
-      if (!L.proofs.length) return null;
+      const v0 = (salt, n) => hashStr(`${lower(p.personal?.email || p.personal?.name || "")}|${job.external_id || job.id || job.title}|${salt}`) % n;
+      const targets0 = (p.targetRoles || []).map(familyOf).filter(Boolean);
+      if (!L.proofs.length) {
+        // Sem competência do anúncio com prova, mas a pessoa já faz (ou fez) o mesmo tipo de trabalho: responde com esse fato.
+        const fp = A?.family ? proofsFor(P, p, [], A.family) : [];
+        if (!fp.length) return null;
+        const f = fp[0], e = p.experience?.[f.role] || {}, role = String(e.role || "").trim();
+        if (!role || isPortuguese(role)) return null;
+        // Só quando o cargo é mesmo o mesmo tipo (palavra do título em comum): recepcionista → "Receptionist", não → "Programme Coordinator".
+        const GEN = /^(senior|junior|lead|head|staff|assistant|associate|specialist|officer|executive|manager|team|member|general|operative|worker|expert|of|and|the|for|de|la|le)$/i;
+        const jw = words(lower(A.cleanTitle || job.title || ""));
+        if (!words(lower(role)).some((w) => w.length > 2 && !GEN.test(w) && jw.includes(w))) return null;
+        const cur = roleSpan(e).current, art = /^[aeiou]/i.test(role) ? "an" : "a";
+        const at = f.company ? ` at ${f.company}` : "";
+        const s1 = cur
+          ? [`It's the same kind of work I do now as ${art} ${lower(role)}${at}.`, `I work as ${art} ${lower(role)}${at}, and this job is the same kind of work.`][v0("f1", 2)]
+          : [`It's the same kind of work I did as ${art} ${lower(role)}${at}.`, `I worked as ${art} ${lower(role)}${at}, and I'd like to keep doing this work.`][v0("f1", 2)];
+        const s2 = [`For example, I ${f.clause}.`, `One example: I ${f.clause}.`][v0("f2", 2)];
+        const s3 = targets0.includes(A.family) ? "It's the kind of role I'm looking for in Ireland." : "";
+        return out(safe(fit([s1, s2, s3].filter(Boolean).join(" "), cls, q)), "profile", "medium");
+      }
       const [a, b] = L.proofs;
       const co = String(p.experience?.[a.role]?.company || "").replace(/\s*\(.*\)\s*$/, "").trim();
       const role = String(p.experience?.[a.role]?.role || "").trim();
       const v = (salt, n) => hashStr(`${lower(p.personal?.email || p.personal?.name || "")}|${job.external_id || job.id || job.title}|${salt}`) % n;
       const two = b && b.term.id !== a.term.id;
-      const what = `${a.term.phrase}${two ? ` and ${b.term.phrase}` : ""}`;
+      // "hospitality experience" vira "hospitality": "The role centres on hospitality experience" soa errado.
+      const ph = (t) => t.phrase.replace(/\s+experience$/i, "");
+      const what = `${ph(a.term)}${two ? ` and ${ph(b.term)}` : ""}`;
       const where = co ? (a.current ? `my current job at ${co}` : `my work at ${co}`) : role && !isPortuguese(role) ? `my work as ${/^[aeio]/i.test(role) ? "an" : "a"} ${lower(role)}` : "my recent work";
       const s1 = [
         `The role centres on ${what}, which ${two ? "are" : "is"} ${a.current ? "a big part of " : "what I did in "}${where}.`,
         `Most of this job is about ${what}, and that is ${a.current ? "what I do every day in" : "what I did in"} ${where}.`,
-        `${what.charAt(0).toUpperCase() + what.slice(1)} ${two ? "are" : "is"} at the core of this role, and ${a.current ? "of" : "was at the core of"} ${where}.`,
+        `${what.charAt(0).toUpperCase() + what.slice(1)} ${two ? "are" : "is"} at the core of this role, and ${a.current ? "of" : `${two ? "were" : "was"} at the core of`} ${where}.`,
       ][v("m1", 3)];
       const s2 = [`For example, I ${a.clause}.`, `One example: I ${a.clause}.`, `Recently, I ${a.clause}.`][v("m2", a.current ? 3 : 2)];
       const targets = (p.targetRoles || []).map(familyOf).filter(Boolean);

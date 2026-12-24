@@ -57,7 +57,7 @@ export function renderCV(cv, profile, template) {
   const p = profile.personal || {};
   const visa = VISA_LABEL[profile.ireland?.visaStatus] || "";
   // Texto da pessoa sempre escapado; só os links montados aqui por link() entram como HTML.
-  const contact = [p.location, p.phone, p.email].filter(Boolean).map(esc)
+  const contact = [String(p.location || "").replace(/\s*\((home|work|casa|trabalho)\)/gi, ""), p.phone, p.email].filter(Boolean).map(esc)
     .concat([link(p.linkedin), link(p.github), link(p.website)].filter(Boolean))
     .map((c) => `<span>${c}</span>`).join("");
   const sec = (title, html) => (html ? `<h2>${title}</h2>${html}` : "");

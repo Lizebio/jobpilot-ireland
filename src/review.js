@@ -432,6 +432,8 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
     else if (cv.pt_bullets > 0) B("pt_text", `${cv.pt_bullets} ${cv.pt_bullets > 1 ? "itens de experiência estão" : "item de experiência está"} em português e ${cv.pt_bullets > 1 ? "ficaram" : "ficou"} fora do CV. Traduza no perfil antes de enviar.`);
     else if ((cv.blockers || []).includes("pt_text")) W("pt_profile", "Parte do seu perfil está em português e ficou fora deste CV.");
     if ((cv.experience || []).length && !(cv.experience || []).some((e) => (e.bullets || []).length)) B("cv_structure", "O CV ficou sem nenhum item de experiência.");
+    // CV só com nome e resumo não sai: a empresa receberia uma folha quase em branco.
+    if (!["experience", "education", "additional", "certifications", "projects"].some((k) => (cv[k] || []).length)) B("cv_structure", "O CV está quase vazio. Acrescente em Perfil pelo menos um trabalho, curso ou trabalho voluntário.");
     if (review.score < 70 || review.findings.some((f) => f.severity === "blocker")) B("cv_score", `Nota do CV para esta vaga: ${review.score}/100 (mínimo 70).`);
     if (estimatePages(cv) > 2.05) B("pages", "O CV passou de 2 páginas.");
     const vc = verifyClaims(cv, p, { job, P, allowNumbers: (cv.summary || "").match(/\d+(?= years?\b)/g) || [] });

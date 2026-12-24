@@ -19,7 +19,9 @@ test("com link de pagamento, contato e responsável: preços voltam", () => {
   assert.match(landingHtml({ local: true, ...READY }), /€12,90[\s\S]*Pagamento seguro pelo Stripe/);
   const server = { local: false, passes: [{ days: 30, price: "€12,90", url: "https://buy.stripe.com/x", best: true }], contactEmail: "a@b.ie", legalName: "X" };
   assert.equal(canSell(server), true);
-  assert.match(landingHtml(server), /Garantia de resposta/);
+  // Garantia só quando o dono liga (site-config.js: guarantee: true); "mais escolhido" nunca (não há dado de venda).
+  assert.doesNotMatch(landingHtml(server), /[Gg]arantia|mais escolhido/);
+  assert.match(landingHtml({ ...server, guarantee: true }), /Garantia de resposta/);
 });
 
 test("demonstração do Turbo é exemplo com empresas fictícias, nunca 'enviada'", () => {

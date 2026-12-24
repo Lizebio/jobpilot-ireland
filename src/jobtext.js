@@ -55,8 +55,13 @@ export function findTerms(text, { exclude = [] } = {}) {
 
 // ---------- Título ----------
 const PLACE = /\b(ireland|dublin( \d+)?|cork|galway|limerick|waterford|kilkenny|athlone|sligo|dundalk|drogheda|wexford|kildare|meath|wicklow|letterkenny|ennis|tralee|naas|swords|navan|carlow|mullingar|shannon|tullamore|portlaoise|castlebar|clonmel|bray|maynooth|leixlip|blanchardstown|sandyford|tallaght|london|emea|uk|europe|eu|remote|hybrid|on-?site|monkstown|dunboyne|kilmacanogue|liffey valley|eastgate|sallynoggin|ennis road|nordics|dach|benelux|uki|mea|cee|italy|france|germany|spain|medit)\b/i;
-export function cleanTitle(title) {
+export function cleanTitle(title, company = "") {
   let t = String(title || "").replace(/\s+/g, " ").trim();
+  // "39hr Full Time Sales Assistant" → "Sales Assistant": horas e jornada vão para A.hours, não para o cargo.
+  t = t.replace(/^\d+(\.\d+)?\s*(hrs?|hours?|h)\b\.?\s*/i, "").replace(/^(full|part)[- ]time\s+(?=[A-Z])/i, "");
+  // Segmento igual ao nome da empresa ("Stock Assistant, Kurt Geiger" na Kurt Geiger) não é cargo nem equipe.
+  const coKey = String(company || "").toLowerCase().replace(/\s*\b(ltd|limited|plc|inc|group|ireland)\b\.?/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  if (coKey) t = t.split(/\s*,\s*/).filter((x, i) => i === 0 || x.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() !== coKey).join(", ");
   t = t.replace(/\((?:[^)]*\b(speaking|speaker|fluency|fluent|english|french|german|dutch|italian|spanish|polish|swedish|remote|hybrid|ftc|contract|maternity|temporary|part[- ]time|full[- ]time|m\/f|f\/m|m\/w|h\/f)\b[^)]*)\)/gi, " ");
   t = t.replace(/\b\d+\s*(month|mth)s?\s*(ftc|fixed[- ]term( contract)?|contract)\b/gi, " ").replace(/\b(ftc|fixed[- ]term contract|temporary|maternity cover)\b/gi, " ");
   const parts = t.split(/(\s+[-–—|]\s+|,\s+(?=[A-Z]))/);
@@ -149,7 +154,10 @@ export function yearsRequired(lines) {
 export function hoursOf(text) {
   const t = lower(text);
   const m = t.match(/\b(\d{1,2})\s*(?:h|hrs|hours)\s*(?:\/|per|a)\s*week|\b(\d{1,2})\s*h\/week|\b(\d{1,2})[- ]hours?[- ](?:per[- ])?week/);
-  const n = m ? Number(m[1] || m[2] || m[3]) : null;
+  // "30hr Sales Assistant", "(24 hrs)", "16 Hours Contract": horas da semana escritas sem "per week" (QA-13).
+  const m2 = m ? null : t.match(/\((\d{1,2})\s?hrs?\)|\b(\d{1,2})\s?hrs?\b(?!\s*(?:service|support|gym|operation|shift|days?|notice|cover|clock|a day|per day))|\b(\d{1,2})\s?hours?\s+contract/);
+  const n2 = m2 ? Number(m2[1] || m2[2] || m2[3]) : null;
+  const n = m ? Number(m[1] || m[2] || m[3]) : n2 >= 4 && n2 <= 45 && (m2[1] || ![12, 24].includes(n2)) ? n2 : null;
   const part = (n && n < 30) || /part[- ]?time|\bweekend (staff|work)|casual|\brelief\b/.test(t);
   const full = (n && n >= 35) || /full[- ]?time|permanent full|\b(3[5-9]|40) ?(h|hrs|hours)\b/.test(t);
   return { kind: part && !(full && !n) ? "part_time" : full ? "full_time" : "unknown", perWeek: n };
@@ -208,7 +216,7 @@ export function analyzeJob(job) {
     cur.where.add(sec);
     terms.set(id, cur);
   };
-  const ct = cleanTitle(title);
+  const ct = cleanTitle(title, company);
   for (const [id, h] of findTerms(ct, { exclude })) if (TERM[id].kind !== "lang") note(id, "title", title, h.n);
   for (const sec of ["req", "resp", "nice", "intro", "boiler"]) for (const line of sections[sec]) {
     for (const [id, h] of findTerms(line, { exclude })) if (TERM[id].kind !== "lang") note(id, sec, line, h.n);
@@ -407,8 +415,14 @@ export function normaliseBullet(text, { current = false } = {}) {
   const verbForm = (base) => (current ? base : VERBS[base]);
   let m = t.match(/^(?:i was |was |i am |am )?(?:responsible for|in charge of)\s+(\w+ing)\b\s*/i);
   if (m && gerundBase(m[1])) { t = cap(verbForm(gerundBase(m[1]))) + " " + t.slice(m[0].length); changed.push("weak_opener"); }
-  m = t.match(/^(duties|tasks|responsibilities)( included| include)?:\s*/i);
+  m = t.match(/^(duties|tasks|responsibilities)( included| include)?:\s*/i) || t.match(/^(duties|tasks|responsibilities) (included|include|were|involved)\s+(?=\w+ing\b)/i);
   if (m) { t = t.slice(m[0].length); changed.push("weak_opener"); }
+  // "Responsible for a team of 5" → "Supervised a team of 5"; "Responsible for customer service" → "Handled customer service".
+  // Mesmo fato, com verbo no começo (o que o recrutador lê primeiro). Sem número ou resultado novo.
+  m = t.match(/^(?:i was |was |i am |am )?(?:responsible for|in charge of)\s+(?=(?:a |the |my )?(?:team|crew|group|staff) of\b)/i);
+  if (m) { t = cap(current ? "supervise" : "supervised") + " " + t.slice(m[0].length); changed.push("weak_opener"); }
+  m = t.match(/^(?:i was |was |i am |am )?(?:responsible for|in charge of)\s+(?=(?:the |all |daily |weekly )?[a-z]+(?:\s|$))(?!\w+ing\b)/i);
+  if (m) { t = cap(current ? "handle" : "handled") + " " + t.slice(m[0].length); changed.push("weak_opener"); }
   m = t.match(/^i\s+(\w+)/i);
   if (m && (VERBS[lower(m[1])] || PAST_TO_PRESENT[lower(m[1])])) { t = t.replace(/^i\s+/i, ""); changed.push("pronoun"); }
   m = t.match(/^(\w+ing)\b/);
@@ -420,6 +434,15 @@ export function normaliseBullet(text, { current = false } = {}) {
       const clear = !NOUNISH.has(v) || /^(the|a|an|my|our|all|new|\d|\d+\+?|customers?|clients?|staff|team|teams|over|up|more|daily|weekly|stock|orders|deliveries|calls|payments|reports?|data|accounts?|projects?|it|them|and)$/.test(next);
       if (clear && !/^(of|for|to|-|–|is|was)$/.test(next)) { t = cap(VERBS[v]) + t.slice(m[1].length); changed.push("tense"); }
     }
+  }
+  // "Opened and closing the store" / "Made coffees and serving customers": o segundo verbo acompanha o primeiro.
+  if (changed.some((c) => c === "gerund" || c === "weak_opener")) {
+    // Vírgula só em lista ("A, B and C"); ", cutting costs by 30%" é consequência e fica como está.
+    t = t.replace(/(,| and| or)\s+(\w+ing)\b/g, (x, sep, g, at, all) => {
+      const b = gerundBase(g);
+      if (!b || (sep === "," && !/\b(and|or) \w+(ing|ed)\b/.test(all.slice(at + x.length)))) return x;
+      return `${sep} ${current ? b : VERBS[b]}`;
+    });
   }
   const fw = fixWords(t);
   if (fw.changes.length) { t = fw.text; changed.push(...new Set(fw.changes.map((c) => c.kind))); }

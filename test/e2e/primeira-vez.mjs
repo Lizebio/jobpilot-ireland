@@ -293,7 +293,10 @@ async function ui() {
         R.check(!(await pg.$("#fr-send")), "[portugues] no celular não promete envio automático", UX);
         const cv = await pg.waitForSelector("#fr-cv .fr-cvcard", { timeout: 30000 }).catch(() => null);
         R.check(Boolean(cv), `[portugues] o 1º CV já vem pronto (barista em Cork no feed)${cv ? "" : `: ${(await pg.textContent("#fr-cv").catch(() => "")).trim().slice(0, 100)}`}`, "ux + inferencia");
-        if (cv) R.check(Boolean(await pg.$("#fr-share")) && Boolean(await pg.$("#fr-open")), "[portugues] no celular: compartilhar o PDF e ver o CV", UX);
+        // CV com pontos em português (QA-12): antes de compartilhar, o rascunho em inglês para aceitar; nunca um "Compartilhar" que só dá erro.
+        const fix = cv && await pg.$("#fr-fixpt");
+        if (cv) R.check(fix ? !(await pg.$("#fr-share")) && Boolean(await pg.$("#fr-open")) : Boolean(await pg.$("#fr-share")) && Boolean(await pg.$("#fr-open")),
+          fix ? "[portugues] no celular: CV com português pede o rascunho em inglês antes de compartilhar, e mostra o CV" : "[portugues] no celular: compartilhar o PDF e ver o CV", UX);
       }
     } catch (e) { R.check(false, `[portugues] ${e.message.split("\n")[0]}`, UX); }
     await b.close(); site2.close(); site.url = url0;

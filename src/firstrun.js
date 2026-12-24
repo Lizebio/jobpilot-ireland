@@ -15,42 +15,23 @@ const DAY = 864e5;
 const MAX_SCORED = 600; // teto de vagas com nota calculada (as melhores pela família, lugar e frescor)
 // Leitura de cada vaga guardada pelo objeto: no worker o feed é o mesmo entre chamadas (ex.: depois de "aceita os vizinhos?").
 const analyzed = new WeakMap();
-const analysisOf = (j) => { let A = analyzed.get(j); if (!A) { A = analyzeJob({ ...j, description: j.snippet || "" }); analyzed.set(j, A); } return A; };
+// Com a leitura feita no build do feed (campo "a", src/jobpack.js), vale a descrição inteira; sem ela, só o trecho.
+const analysisOf = (j) => { let A = analyzed.get(j); if (!A) { A = (j.a && unpackJob(j.a, j)) || analyzeJob({ ...j, description: j.snippet || "" }); analyzed.set(j, A); } return A; };
 
-// ---------- Lugar ----------
-// Cidade, bairro ou condado (como aparecem no feed e nos CVs) → condado.
-const TOWN = {
-  dublin: "Dublin", "north wall": "Dublin", sandyford: "Dublin", tallaght: "Dublin", swords: "Dublin", blanchardstown: "Dublin", "dublin airport": "Dublin", "dun laoghaire": "Dublin",
-  clondalkin: "Dublin", lucan: "Dublin", balbriggan: "Dublin", santry: "Dublin", dundrum: "Dublin", "liffey valley": "Dublin", "grafton street": "Dublin",
-  cork: "Cork", "little island": "Cork", ballincollig: "Cork", carrigtwohill: "Cork", carrigtohill: "Cork", mallow: "Cork", midleton: "Cork", cobh: "Cork", ringaskiddy: "Cork", bandon: "Cork",
-  fermoy: "Cork", youghal: "Cork", watergrasshill: "Cork", douglas: "Cork", mahon: "Cork",
-  galway: "Galway", oranmore: "Galway", tuam: "Galway", limerick: "Limerick", shannon: "Clare", ennis: "Clare", waterford: "Waterford", dungarvan: "Waterford", tramore: "Waterford",
-  kilkenny: "Kilkenny", wexford: "Wexford", sligo: "Sligo", athlone: "Westmeath", mullingar: "Westmeath", moate: "Westmeath", drogheda: "Louth", dundalk: "Louth", bray: "Wicklow", wicklow: "Wicklow",
-  naas: "Kildare", newbridge: "Kildare", leixlip: "Kildare", maynooth: "Kildare", kildare: "Kildare", celbridge: "Kildare", navan: "Meath", clonee: "Meath", dunboyne: "Meath", meath: "Meath",
-  ashbourne: "Meath", ratoath: "Meath", trim: "Meath", tralee: "Kerry", killarney: "Kerry", kerry: "Kerry", carlow: "Carlow", tullamore: "Offaly", portlaoise: "Laois", "port laoise": "Laois",
-  letterkenny: "Donegal", castlebar: "Mayo", westport: "Mayo", ballina: "Mayo", clonmel: "Tipperary", cashel: "Tipperary", nenagh: "Tipperary", thurles: "Tipperary", tipperary: "Tipperary",
-  longford: "Longford", cavan: "Cavan", bailieborough: "Cavan", monaghan: "Monaghan", roscommon: "Roscommon", leitrim: "Leitrim", louth: "Louth", laois: "Laois", offaly: "Offaly",
-  donegal: "Donegal", mayo: "Mayo", clare: "Clare", westmeath: "Westmeath",
-};
-// Condados onde dá para ir e voltar no dia (cidade principal a até cerca de 1h15 de ônibus ou carro).
-export const NEAR = {
-  Cork: ["Kerry", "Waterford", "Limerick"], Dublin: ["Kildare", "Meath", "Wicklow", "Louth"], Galway: ["Clare", "Mayo", "Roscommon"], Limerick: ["Clare", "Tipperary", "Cork"],
-  Waterford: ["Kilkenny", "Wexford", "Tipperary"], Kilkenny: ["Waterford", "Carlow", "Laois", "Tipperary"], Kildare: ["Dublin", "Meath", "Wicklow", "Laois"], Meath: ["Dublin", "Kildare", "Louth", "Westmeath"],
-  Wicklow: ["Dublin", "Wexford", "Kildare"], Louth: ["Meath", "Dublin", "Monaghan"], Clare: ["Limerick", "Galway"], Kerry: ["Cork", "Limerick"], Sligo: ["Leitrim", "Mayo", "Roscommon"],
-  Westmeath: ["Longford", "Offaly", "Meath"], Wexford: ["Waterford", "Wicklow", "Carlow"], Tipperary: ["Limerick", "Kilkenny", "Waterford"], Mayo: ["Galway", "Sligo"], Donegal: ["Sligo", "Leitrim"],
-  Carlow: ["Kilkenny", "Kildare", "Laois", "Wexford"], Laois: ["Kildare", "Offaly", "Kilkenny"], Offaly: ["Westmeath", "Laois", "Kildare"], Longford: ["Westmeath", "Roscommon"],
-  Roscommon: ["Galway", "Westmeath", "Sligo"], Cavan: ["Meath", "Monaghan"], Monaghan: ["Louth", "Cavan"], Leitrim: ["Sligo", "Roscommon"],
-};
-// Condados de um local do feed. "Ireland" ou "Remote - Ireland" sem cidade → "*" (vale em qualquer condado, com peso menor).
-export function countiesOf(loc = "") {
-  const t = nrm(loc), out = new Set();
-  for (const seg of t.split(/\s*[,;/|()]\s*|\s+-\s+/)) {
-    const s = seg.replace(/^(county|co\.?)\s+/, "").replace(/\s+\d+$/, "").trim();
-    if (TOWN[s]) out.add(TOWN[s]);
-  }
-  if (!out.size && /\b(ireland|remote|anywhere)\b/.test(t) && inIreland(loc)) out.add("*");
-  return out;
-}
+// ---------- Lugar ---------- (src/places.js)
+import { NEAR, countiesOf } from "./places.js";
+import { unpackJob } from "./jobpack.js";
+import { companyKey } from "./rank.js";
+// Lote variado: no máximo 2 por empresa e o mesmo cargo na mesma empresa uma vez só (a regra do Turbo).
+const titleKey = (t) => String(t || "").toLowerCase().replace(/\(.*?\)|\s[-–|,].*$/g, "").replace(/\b(senior|junior|sr|jr|ii|iii|i)\b/g, "").replace(/\s+/g, " ").trim();
+export const spread = (perCompany = 2) => { const per = new Map(), seen = new Set(); return (x) => {
+  const c = companyKey(x.company), k = `${c}|${titleKey(x.title)}`;
+  if (seen.has(k) || (c && (per.get(c) || 0) >= perCompany)) return false;
+  seen.add(k); per.set(c, (per.get(c) || 0) + 1); return true;
+}; };
+// Lote variado. Pedindo a lista inteira (limit ≥ total, ex.: conferir as contas), as repetidas vêm no fim.
+const spreadOrder = (list, limit = 10) => { const keep = spread(), a = [], b = []; for (const x of list) (keep(x) ? a : b).push(x); return limit >= list.length ? [...a, ...b] : a; };
+export { NEAR, countiesOf };
 
 // ---------- Cargos ----------
 // Tipo de trabalho de cada família: cargos vizinhos só valem dentro do mesmo tipo.
@@ -188,6 +169,18 @@ function contactFields(profile, raw) {
 
 // ---------- Principal ----------
 // ctx: { rawText, answers, hints, server, now, limit, accept: { near } }. Contrato da saída no fim do arquivo.
+// Nível: chefia só para quem já chefiou; "Senior/Staff" só para quem já é sênior; quem tem 5+ anos não desce para estágio.
+// Exceção: "Customer Success Manager", "Account Manager" (cargos de execução) para quem tem 3 anos ou mais.
+const levelFits = (tl, { lead, senior, yrs }) => !(!lead && (TOP.test(tl) || (SENIOR.test(tl) && !(yrs >= 3 && IC_MANAGER.test(tl)))))
+  && !(!senior && SENIOR_IC.test(tl)) && !(JUNIOR.test(tl) && yrs >= 5);
+export function levelOf(profile = {}) {
+  const yrs = yearsIn(indexProfile(profile), {}).years || 0;
+  const cvRoleText = (profile.experience || []).map((e) => e.role).join(" ");
+  const lead = yrs >= 3 && /manager|supervisor|lead|head|gerente|coordenador|chefe|encarregad/i.test(cvRoleText);
+  return { yrs, lead, senior: lead || /\b(senior|sr|s[eê]nior|staff|principal)\b/i.test(cvRoleText) };
+}
+// A mesma regra para o Turbo, "Preparar mais" e "Para você hoje" (QA-22): título → cabe no nível da pessoa?
+export const levelGate = (profile = {}) => { const L = levelOf(profile); return (title) => levelFits(nrm(cleanTitle(title || "")), L); };
 export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
   profile = profile || {};
   const now = ctx.now ?? Date.now();
@@ -210,10 +203,7 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
   const roles = cvRoles(profile);
   const W = familyWeights(roles);
   const handsProfile = roles.some((r) => HANDS.has(r.fam));
-  const yrs = yearsIn(indexProfile(profile), {}).years || 0;
-  const cvRoleText = (profile.experience || []).map((e) => e.role).join(" ");
-  const lead = yrs >= 3 && /manager|supervisor|lead|head|gerente|coordenador|chefe|encarregad/i.test(cvRoleText);
-  const senior = lead || /\b(senior|sr|s[eê]nior|staff|principal)\b/i.test(cvRoleText);
+  const { yrs, lead, senior } = levelOf(profile);
   const roleWords = new Set(roles.flatMap((r) => nrm(r.title).split(/[^a-z]+/)).filter((w) => w.length > 3 && !GENERIC.test(w)));
 
   // Visto (pista) e respostas sugeridas. A pista nunca entra nas respostas: vira a 1ª pergunta, pré-selecionada.
@@ -246,9 +236,7 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
     const tl = nrm(ct);
     // Não sobe de nível sozinho: chefia só para quem já chefiou; "Senior/Staff" só para quem já é sênior.
     // Exceção: "Customer Success Manager", "Account Manager" (cargos de execução) para quem tem 3 anos ou mais.
-    if (!lead && (TOP.test(tl) || (SENIOR.test(tl) && !(yrs >= 3 && IC_MANAGER.test(tl))))) continue;
-    if (!senior && SENIOR_IC.test(tl)) continue;
-    if (JUNIOR.test(tl) && yrs >= 5) continue; // nem desce
+    if (!levelFits(tl, { lead, senior, yrs })) continue;
     const cs = countiesOf(j.location || "");
     const pw = placeW(cs, j);
     if (pw < 0.4) continue;
@@ -257,7 +245,7 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
     cand.push({ j, fam, fw: fw0 * fit, pw, age, pre: fw0 * fit * pw * (0.5 + 0.5 * Math.exp(-age / 21)), local: Boolean(county && cs.has(county)), nearby: Boolean(county && !cs.has(county) && [...cs].some((c) => near.includes(c))) });
   }
   if (cand.length > MAX_SCORED) cand.sort((a, b) => b.pre - a.pre).length = MAX_SCORED;
-  for (const c of cand) c.m = heuristicMatch(scoringProfile, { ...c.j, description: c.j.snippet || "" }, { P, A: analysisOf(c.j), thin: true });
+  for (const c of cand) c.m = heuristicMatch(scoringProfile, { ...c.j, description: c.j.snippet || "" }, { P, A: analysisOf(c.j), thin: !analysisOf(c.j).packed });
   const good = cand.filter((c) => c.m.match_score >= 50 && !c.m.blockers.includes("language"));
 
   // Situação de envio de cada vaga: OC.laneOf (a regra do Turbo), contando que a extensão está instalada.
@@ -266,6 +254,8 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
   const sendable = good.filter(inLane);
   const missing = (A, c) => lane(c, A).needs || [];
   const readyCount = (A) => sendable.filter((c) => lane(c, A).ok).length;
+  const visaNow = answers0.visa || ""; // visto do CV sem confirmação não conta
+  const confirmed = { ...(VISA_DEFAULTS[visaNow] || {}), ...answers0, ...(visaNow ? { visa: visaNow } : {}) };
   const visaAns = hint.value ? { visa: hint.value, ...(VISA_DEFAULTS[hint.value] || {}) } : ANSWERED.work;
   const withVisa = { ...assumed, ...(answers0.visa ? {} : visaAns) };
 
@@ -346,14 +336,15 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
   }
 
   // Primeiro lote: encaixe × facilidade de envio × frescor × lugar.
-  const firstBatch = good.map((c) => {
+  const firstBatch = spreadOrder(good.map((c) => {
     const l = lane(c, withVisa), out = !l.ok && !l.needs?.length;
     const way = l.ok ? "ready" : !out ? "needs" : l.lane === "assist" ? "assist" : c.j.apply_email ? "email" : "site";
     const ease = { ready: 1, needs: 0.8, assist: 0.7, email: 0.75, site: 0.45 }[way];
-    const rank = (c.m.match_score / 100) * ease * (0.5 + 0.5 * Math.exp(-c.age / 21)) * c.pw * (0.85 + 0.15 * c.fw);
+    // Stamp 2 e vaga acima de 20h por semana: continua nas contas, mas nunca na frente (nem o 1º CV) (QA-13).
+    const rank = (c.m.match_score / 100) * ease * (0.5 + 0.5 * Math.exp(-c.age / 21)) * c.pw * (0.85 + 0.15 * c.fw) * (c.m.blockers.includes("stamp2_hours") ? 0.4 : 1);
     return { id: c.j.id, title: c.j.title, company: c.j.company, location: c.j.location, score: c.m.match_score, rank: Math.round(rank * 1000) / 1000,
       ageDays: Math.round(c.age), lane: way, via: l.ok ? l.lane : null, needs: l.needs || [], why: out ? l.why || "" : "", oneclick: !out, local: c.local };
-  }).sort((a, b) => b.rank - a.rank).slice(0, ctx.limit || 10);
+  }).sort((a, b) => b.rank - a.rank), ctx.limit || 10).slice(0, ctx.limit || 10);
 
   const english = (profile.languages || []).find((l) => /^(english|ingl[eê]s)/i.test(l.name || ""));
   const F = (value, conf, why, source) => ({ value, conf, why, source, confirm: conf < 0.7 });
@@ -369,13 +360,18 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
 
   const stats = {
     found: good.length, local: localN, nearby: nearN, fresh14: good.filter((c) => c.age <= 14).length,
-    oneclick: sendable.length, ready: readyCount(assumed), needs: sendable.length - readyCount(assumed),
+    // "Prontas agora" = só com o que a pessoa já respondeu (e o padrão do visto), a mesma regra do Turbo (QA-01).
+    // As sugestões ainda não confirmadas entram em readyAfterAll ("responda e libere mais").
+    oneclick: sendable.length, ready: readyCount(confirmed), needs: sendable.length - readyCount(confirmed),
     // Preenchidas para você (SmartRecruiters): a extensão preenche, a pessoa clica em Enviar. Fora do "1 clique".
     assist: good.filter((c) => lane(c, {}).lane === "assist").length,
     readyAfterVisa: readyCount(withVisa), readyAfterQuestions, readyAfterAll: readyCount(A),
     byQuestion: Object.fromEntries(questions.map((q) => [q.key, q.unlocks])),
   };
-  return { version: 1, feedUpdatedAt: feedIndex?.updated_at || null, fields, roles: roleList, terms, suggestions: sugg, questions, scarcity, firstBatch, stats };
+  // As vagas que estes números contam (as que saem pelo StampWise primeiro): o Turbo traz as mesmas (QA-01).
+  const ids = good.map((c) => ({ id: c.j.id, k: (lane(c, assumed).ok ? 2 : 0) + (sendable.includes(c) ? 1 : 0), s: c.m.match_score }))
+    .sort((a, b) => b.k - a.k || b.s - a.s).slice(0, 400).map((x) => x.id);
+  return { version: 1, feedUpdatedAt: feedIndex?.updated_at || null, fields, roles: roleList, terms, suggestions: sugg, questions, scarcity, firstBatch, stats, ids };
 }
 
 /* FirstRunPlan (resumo; contrato completo com o papel ux):
