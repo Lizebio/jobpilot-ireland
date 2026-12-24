@@ -111,7 +111,7 @@ test("CSP: páginas do site sem script inline nem onclick, com política que nã
     assert.ok(!/<script>/.test(s), `${f}: script inline`);
     assert.ok(!/ on[a-z]+="/.test(s), `${f}: atributo de evento`);
   }
-  const app = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8");
+  const app = ["app.js", ...fs.readdirSync(path.join(ROOT, "public")).filter((f) => /^screen-.*\.js$/.test(f))].map((f) => fs.readFileSync(path.join(ROOT, "public", f), "utf8")).join("\n"); // app.js e as telas
   assert.ok(!/ on(click|load|error|change|submit)="/.test(app), "app.js sem onclick= em HTML");
 });
 
@@ -123,7 +123,7 @@ test("links de fora: só http(s) e mailto viram href", () => {
   assert.equal(safeUrl(""), "");
   assert.equal(safeUrl("https://boards.greenhouse.io/x/jobs/1"), "https://boards.greenhouse.io/x/jobs/1");
   assert.equal(safeUrl("mailto:a@b.ie"), "mailto:a@b.ie");
-  const app = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8");
+  const app = ["app.js", ...fs.readdirSync(path.join(ROOT, "public")).filter((f) => /^screen-.*\.js$/.test(f))].map((f) => fs.readFileSync(path.join(ROOT, "public", f), "utf8")).join("\n"); // app.js e as telas
   assert.ok(!/href="\$\{esc\(j\.url\)\}"/.test(app) && !/href="\$\{esc\(x\.proof\.url\)\}"/.test(app), "hrefs de vaga passam por safeUrl");
   assert.ok(!/href="\$\{(mailto|to)\}"/.test(app), "mailto escapado");
 });

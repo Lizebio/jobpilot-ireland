@@ -128,7 +128,8 @@ async function daily({ quiet = false } = {}) {
     await chrome.storage.local.set({ daily: { ...d, last: now, seen: res.seen, fresh, nudged, feed: index.updated_at || "" } });
     const b = await badge();
     const t = D.text({ fresh: res.fresh.length, form: res.form, assist: res.assist, forms: b.forms, nudges: due.length });
-    if (t && !quiet && chrome.notifications) chrome.notifications.create("sw-daily", { type: "basic", iconUrl: "icons/128.png", title: t.title, message: t.message, priority: 0 }, () => void chrome.runtime.lastError);
+    // Espera o Chrome criar a notificação antes de terminar a rodada (o SW pode dormir logo depois).
+    if (t && !quiet && chrome.notifications) await new Promise((done) => chrome.notifications.create("sw-daily", { type: "basic", iconUrl: "icons/128.png", title: t.title, message: t.message, priority: 0 }, () => { void chrome.runtime.lastError; done(); }));
     return { ok: true, fresh: res.fresh.length, form: res.form, assist: res.assist, nudges: due.length, text: t };
   })();
   try { return await dailyRun; } finally { dailyRun = null; }

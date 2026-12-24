@@ -1,0 +1,79 @@
+// Tela do StampWise: Ajuda e Guia Irlanda. Carregada sob demanda pelo app.js (screen("help")).
+// Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
+import {
+  $, $$, EXT, LOCAL, MOBILE, SITE, api, bindShareApp, cfg, errlog, esc, icon, layout, offline, shareAppBtn, state, toast,
+} from "./app.js";
+
+// ---------- guia Irlanda ----------
+async function viewGuia() {
+  const G = await import("./guia.js");
+  layout("guia", G.guiaHtml({ visa: state.profile?.ireland?.visaStatus || "" }) + `<p class="center small muted guia-share">Conhece alguém procurando emprego na Irlanda? ${shareAppBtn("linkbtn")}</p>`);
+  bindShareApp();
+  $$("[data-guia]").forEach((b) => (b.onclick = () => $(`#guia-${b.dataset.guia}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })));
+}
+
+// ---------- ajuda ----------
+async function viewHelp() {
+  state.sources = await api("/api/sources");
+  const faq = [
+    ["Por onde eu começo?", "Monte o perfil (envie o CV ou responda as perguntas) e abra o Modo Turbo no computador. Nas vagas com a etiqueta “envio em 1 clique”, o StampWise faz o CV e envia. Nas outras, clique em “Preparar CV”, abra a candidatura e siga os 4 passos."],
+    ["O que é o “encaixe”?", "Um número de 0 a 100 que compara uma vaga com o seu perfil. Acima de 70 é ótimo. É diferente da nota do perfil (em Meu perfil), que mede se o seu perfil está completo."],
+    ["O CV inventa coisas?", "Não. Ele só usa o que você contou no perfil. O que a vaga pede e você não tem aparece como “faltando”, para você decidir."],
+    ["Quais vagas o StampWise envia sozinho?", "As de formulário Greenhouse ou Workable (hoje cerca de 1 em cada 3 vagas do feed; em hotelaria e varejo são menos), pelo Modo Turbo ou pelo botão “Enviar com StampWise”. Roda no computador, no Chrome com a extensão. Só entra uma vaga quando todas as perguntas têm resposta sua e o CV passa na checagem. As 3 primeiras você confere antes de enviar, e “enviada” só aparece com a página de confirmação da empresa. LinkedIn e Indeed proíbem robôs: lá o StampWise nunca envia, só prepara o CV e captura a vaga."],
+    ["Como baixo o CV em PDF?", "Abra a candidatura e vá ao passo 1, “Baixar PDF”. Se o CV ainda tiver texto em português, o download fica bloqueado até corrigir. O PDF tem texto de verdade, lido sem problema pelos sistemas de recrutamento (ATS)."],
+    ["O que a extensão faz?", "Nos sites de candidatura (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday e outros), ela preenche nome, contato, LinkedIn, cidade e a carta, e anexa o CV e a carta em PDF daquela vaga. Perguntas que só você pode responder (salário, data de início, diversidade) ficam em branco e destacadas, e o envio nesses sites é seu. Nas vagas do Modo Turbo, ela envia por você com as suas respostas prontas. No LinkedIn, Indeed, IrishJobs e outros, o botão “Capturar vaga” traz a vaga para o StampWise."],
+    ["Já me candidatei por fora. Posso acompanhar aqui?", "Sim: em Candidaturas, “Registrar candidatura feita por fora”, ou abra uma vaga salva e clique em “Já me candidatei”. É grátis e sem limite."],
+    ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Mostra interesse e lembra o recrutador de você. O StampWise avisa a hora e escreve o texto."],
+  ];
+  layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 class="mt-6">Como tirar o máximo do StampWise.</h1></div></div>
+  <div class="card" id="extensao"><div class="row"><h3 class="m-0">${icon("sparkle")} Extensão para Chrome e Edge</h3><span class="spacer"></span>${EXT.on ? `<span class="tag ok">${icon("check")} instalada</span>` : ""}</div>
+    <p class="muted">Envia as candidaturas do Modo Turbo (formulários Greenhouse e Workable) numa janela separada, com as suas respostas prontas. Em outros sites, preenche o formulário para você conferir e enviar. E captura vagas do LinkedIn, Indeed e IrishJobs.</p>
+    ${MOBILE && !EXT.on ? `<p class="callout m-0">${icon("laptop")}<span>A extensão existe só no computador (Chrome ou Edge). Abra o StampWise lá para enviar pela extensão as vagas que aceitam. No celular você busca vagas e prepara os CVs.</span></p>` : EXT.on ? `<p class="small m-0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
+      : SITE.extensionStoreUrl ? `<a class="btn primary" href="${esc(SITE.extensionStoreUrl)}" target="_blank" rel="noopener">${icon("download")} Instalar da Chrome Web Store</a>`
+      : `<ol class="small mx-0 mt-0 mb-12 pl-20"><li>Baixe o arquivo e descompacte (clique com o botão direito e escolha Extrair tudo).</li><li>No Chrome, abra <b>chrome://extensions</b> e ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li><li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li><li>Volte aqui e recarregue a página.</li></ol>
+      <a class="btn primary" href="stampwise-extension.zip" download>${icon("download")} Baixar a extensão</a>`}</div>
+  ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). As vagas reais e o CV em PDF funcionam aqui. Importar vaga por link, alertas e envio automático por e-mail precisam da versão com servidor.</div></div>` : ""}
+  <div class="card faq">${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
+  <div class="grid g2"><div class="card"><h3>${icon("flag")} Dicas para o mercado irlandês</h3><ul class="stack pl-18 m-0">
+    <li>CV de no máximo 2 páginas, sem foto, data de nascimento ou estado civil.</li>
+    <li>Deixe claro seu direito de trabalho (Stamp 2, Stamp 4, EU…). O CV gerado já tem essa linha.</li>
+    <li>Telefone irlandês (+353) e endereço na Irlanda aumentam a taxa de resposta.</li>
+    <li>Inglês britânico: “organise”, “CV”, “references available on request”.</li>
+    <li>Sem resposta em ~3 semanas costuma ser “não”. Siga em frente: o app marca isso sozinho.</li></ul></div>
+  <div class="card"><h3>${icon("globe")} Sites de vagas conectados</h3><table>
+    ${state.sources.map((s) => `<tr><td>${esc(s.label)}</td><td>${s.kind === "job" ? "Emprego" : "Freelance"}</td><td>${s.enabled ? `<span class="tag ok">ativo</span>` : `<span class="tag">não configurado</span>`}</td></tr>`).join("")}
+    ${LOCAL ? "" : `<tr><td>Qualquer site pelo link (LinkedIn, IrishJobs, Indeed…)</td><td>Emprego</td><td><span class="tag ok">ativo</span></td></tr>`}</table></div></div>
+  ${cfg().contactEmail || SITE.contactEmail ? `<div class="card"><h3>${icon("mail")} Fale com a gente</h3><p class="m-0">Escreva para <a href="mailto:${esc(cfg().contactEmail || SITE.contactEmail)}">${esc(cfg().contactEmail || SITE.contactEmail)}</a>.</p></div>` : ""}
+  ${installCard()}
+  <div class="card" id="relatar"><h3>${icon("alert")} Relatar problema</h3>
+    <p class="muted mt-0">Algo deu errado? Este texto tem só os erros técnicos guardados neste aparelho, sem CV, e-mail ou perfil. Conte o que você fazia, confira e ${cfg().contactEmail || SITE.contactEmail ? "mande por e-mail" : "copie para mandar a quem preferir"}.</p>
+    <textarea id="errtext" aria-label="Texto do relatório" rows="8" class="small w-100 mono">${esc(errlog.reportText())}</textarea>
+    <div class="row mt-10 gap-8"><button class="btn primary" id="errsend">${icon(cfg().contactEmail || SITE.contactEmail ? "mail" : "copy")} ${cfg().contactEmail || SITE.contactEmail ? "Enviar por e-mail" : "Copiar texto"}</button>${errlog.errors().length ? `<button class="btn ghost" id="errclear">Apagar o registro</button>` : ""}</div></div>`);
+  wireHelpExtras();
+}
+// Ajuda: instalar o app e relatar problema (public/offline.js, public/errlog.js).
+function installCard() {
+  const inst = globalThis.matchMedia?.("(display-mode: standalone)")?.matches || navigator.standalone === true;
+  if (inst || !LOCAL) return "";
+  if (window.__swInstall) return `<div class="card" id="instalar"><h3>${icon("download")} Instalar o StampWise</h3><p class="muted mt-0">Abre como app, funciona sem internet e mostra no ícone quantas coisas esperam você.</p><button class="btn primary" id="instbtn">${icon("download")} Instalar</button></div>`;
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) return `<div class="card" id="instalar"><h3>${icon("download")} Instalar no iPhone</h3><p class="muted m-0">No Safari, toque em Compartilhar e depois em <b>Adicionar à Tela de Início</b>. Abre como app e funciona sem internet.</p></div>`;
+  return "";
+}
+function wireHelpExtras() {
+  const ib = $("#instbtn");
+  if (ib) ib.onclick = async () => {
+    const o = offline || (await import("./offline.js"));
+    const r = await o.promptInstall();
+    if (r === "accepted") { toast("Pronto: o StampWise está na sua tela inicial."); $("#instalar")?.remove(); }
+  };
+  const send = $("#errsend");
+  if (send) send.onclick = async () => {
+    const how = await errlog.report({ text: $("#errtext").value, email: cfg().contactEmail || SITE.contactEmail || "" });
+    if (how === "copied") toast("Texto copiado. Cole no e-mail ou na mensagem.");
+    else if (!how) { $("#errtext").select(); toast("Não deu para copiar sozinho: o texto está selecionado, copie com Ctrl+C.", true); }
+  };
+  const clr = $("#errclear");
+  if (clr) clr.onclick = () => { errlog.clear(); $("#errtext").value = errlog.reportText(); clr.remove(); toast("Registro apagado."); };
+}
+
+export { viewGuia, viewHelp };
