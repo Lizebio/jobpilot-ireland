@@ -56,27 +56,27 @@ Feito para ser vendido: página inicial com preços, **plano grátis** que mostr
 
 O envio em 1 clique do Modo Turbo existe para formulários Greenhouse e Workable (e, no modo servidor, vagas que pedem o CV por e-mail). Nas vagas do SmartRecruiters, onde estão quase todas as de hotelaria, varejo e limpeza, a extensão abre o formulário, preenche com o perfil e anexa o CV feito para a vaga; a pessoa confere e clica em Enviar ("preenchida para você"). Essas não contam como 1 clique e nunca saem sozinhas. O modo "preenchida para você" ainda não foi conferido num envio real: faça o piloto antes de divulgar (veja a lista do dono).
 
-Números do feed montado em 23/12/2026 com o código atual (2.771 vagas de 393 empresas, muda todo dia; vagas de fora da Irlanda, de mais de 1 ano e de "banco de talentos" já saem do feed):
+Números do feed montado em 24/12/2026 com o código atual (2.769 vagas de 392 empresas, muda todo dia; vagas de fora da Irlanda, de mais de 1 ano e de "banco de talentos" já saem do feed). "Preenchidas para você" são SmartRecruiters e Ashby: a extensão preenche e anexa, e a pessoa confere e clica em Enviar:
 
 | Área | Vagas no feed | Saem em 1 clique (Turbo) | Preenchidas para você |
 |---|---|---|---|
-| Tecnologia | 723 | 312 | 132 |
-| Gestão | 362 | 128 | 146 |
-| Vendas | 299 | 138 | 32 |
-| Hotelaria (barista, cozinha, café, cabin crew) | 176 | 10 | 156 |
-| Finanças | 167 | 73 | 42 |
-| Cuidados e saúde | 142 | 44 | 36 |
-| Marketing | 99 | 31 | 19 |
-| Construção | 97 | 40 | 52 |
-| Escritório | 96 | 43 | 34 |
-| Indústria | 95 | 41 | 29 |
-| Suporte ao cliente | 74 | 28 | 7 |
+| Tecnologia | 725 | 312 | 330 |
+| Gestão | 365 | 129 | 202 |
+| Vendas | 296 | 136 | 88 |
+| Hotelaria (barista, cozinha, café, cabin crew) | 175 | 9 | 160 |
+| Finanças | 167 | 73 | 77 |
+| Cuidados e saúde | 142 | 44 | 37 |
+| Marketing | 98 | 30 | 58 |
+| Construção | 98 | 40 | 54 |
+| Escritório | 93 | 41 | 44 |
+| Indústria | 94 | 40 | 45 |
+| Suporte ao cliente | 74 | 28 | 28 |
 | Logística | 74 | 17 | 53 |
-| Varejo | 67 | 23 | 40 |
+| Varejo | 68 | 24 | 42 |
 | Limpeza | 36 | 1 | 32 |
 | Segurança | 10 | 5 | 5 |
-| Outras | 254 | 80 | 77 |
-| **Total** | **2.771** | **1.014 (37%)** | **892 (32%)** |
+| Outras | 254 | 80 | 116 |
+| **Total** | **2.769** | **1.009 (36%)** | **1.371 (50%)** |
 
 No feed de 23/12 antes da limpeza (1.065 vagas de formulário), o perfil de exemplo (Stamp 1G, Dublin) deixava 431 prontas depois de 2 toques ("Confirmar todas" + autorizar o aviso de privacidade). Sem essas respostas, nenhuma vai.
 
@@ -272,7 +272,7 @@ Em ordem de risco. Nada disso se resolve com código.
 2. **Quem opera o serviço.** `LEGAL_NAME`, `LEGAL_ADDRESS` e `CONTACT_EMAIL` estão vazios no site público e no servidor. A privacidade precisa dizer quem é o responsável pelos dados (GDPR, art. 13). Enquanto estiverem vazios, a página inicial não mostra preço e as páginas legais avisam que é demonstração; sem contato, o botão "Pedir reembolso" também não aparece. Confirmar também a forma jurídica (sole trader ou empresa) e se o seu visto permite vender o serviço.
 3. **Advogado revisa termos e privacidade.** Pontos principais: o envio automático de candidaturas em nome da pessoa, a "garantia de resposta" com reembolso e o que acontece se uma empresa reclamar. Rever também o aviso de demonstração e a frase "Grátis durante o lançamento" antes de trocar para pago.
 4. **Piloto real antes de abrir.** De 10 a 20 pessoas que aceitem participar, metade de hotelaria e varejo, metade de escritório. Medir quantas respostas as empresas dão. O formulário do Greenhouse tem um reCAPTCHA invisível: a página de confirmação aparece, mas só o retorno das empresas mostra se a candidatura foi lida. Nunca publicar depoimento ou número que não venha desse piloto.
-5. **Piloto do modo "preenchida para você" (SmartRecruiters e Ashby).** Já está ligado: a extensão preenche e anexa, e a pessoa confere e clica em Enviar. São 892 vagas SmartRecruiters (quase toda a hotelaria e o varejo) e 476 Ashby. Os dois só foram testados com formulários simulados, montados a partir do HTML real lido pela sonda. Ler os termos das duas plataformas e testar com 3 a 5 vagas reais de cada uma antes de divulgar. O texto diz "preenchida para você", nunca "enviada", até a página de confirmação aparecer.
+5. **Piloto do modo "preenchida para você" (SmartRecruiters e Ashby).** Já está ligado: a extensão preenche e anexa, e a pessoa confere e clica em Enviar. São 1.371 vagas no feed de 24/12, SmartRecruiters (quase toda a hotelaria e o varejo) e Ashby. Os dois só foram testados com formulários simulados, montados a partir do HTML real lido pela sonda. Ler os termos das duas plataformas e testar com 3 a 5 vagas reais de cada uma antes de divulgar. O texto diz "preenchida para você", nunca "enviada", até a página de confirmação aparecer.
 6. **Stripe em modo live.** Os três Payment Links dos passes (`PASSES`), o webhook (`STRIPE_WEBHOOK_SECRET`) e um teste de compra e de reembolso com cartão real.
 7. **E-mail.** `SMTP_URL` e `MAIL_FROM` num domínio seu com SPF, DKIM e DMARC. Para ler as respostas das empresas: `INBOUND_DOMAIN` e `INBOUND_SECRET` no provedor (Postmark, Mailgun…).
 8. **Backup do banco.** O snapshot do disco do Render fica no mesmo lugar que o banco. Fazer uma cópia diária de `jobpilot.db` para outro lugar (outro provedor ou um bucket) e testar uma restauração pelo menos uma vez.
