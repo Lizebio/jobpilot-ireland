@@ -79,7 +79,7 @@ export function guiaHtml({ visa = "" } = {}) {
     const items = s.items.filter((x) => !x.visa || s.id !== "stamps" || x !== mine);
     return `<section class="card guia-sec" id="guia-${s.id}"><h2>${icon(s.ic)} ${esc(s.t)}</h2>${items.map(item).join("")}</section>`;
   };
-  return `<div class="pagehead"><div><span class="eyebrow">Guia Irlanda</span><h1 style="margin-top:6px">O básico para trabalhar na Irlanda.</h1>
+  return `<div class="pagehead"><div><span class="eyebrow">Guia Irlanda</span><h1 class="mt-6">O básico para trabalhar na Irlanda.</h1>
       <p class="sub">Resumo em português, com o link oficial de cada assunto. Não é orientação jurídica. Texto de ${GUIA_DATA}: regras e valores mudam, confira sempre na fonte.</p></div></div>
     ${mine ? `<section class="card gold guia-sec" id="guia-seu"><span class="eyebrow">O seu caso</span>${item(mine)}</section>` : ""}
     <nav class="chiprow guia-nav" aria-label="Assuntos">${GUIA.map((s) => `<button type="button" class="chipbtn" data-guia="${s.id}">${esc(s.t)}</button>`).join("")}</nav>

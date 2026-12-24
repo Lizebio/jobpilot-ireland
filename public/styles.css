@@ -994,3 +994,88 @@ input.autofill { background: var(--gold-soft); }
   input[type="range"] { height: 44px; }
 }
 
+
+/* ---------- Utilitários (etapa B): substituem os style="" do app. !important para valer como o style fazia.
+   Um valor por classe; prefira os componentes acima e os tokens --s*. w-0 sem !important: a barra de progresso cresce via JS. ---------- */
+.m-0 { margin: 0 !important; }
+.mx-0 { margin-left: 0 !important; margin-right: 0 !important; }
+.mx-4 { margin-left: 4px !important; margin-right: 4px !important; }
+.mx-auto { margin-left: auto !important; margin-right: auto !important; }
+.my-12 { margin-top: 12px !important; margin-bottom: 12px !important; }
+.my-4 { margin-top: 4px !important; margin-bottom: 4px !important; }
+.my-6 { margin-top: 6px !important; margin-bottom: 6px !important; }
+.p-0 { padding: 0 !important; }
+.px-0 { padding-left: 0 !important; padding-right: 0 !important; }
+.px-10 { padding-left: 10px !important; padding-right: 10px !important; }
+.px-12 { padding-left: 12px !important; padding-right: 12px !important; }
+.px-14 { padding-left: 14px !important; padding-right: 14px !important; }
+.px-16 { padding-left: 16px !important; padding-right: 16px !important; }
+.px-2 { padding-left: 2px !important; padding-right: 2px !important; }
+.py-10 { padding-top: 10px !important; padding-bottom: 10px !important; }
+.py-12 { padding-top: 12px !important; padding-bottom: 12px !important; }
+.py-14 { padding-top: 14px !important; padding-bottom: 14px !important; }
+.py-6 { padding-top: 6px !important; padding-bottom: 6px !important; }
+.py-7 { padding-top: 7px !important; padding-bottom: 7px !important; }
+.ai-end { align-items: end !important; }
+.b-0 { border: 0 !important; }
+.bt-line { border-top: 1px solid var(--line) !important; }
+.c-bad { color: var(--bad) !important; }
+.flex-1 { flex: 1 !important; }
+.flex-2 { flex: 2 !important; }
+.fs-2xl { font-size: var(--t-2xl) !important; }
+.fs-hero { font-size: 36px !important; }
+.fs-xl { font-size: var(--t-xl) !important; }
+.fw-400 { font-weight: 400 !important; }
+.fw-600 { font-weight: 600 !important; }
+.gap-6 { gap: 6px !important; }
+.gap-8 { gap: 8px !important; }
+.h-44 { height: 44px !important; }
+.jc-center { justify-content: center !important; }
+.maxw-150 { max-width: 150px !important; }
+.mb-0 { margin-bottom: 0 !important; }
+.mb-10 { margin-bottom: 10px !important; }
+.mb-12 { margin-bottom: 12px !important; }
+.mb-14 { margin-bottom: 14px !important; }
+.mb-16 { margin-bottom: 16px !important; }
+.mb-2 { margin-bottom: 2px !important; }
+.mb-26 { margin-bottom: 26px !important; }
+.mb-4 { margin-bottom: 4px !important; }
+.mb-6 { margin-bottom: 6px !important; }
+.mb-8 { margin-bottom: 8px !important; }
+.minh-line { min-height: 1.2em !important; }
+.minw-0 { min-width: 0 !important; }
+.minw-160 { min-width: 160px !important; }
+.minw-180 { min-width: 180px !important; }
+.minw-200 { min-width: 200px !important; }
+.minw-220 { min-width: 220px !important; }
+.ml-auto { margin-left: auto !important; }
+.mono { font-family: var(--mono) !important; }
+.mt-0 { margin-top: 0 !important; }
+.mt-10 { margin-top: 10px !important; }
+.mt-12 { margin-top: 12px !important; }
+.mt-14 { margin-top: 14px !important; }
+.mt-16 { margin-top: 16px !important; }
+.mt-18 { margin-top: 18px !important; }
+.mt-2 { margin-top: 2px !important; }
+.mt-22 { margin-top: 22px !important; }
+.mt-26 { margin-top: 26px !important; }
+.mt-28 { margin-top: 28px !important; }
+.mt-4 { margin-top: 4px !important; }
+.mt-6 { margin-top: 6px !important; }
+.mt-8 { margin-top: 8px !important; }
+.mt-n4 { margin-top: -4px !important; }
+.nowrap { flex-wrap: nowrap !important; }
+.ox-auto { overflow-x: auto !important; }
+.pl-18 { padding-left: 18px !important; }
+.pl-20 { padding-left: 20px !important; }
+.pointer { cursor: pointer !important; }
+.pt-16 { padding-top: 16px !important; }
+.w-0 { width: 0%; }
+.w-100 { width: 100% !important; }
+.w-40 { width: 40% !important; }
+.w-45 { width: 45% !important; }
+.w-60 { width: 60% !important; }
+.w-70 { width: 70% !important; }
+.w-auto { width: auto !important; }
+.wrap { flex-wrap: wrap !important; }
+.prices.prices-one { grid-template-columns: minmax(0, 440px); }

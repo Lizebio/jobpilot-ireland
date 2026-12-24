@@ -48,11 +48,11 @@ export async function ptDraftsPanel(host, { onChange, D } = {}) {
       <textarea id="ptd-${i}" lang="en-GB" rows="2" readonly placeholder="Escreva em inglês">${esc(d.en || "")}</textarea>
       ${d.en == null ? `<p class="tiny ptd-warn">Não deu para traduzir com segurança. Escreva você, só com o que é verdade.</p>` : d.confidence < 0.8 ? `<p class="tiny ptd-warn">Confira antes de aceitar.</p>` : ""}
       ${d.unknown?.length ? `<p class="tiny ptd-warn">Ficou sem tradução: ${d.unknown.map(esc).join(", ")}. Complete você.</p>` : ""}
-      <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="btn sm primary" data-ptok>${icon("check")} Aceitar</button><button type="button" class="btn sm" data-ptedit>${icon("edit")} Editar</button><button type="button" class="btn sm ghost danger" data-ptout title="Tira este ponto do seu perfil">Deixar de fora</button></div>
+      <div class="row gap-6 mt-8"><button type="button" class="btn sm primary" data-ptok>${icon("check")} Aceitar</button><button type="button" class="btn sm" data-ptedit>${icon("edit")} Editar</button><button type="button" class="btn sm ghost danger" data-ptout title="Tira este ponto do seu perfil">Deixar de fora</button></div>
     </li>`;
   host.innerHTML = `<div class="ptdrafts card" role="region" aria-label="Rascunho em inglês">
-    <h3 style="margin:0 0 4px">${pl(drafts.length, "ponto em português", "pontos em português")}</h3>
-    <p class="small muted" style="margin:0 0 12px">Fizemos um rascunho em inglês de cada um, sem acrescentar nada. Confira, ajuste se precisar e aceite. Só o que você aceitar entra no CV.</p>
+    <h3 class="mx-0 mt-0 mb-4">${pl(drafts.length, "ponto em português", "pontos em português")}</h3>
+    <p class="small muted mx-0 mt-0 mb-12">Fizemos um rascunho em inglês de cada um, sem acrescentar nada. Confira, ajuste se precisar e aceite. Só o que você aceitar entra no CV.</p>
     ${drafts.filter((d) => d.en).length > 1 ? `<div class="row ptd-all"><button type="button" class="btn sm" data-ptall>${icon("check")} Aceitar todos os rascunhos</button></div>` : ""}
     <ol class="ptd-list">${drafts.map(item).join("")}</ol><p class="small" id="ptd-end" hidden></p></div>`;
   const left = () => host.querySelectorAll(".ptd:not(.done)").length;

@@ -58,7 +58,7 @@ export function prefsCardHtml(owner, { esc, icon }) {
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   const line = (r) => `<li>Vagas ${esc(r.label)}: ${r.up ? `salvou ou enviou ${r.up}` : ""}${r.up && r.down ? ", " : ""}${r.down ? `"Não quero" ${r.down}` : ""}</li>`;
   return `<div class="card"><h3>${icon("bulb")} O que a ordem das vagas aprendeu</h3>
-    <p class="muted" style="margin-top:0">${hidden || rows.length ? `${n(hidden, "vaga escondida", "vagas escondidas")}.${rows.length ? " Isso muda a ordem em no máximo 8 pontos:" : " Ainda não muda a ordem: precisa de 2 sinais parecidos."}` : "Nada ainda. Quando você salva, envia ou marca “Não quero”, a ordem das vagas se ajusta aos poucos."}</p>
+    <p class="muted mt-0">${hidden || rows.length ? `${n(hidden, "vaga escondida", "vagas escondidas")}.${rows.length ? " Isso muda a ordem em no máximo 8 pontos:" : " Ainda não muda a ordem: precisa de 2 sinais parecidos."}` : "Nada ainda. Quando você salva, envia ou marca “Não quero”, a ordem das vagas se ajusta aos poucos."}</p>
     ${rows.length ? `<ul class="small">${rows.slice(0, 6).map(line).join("")}</ul>` : ""}
     ${hidden || rows.length ? `<button class="btn" id="prefs-reset">${icon("refresh")} Esquecer preferências</button>` : ""}</div>`;
 }

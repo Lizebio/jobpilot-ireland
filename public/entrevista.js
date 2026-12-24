@@ -60,7 +60,7 @@ function mountMails(box, ctx, list) {
       <label for="iv-ms">Assunto</label><input id="iv-ms" value="${esc(c.subject)}">
       <label for="iv-mb">E-mail <span class="opt">(em inglês, pronto para mandar)</span></label><textarea id="iv-mb" rows="11">${esc(c.body)}</textarea>
       <p class="small iv-gapnote" ${n ? "" : "hidden"}>${icon("edit")} Complete o que está entre [colchetes] antes de mandar.</p>
-      <div class="row" style="margin-top:10px"><button type="button" class="btn" id="iv-mcopy">${icon("copy")} Copiar</button><a class="btn" id="iv-mopen" href="#">${icon("mail")} Abrir no e-mail</a>
+      <div class="row mt-10"><button type="button" class="btn" id="iv-mcopy">${icon("copy")} Copiar</button><a class="btn" id="iv-mopen" href="#">${icon("mail")} Abrir no e-mail</a>
         ${m.id === "thanks" ? `<span class="tiny muted">Mande até 24 horas depois da entrevista.</span>` : m.id === "chase" ? `<span class="tiny muted">Uma semana depois, se não tiver resposta.</span>` : ""}</div>`;
     const sub = $("#iv-ms", box), body = $("#iv-mb", box), open = $("#iv-mopen", box);
     const link = () => (open.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(sub.value)}&body=${encodeURIComponent(body.value)}`);
@@ -90,8 +90,8 @@ export function mountPrep(el, ctx) {
       <div><label for="iv-date">Quando</label><input id="iv-date" type="datetime-local" value="${esc(iv.when ? localInput(iv.when) : "")}"></div>
       <div><label for="iv-kind">Como</label><select id="iv-kind">${[["in_person", "Presencial"], ["video", "Por vídeo"], ["phone", "Por telefone"]].map(([v, l]) => `<option value="${v}" ${iv.kind === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div><label for="iv-who">Com quem <span class="opt">(opcional)</span></label><input id="iv-who" autocomplete="off" placeholder="Ex.: Sarah Byrne" value="${esc(iv.who || "")}"></div></div>
-      <div class="row" style="margin-top:10px"><span id="iv-cd">${when()}</span><span class="spacer"></span><button type="button" class="btn sm" id="iv-ics" ${iv.when ? "" : "hidden"}>${icon("calendar")} Pôr no calendário</button></div></div>
-    <div class="row iv-prog"><div style="flex:1;min-width:200px"><b id="iv-ready">${ready()} de ${all.length}</b> respostas prontas
+      <div class="row mt-10"><span id="iv-cd">${when()}</span><span class="spacer"></span><button type="button" class="btn sm" id="iv-ics" ${iv.when ? "" : "hidden"}>${icon("calendar")} Pôr no calendário</button></div></div>
+    <div class="row iv-prog"><div class="flex-1 minw-200"><b id="iv-ready">${ready()} de ${all.length}</b> respostas prontas
       <div class="iv-bar" aria-hidden="true"><i style="width:${Math.round((ready() / all.length) * 100)}%"></i></div></div>
       <button type="button" class="btn primary" id="iv-train">${icon("mic")} Treinar em voz alta</button></div>
     <p class="small muted">Perguntas comuns em ${esc(kit.area)} e desta vaga. Os rascunhos em inglês usam só o que está no seu perfil. O que está entre <mark>[colchetes]</mark> só você sabe: complete com fatos reais. Fica salvo aqui.</p>
@@ -147,7 +147,7 @@ function train(el, ctx, all, text) {
     el.innerHTML = `<div class="iv iv-train" aria-live="polite"><div class="row"><span class="eyebrow">Pergunta ${i + 1} de ${all.length}</span><span class="spacer"></span><button type="button" class="btn ghost sm" id="iv-tx">Sair do treino</button></div>
       <p class="iv-tq" lang="en">${esc(q.en)}</p><p class="small muted">Responda em voz alta, em inglês, antes de olhar. Tente ficar entre 1 e 2 minutos.</p>
       ${shown ? `<div class="card flat iv-ta" lang="en">${marked(text(q)) || "<span class=muted>Sem rascunho. Responda com um exemplo real.</span>"}</div>` : ""}
-      <div class="row" style="margin-top:12px">${i ? `<button type="button" class="btn" id="iv-tp">${icon("back")} Anterior</button>` : ""}<span class="spacer"></span>
+      <div class="row mt-12">${i ? `<button type="button" class="btn" id="iv-tp">${icon("back")} Anterior</button>` : ""}<span class="spacer"></span>
         ${shown ? "" : `<button type="button" class="btn" id="iv-ts">${icon("eye")} Ver minha resposta</button>`}
         ${i < all.length - 1 ? `<button type="button" class="btn primary" id="iv-tn">Próxima ${icon("arrow")}</button>` : `<button type="button" class="btn primary" id="iv-tx2">${icon("check")} Terminei</button>`}</div></div>`;
     $("#iv-tx", el).onclick = back;
@@ -170,7 +170,7 @@ export function mountOffer(el, ctx) {
   const o = iv.offer, visa = profile?.ireland?.visaStatus || "", group = groupOf(j || {});
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${String(v) === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   el.innerHTML = `<div class="iv">
-    <p class="small muted" style="margin-top:0">Antes de aceitar, confira o que a lei da Irlanda garante. Cada item tem a fonte oficial. Nada aqui sai do seu aparelho.</p>
+    <p class="small muted mt-0">Antes de aceitar, confira o que a lei da Irlanda garante. Cada item tem a fonte oficial. Nada aqui sai do seu aparelho.</p>
     <div class="grid g3 iv-of">
       <div><label for="of-amt">Valor oferecido (€)</label><input id="of-amt" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(o.amount)}"></div>
       <div><label for="of-unit">Por</label>${sel("of-unit", [["hour", "hora"], ["week", "semana"], ["month", "mês"], ["year", "ano (bruto)"]], o.unit)}</div>
@@ -200,7 +200,7 @@ export async function followUp(box, ctx) {
   await ctx.api(`/api/applications/${a.id}/followup`, { method: "POST" });
   const f = applicationFollowUp(profile || {}, j || {}, a);
   box.innerHTML = `<label for="fus">Assunto</label><input id="fus" value="${esc(f.subject)}"><label for="fub">E-mail <span class="opt">(responda o e-mail da candidatura ou envie ao recrutador)</span></label><textarea id="fub" rows="10">${esc(f.body)}</textarea>
-    <div class="row" style="margin-top:10px"><button type="button" class="btn" id="fucopy">${icon("copy")} Copiar</button><a class="btn" id="fuopen" href="#">${icon("mail")} Abrir no e-mail</a><span class="spacer"></span><button type="button" class="btn primary" id="fusent">${icon("check")} Marquei que enviei</button></div>`;
+    <div class="row mt-10"><button type="button" class="btn" id="fucopy">${icon("copy")} Copiar</button><a class="btn" id="fuopen" href="#">${icon("mail")} Abrir no e-mail</a><span class="spacer"></span><button type="button" class="btn primary" id="fusent">${icon("check")} Marquei que enviei</button></div>`;
   const s = $("#fus", box), b = $("#fub", box), open = $("#fuopen", box);
   const link = () => (open.href = `mailto:${encodeURIComponent(j?.apply_email || "")}?subject=${encodeURIComponent(s.value)}&body=${encodeURIComponent(b.value)}`);
   link(); s.oninput = link; b.oninput = link;

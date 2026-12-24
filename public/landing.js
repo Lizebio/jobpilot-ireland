@@ -94,7 +94,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
     <div class="ts-demo" aria-hidden="true">
       <div class="ts-head"><b>Fila do dia</b><span class="tag">Exemplo</span></div>
       ${[["Customer Support Specialist", "Empresa Exemplo Ltd", 92, "pronta"], ["Operations Coordinator", "Modelo & Co. (fictícia)", 86, "você confere"], ["Data Analyst", "Demo Medtech (fictícia)", 81, "na fila"]].map(([t, c, n, st]) => `<div class="ap-row"><span class="ring-mini sm">${n}</span><span><b>${t}</b><small>${esc(c)}</small></span><span class="tag ${st === "pronta" ? "ok" : ""}">${st === "pronta" ? icon("check") : icon("clock")} ${st}</span></div>`).join("")}
-      <p class="tiny muted" style="margin:10px 0 0">Ilustração com empresas fictícias. Nenhuma candidatura real aparece aqui.</p>
+      <p class="tiny muted mx-0 mt-10 mb-0">Ilustração com empresas fictícias. Nenhuma candidatura real aparece aqui.</p>
     </div></section>
 
   <section class="lp-sec" id="recursos"><span class="eyebrow">O que vem junto</span><h2 class="lp-h2">O resto da busca de emprego, num lugar só.</h2>
@@ -120,7 +120,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
         <button class="btn primary block lg" data-go="start">Testar grátis primeiro</button></div>
     </div>
     <p class="muted small center">Pagamento seguro pelo Stripe. Quando o passe acaba, a conta volta ao grátis e nada é apagado. <a href="terms.html">Regras de reembolso</a>.</p></section>` : `<section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2">Grátis durante o lançamento.</h2>
-    <div class="prices" style="grid-template-columns:minmax(0,440px)">
+    <div class="prices prices-one">
       <div class="price pro"><span class="free-badge">Grátis no lançamento</span><div class="amount">€0</div><p class="muted">Sem cartão e sem cadastro de pagamento</p>
         <ul>${["Perfil, busca de vagas e quadro de candidaturas", "<b>CV e carta sob medida</b> para cada vaga, sem limite", "<b>Envio automático</b> nas vagas de formulário Greenhouse e Workable, no computador com a extensão", "Treino de entrevista e follow-up em todas", "Piloto automático que busca vagas todo dia"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Começar grátis</button></div>
@@ -130,7 +130,7 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
   <section class="lp-sec faq" id="duvidas"><span class="eyebrow">Dúvidas</span><h2 class="lp-h2">Perguntas frequentes</h2>
     ${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</section>
 
-  <section class="final"><h2>Seu próximo emprego na Irlanda começa com um CV bem feito.</h2><p>Solte o CV e veja, em segundos, as vagas que combinam com você.</p><div class="row" style="justify-content:center"><button class="btn primary lg" data-pick>${icon("upload")} Escolher meu CV</button>${cta.replace("btn primary lg", "btn lg")}</div></section>
+  <section class="final"><h2>Seu próximo emprego na Irlanda começa com um CV bem feito.</h2><p>Solte o CV e veja, em segundos, as vagas que combinam com você.</p><div class="row jc-center"><button class="btn primary lg" data-pick>${icon("upload")} Escolher meu CV</button>${cta.replace("btn primary lg", "btn lg")}</div></section>
 
   <footer class="lp-foot"><a class="brand" href="#">${brandLockup()}</a>
     <span class="spacer"></span><a href="terms.html">${sell ? "Termos e reembolso" : "Termos"}</a><a href="privacy.html">Privacidade</a>${contactEmail ? `<a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a>` : ""}<span class="muted">© ${new Date().getFullYear()} StampWise</span></footer>

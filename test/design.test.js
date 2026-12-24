@@ -2,17 +2,25 @@
 // Se um teste daqui falhar: use uma classe e os tokens de public/styles.css em vez de style="" ou font-size solto.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
-const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+// Telas do app: app.js e os módulos de tela (vale também depois de dividir o app.js). sw.js fica de fora: a página offline não usa o styles.css.
+const PUB = new URL("../public/", import.meta.url);
+const screens = readdirSync(PUB).filter((f) => f.endsWith(".js") && f !== "sw.js").map((f) => [f, readFileSync(new URL(f, PUB), "utf8")]);
 
-// Base medida em 24/12/2026. Baixou? Atualize o número para baixo.
-const BASE = { inlineStyles: 218, offScaleFonts: 3 };
+// Base medida em 24/12/2026, depois da etapa B (style="" estáticos viraram classes). Baixou? Atualize para baixo.
+// Os que restam têm valor calculado (largura da barra, cor do status) e precisam ficar no style.
+const BASE = { inlineStyles: 14, offScaleFonts: 4 };
 
-test("app.js não ganha style=\"\" novo", () => {
-  const n = (app.match(/style="/g) || []).length;
-  assert.ok(n <= BASE.inlineStyles, `app.js tem ${n} style="" (base ${BASE.inlineStyles}). Use uma classe em styles.css.`);
+test("nenhum style=\"\" com valor fixo nas telas", () => {
+  const fixed = screens.flatMap(([f, s]) => (s.match(/style="[^"$]*"/g) || []).map((m) => `${f}: ${m}`));
+  assert.deepEqual(fixed, [], "use uma classe (componente ou utilitário de public/styles.css) em vez de style fixo");
+});
+
+test("style=\"\" com valor calculado não aumenta", () => {
+  const n = screens.reduce((t, [, s]) => t + (s.match(/style="/g) || []).length, 0);
+  assert.ok(n <= BASE.inlineStyles, `as telas têm ${n} style="" (base ${BASE.inlineStyles}). Use uma classe em styles.css.`);
 });
 
 test("styles.css não ganha font-size fora da escala", () => {

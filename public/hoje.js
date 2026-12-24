@@ -182,7 +182,7 @@ export function createHoje(ctx) {
         const list = d.pick.filter((j) => picked.has(j.id));
         await busy(b, async () => {
           const run = el.querySelector("#hj-run");
-          run.innerHTML = `<div class="tprog"><div class="row"><b>Preparando CV e carta</b><span class="spacer"></span><span class="muted small"><b id="hj-done">0</b> de ${list.length}</span></div><div class="meter big"><i id="hj-bar" style="width:0%"></i></div></div>`;
+          run.innerHTML = `<div class="tprog"><div class="row"><b>Preparando CV e carta</b><span class="spacer"></span><span class="muted small"><b id="hj-done">0</b> de ${list.length}</span></div><div class="meter big"><i id="hj-bar" class="w-0"></i></div></div>`;
           const made = await H.prepare(list, (i, n) => { const x = el.querySelector("#hj-done"); if (x) x.textContent = i; const bar = el.querySelector("#hj-bar"); if (bar) bar.style.width = (i / n) * 100 + "%"; });
           if (!made.length) { run.innerHTML = ""; return ctx.showUpgrade?.("Os créditos grátis acabaram. Com o Pro o StampWise prepara todas."); }
           if (made.length < list.length) toast(`${pl(made.length, "pronta", "prontas")} de ${list.length}. Os créditos grátis acabaram.`);
