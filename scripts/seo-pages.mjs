@@ -133,7 +133,7 @@ export function seoPages(jobs = [], { base = "https://lizebio.github.io/jobpilot
     const combos = CITIES.slice(0, COMBO_CITIES).map((c) => [c, list.filter((j) => inCity(c, j))]);
     pages.push(listPage({ path: `vagas/${a.slug}.html`, base, meta, list, q: a.q,
       title: `Vagas de ${a.name} na Irlanda | StampWise`, h1: `Vagas de ${a.name} na Irlanda`,
-      lead: "Direto das páginas de carreira das empresas, atualizadas todo dia. Para cada vaga, o StampWise prepara um CV e uma carta em inglês, em português e grátis.",
+      lead: "Direto das páginas de carreira das empresas, atualizadas todo dia. Para cada vaga, o StampWise prepara um CV e uma carta em inglês. O app é em português e grátis.",
       desc: `${list.length ? pl(list.length, "vaga", "vagas") : "Vagas"} de ${a.name} na Irlanda em ${when}, direto dos sites das empresas. CV e carta em inglês para cada vaga, grátis e em português.`,
       crumbs: [root, hub, [a.name[0].toUpperCase() + a.name.slice(1), `vagas/${a.slug}.html`]],
       share: `Vagas de ${a.name} na Irlanda, atualizadas todo dia, com CV em inglês grátis:`,
