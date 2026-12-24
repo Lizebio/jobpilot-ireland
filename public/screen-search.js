@@ -105,7 +105,10 @@ function addManual(kind, { track = false } = {}) {
   $("#md").addEventListener("input", () => {
     const ls = $("#md").value.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3);
     if (!ls.length || ls[0].length > 70 || /[.!?]$/.test(ls[0])) return;
-    const loc = ls.find((l, i) => i && l.length <= 60 && /\b(ireland|dublin|cork|galway|limerick|waterford|kilkenny|remote|hybrid|county|co\.)/i.test(l));
+    const PLACE = /\b(ireland|dublin|cork|galway|limerick|waterford|kilkenny|remote|hybrid|county|co\.)/i;
+    // "Zendesk Ireland" é empresa; "Dublin", "Dublin 2, Ireland" e "Hybrid - Cork" são local: vale mais a linha que começa pelo lugar.
+    const locs = ls.filter((l, i) => i && l.length <= 60 && PLACE.test(l));
+    const loc = locs.find((l) => PLACE.test(l.split(/[\s,·|-]+/)[0] + " ")) || locs[0];
     const co = ls.slice(1).find((l) => l !== loc && l.length <= 50 && !/[.!?:]$/.test(l));
     [["#mt", ls[0]], ["#mc", co], ["#ml", loc]].forEach(([id, v]) => { if (v && !$(id).value.trim()) { $(id).value = v; $(id).classList.add("autofill"); } });
   });

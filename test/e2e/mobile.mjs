@@ -11,6 +11,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { ROOT, FIX, TMP, cleanup, reporter, openBrowser, startApp } from "./lib.mjs";
+const { STRINGS: { shareFailed: SHARE_FAILED } } = await import("../../public/share.js");
 
 const R = reporter("Celular e PWA (Compartilhar, Abrir com, Levar para o computador)");
 const PREFIX = "/jobpilot-ireland/";
@@ -89,8 +90,10 @@ async function inbox(base, label, { navForm = true } = {}) {
 
     // Guardado antes do login ("Abrir com" sem conta): sobrevive a recarregar.
     await inPage(pg, 'await m.keep(new File(["%PDF-1.4"], "cv.pdf", { type: "application/pdf" })); return true;');
-    await pg.reload();
+    // Recarrega numa página do site sem o app (privacy.html): o app, ao abrir, lê a caixa e esvaziaria antes da conferência.
+    await pg.goto(new URL("privacy.html", base).href);
     const kept = await take(pg);
+    await pg.goto(base);
     R.check(kept?.name === "cv.pdf" && kept.source === "open", "keep(): o arquivo espera o cadastro (sobrevive a recarregar)", "mobile");
 
     if (navForm) {
@@ -104,7 +107,8 @@ async function inbox(base, label, { navForm = true } = {}) {
       await Promise.all([pg.waitForURL(/inbox=1/), pg.evaluate(() => document.getElementById("__share").submit())]);
       const u = new URL(pg.url());
       R.check(u.pathname === new URL(base).pathname && u.hash === "#/start", `formulário: abre o app em ${u.pathname}${u.search}${u.hash}`, "mobile");
-      await pg.waitForTimeout(1500);
+      // O app lê a caixa ao abrir e tira ?inbox= da URL (share.js › clearInboxParam): espera isso, não um tempo fixo.
+      await pg.waitForFunction(() => !new URLSearchParams(location.search).has("inbox"), null, { timeout: 15000 }).catch(() => {});
       const wired = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8").includes("takeInbox");
       const left = await hasInbox(pg);
       if (wired) R.check(true, `o app leu a caixa ao abrir (${left ? "espera o cadastro" : "já consumiu"})`, "ux");
@@ -113,8 +117,16 @@ async function inbox(base, label, { navForm = true } = {}) {
 
       // Sem arquivo e sem texto: ?inbox=fail. GET em share-target: volta ao início.
       await pg.evaluate(() => { const f = Object.assign(document.createElement("form"), { method: "post", enctype: "multipart/form-data", action: "share-target", id: "__empty" }); f.innerHTML = '<input type="hidden" name="title" value="">'; document.body.append(f); });
+      // O app lê ?inbox=fail ao abrir, avisa e tira o parâmetro da URL (share.js › clearInboxParam). Confere o aviso, não a URL:
+      // todo texto que passa pelo #toast fica anotado desde o início da página.
+      await pg.addInitScript(() => {
+        const seen = (window.__toasts = []);
+        new MutationObserver(() => { const t = document.getElementById("toast")?.textContent; if (t && seen.at(-1) !== t) seen.push(t); })
+          .observe(document, { subtree: true, childList: true, characterData: true });
+      });
       await Promise.all([pg.waitForURL(/inbox=fail/), pg.evaluate(() => document.getElementById("__empty").submit())]);
-      R.check(await inPage(pg, "return m.inboxFailed();"), "compartilhar vazio: o app sabe que não chegou (?inbox=fail)", "mobile");
+      const warned = await pg.waitForFunction((msg) => (window.__toasts || []).some((t) => t.includes(msg)), SHARE_FAILED, { timeout: 15000 }).then(() => true, () => false);
+      R.check(warned, "compartilhar vazio: o app sabe que não chegou (?inbox=fail) e avisa", "mobile");
       await pg.goto(base + "share-target");
       R.check(new URL(pg.url()).pathname === new URL(base).pathname && !/share-target/.test(pg.url()), `abrir share-target direto volta para o app (${pg.url()})`, "mobile");
     }

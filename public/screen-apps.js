@@ -46,11 +46,13 @@ async function viewPipeline(openId) {
   const apps = await api("/api/applications");
   const of = (s) => apps.filter((a) => a.status === s || (s === "ready" && a.status === "draft"));
   const inG = (sts) => apps.filter((a) => sts.includes(a.status));
+  // CV bloqueado (rascunho com português) não conta como "pronta para enviar" no aviso do quadro.
+  const toSend = of("ready").filter((a) => !(a.cv_blocked && a.status === "draft"));
   const sent = apps.filter((a) => a.applied_at).length;
   layout("pipeline", `<div class="pagehead"><div><span class="eyebrow">Candidaturas</span><h1 class="mt-6">${apps.length ? `${sent} enviada${sent === 1 ? "" : "s"}, ${apps.filter((a) => ["screening", "interview", "offer"].includes(a.status)).length} em conversa.` : "Seu quadro de candidaturas."}</h1>
       <p class="sub">${apps.length ? `Toque numa candidatura para ver o CV, a carta e o histórico.${MOBILE ? "" : " Dá para arrastar os cartões entre os grupos."}` : "Cada vaga que você preparar aparece aqui, com o CV, a carta e o que aconteceu depois."}</p></div>
     <div class="row"><button class="btn" id="addtrack">${icon("plus")} Registrar candidatura feita por fora</button></div></div>
-  ${of("ready").length ? `<div class="callout gold">${icon("send")}<div>${of("ready").length === 1 ? "Uma candidatura está pronta" : `<b>${of("ready").length}</b> candidaturas estão prontas`} para enviar. Abra, baixe o CV, envie no site da vaga e marque como enviada.</div></div>` : ""}
+  ${toSend.length ? `<div class="callout gold">${icon("send")}<div>${toSend.length === 1 ? "Uma candidatura está pronta" : `<b>${toSend.length}</b> candidaturas estão prontas`} para enviar. Abra, baixe o CV, envie no site da vaga e marque como enviada.</div></div>` : ""}
   ${apps.length ? `<div class="kanban">${BOARD.map(([g, title, sts]) => `<div class="col ${inG(sts).length ? "" : "empty-col"}" data-col="${sts.at(-1) === "ready" ? "ready" : sts[0]}" data-group="${g}"><h4>${title}<span class="n">${inG(sts).length}</span></h4>
     ${inG(sts).map((a) => `<div class="kcard" draggable="true" data-app="${a.id}" tabindex="0" role="button" aria-label="${esc(`${a.title || ""}${a.company ? " · " + a.company : ""}: abrir candidatura`)}">
       <div class="t">${esc(a.title)}</div><div class="c">${esc(a.company || "")}</div>
@@ -70,7 +72,8 @@ async function viewPipeline(openId) {
   });
   [$("#addtrack"), $("#addtrack2")].forEach((b) => b && (b.onclick = () => addManual("job", { track: true })));
   refreshBadge(apps);
-  if (openId) openApplication(+openId);
+  // Candidatura que não existe mais (excluída agora ou link antigo): volta ao quadro em vez de erro solto.
+  if (openId) { if (apps.some((a) => a.id === +openId)) openApplication(+openId); else history.replaceState(null, "", "#/pipeline"); }
 }
 
 async function openApplication(id) {
@@ -89,7 +92,7 @@ async function openApplication(id) {
         <div class="mt-10"><button class="btn primary" id="sendnow">${icon("mail")} Enviar agora</button></div></div></div>`
     : a.send && ["profile", "cap", "dup", "bademail"].includes(a.send.code) && !a.applied_at ? `<div class="callout sendbox">${icon("bulb")}<div>${esc(a.send.reason)}${a.send.code === "profile" ? ` <a href="#/profile">Abrir perfil</a>` : ""}</div></div>` : "";
   openModal(`<div class="mhead">${ring(j.match_score, 58)}<div class="flex-1 minw-0"><h2>${esc(j.title)}</h2><p class="muted mx-0 mt-4 mb-0">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</p></div></div>
-    <div class="row mt-14"><label class="check fw-600">Situação:</label><select id="st" class="w-auto px-12 py-7">${a.status === "draft" ? `<option value="draft" selected>${a.cv_data?.needs_fix ? "CV precisa de você" : STATUS.draft}</option>` : ""}${Object.entries(STATUS).filter(([k]) => k !== "draft").map(([k, l]) => `<option value="${k}" ${a.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <div class="row mt-14"><label class="check fw-600">Situação:</label><select id="st" class="w-auto px-12 py-7">${a.status === "draft" ? `<option value="draft" selected>${a.cv_data?.needs_fix || a.cv_data?.cv_empty ? "CV precisa de você" : STATUS.draft}</option>` : ""}${Object.entries(STATUS).filter(([k]) => k !== "draft").map(([k, l]) => `<option value="${k}" ${a.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       ${a.applied_at ? `<span class="tag ok">${icon("check")} enviada ${ago(a.applied_at)}</span>` : ""}</div>
     ${a.applied_at && !["hired", "withdrawn"].includes(a.status) ? `<div class="resp-quick"><span class="tiny muted">A empresa respondeu?</span>${[["rejected", "Não passei", "x"], ["screening", "Entraram em contato", "mail"], ["interview", "Entrevista", "calendar"], ["offer", "Oferta", "star"], ["hired", "Contratado!", "check"]].filter(([k]) => k !== a.status).map(([k, l, ic]) => `<button class="btn sm ${k === "hired" ? "gold" : "ghost"}" data-resp="${k}">${icon(ic)} ${l}</button>`).join("")}</div>` : ""}
   ${sendBox}

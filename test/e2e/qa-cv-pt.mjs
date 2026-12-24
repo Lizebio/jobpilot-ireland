@@ -28,6 +28,9 @@ try {
   await pg.goto(site.url + "#/pipeline"); await pg.waitForTimeout(2000);
   const pipe = await text(pg, "main");
   R.check(!blocked || !/Pronta para enviar/.test(pipe), `QA-12 Candidaturas: CV bloqueado aparece como “${(pipe.match(/Pronta para enviar|precisa[^.]{0,30}/) || ["?"])[0]}”`, "cv + produto");
+  const apps0 = await localApi(pg, "/api/applications");
+  const onlyBlocked = apps0.every((x) => x.cv_blocked && x.status === "draft");
+  R.check(!onlyBlocked || !/está pronta para enviar|estão prontas para enviar/.test(pipe), `QA-12 aviso do quadro com só CV bloqueado: “${(pipe.match(/[^.]{0,30}prontas? para enviar[^.]{0,10}/) || ["nenhum aviso"])[0]}”`, "qa");
   await pg.goto(site.url + `#/pipeline/${first.id}`); await pg.waitForSelector("#modal select", { timeout: 10000 }).catch(() => {});
   const sel = await pg.$eval("#modal select", (e) => e.options[e.selectedIndex]?.text || "").catch(() => "?");
   R.check(!blocked || !/Pronta para enviar/.test(sel), `QA-12 dentro da candidatura bloqueada, “Situação:” mostra “${sel}”`, "cv + produto");

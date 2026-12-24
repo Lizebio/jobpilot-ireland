@@ -3,6 +3,7 @@
 //  QA-07  perfil vazio não ganha nota alta; a nota é a mesma no assistente, em Meu perfil e no Início
 //  QA-09  "N vagas abertas de <cargo> em <cidade>" conta vagas do cargo, não o teto da busca
 //  QA-10  nenhuma cidade vem marcada sem a pessoa escolher
+//  QA-29  CV quase vazio (perfil sem experiência) não fica "Pronta para enviar": "CV precisa de você" e o próximo passo é o perfil
 // Uso: node test/e2e/qa-semcv.mjs   (QA_FEED=<pasta> usa um feed já baixado)
 import fs from "node:fs";
 import path from "node:path";
@@ -53,6 +54,25 @@ try {
     const real = ix.jobs.filter((j) => j.title.toLowerCase().includes(role) && (j.location || "").toLowerCase().includes(city)).length;
     R.check(+m[1] <= real, `QA-09 passo 3 diz “${m[0]}”; o feed tem ${real} vagas com “${m[2]}” no título em ${m[3]}`, "produto + automacao");
   } else R.check(false, `QA-09 passo 3 sem a contagem esperada: “${step3.slice(0, 160)}”`, "produto");
+
+  // QA-29: João (perfil sem experiência) prepara um CV; a vaga não pode aparecer como pronta.
+  if (empty) {
+    const found = await localApi(pg, "/api/search", { keywords: "Kitchen Porter", location: "Cork" });
+    const job = found.jobs[0];
+    await localApi(pg, `/api/jobs/${job.id}/prepare`, {});
+    const app = (await localApi(pg, "/api/applications")).find((a) => a.job_id === job.id);
+    R.check(app?.status !== "ready" && app?.cv_blocked, `QA-29 CV quase vazio: status “${app?.status}”, cv_blocked ${app?.cv_blocked}`, "produto");
+    await pg.goto(site.url + "#/pipeline"); await pg.waitForTimeout(2000);
+    const pipe = await text(pg, "main");
+    R.check(!/Pronta para enviar/.test(pipe) && /CV precisa de você/.test(pipe), `QA-29 Candidaturas: “${(pipe.match(/Pronta para enviar|CV precisa de você/) || ["?"])[0]}”`, "produto");
+    await pg.goto(site.url + `#/pipeline/${app.id}`); await pg.waitForTimeout(2000);
+    const sel = await pg.$eval("#st", (e) => e.options[e.selectedIndex].textContent).catch(() => "?");
+    R.check(sel === "CV precisa de você", `QA-29 dentro da candidatura, “Situação:” mostra “${sel}”`, "produto");
+    await pg.goto(site.url + "#/dashboard"); await pg.waitForTimeout(2000);
+    const nx = await text(pg, ".card.hero.next");
+    // O próximo passo é o perfil: "Monte seu perfil" (perfil abaixo de 40) ou "Seu CV ainda está quase vazio"; nunca "pronta".
+    R.check(/quase vazio|Monte seu perfil/.test(nx) && !/candidatura pronta|já estão feitos/.test(nx), `QA-29 Início: “${nx.slice(0, 100)}”`, "produto");
+  }
 } catch (e) { R.check(false, `fluxo sem CV: ${e.message.split("\n")[0]}`, "?"); }
 R.check(!b.errs.length, `sem erros no navegador${b.errs.length ? ": " + b.errs.slice(0, 3).join(" · ") : ""}`, "?");
 await b.close(); site.close(); cleanup();

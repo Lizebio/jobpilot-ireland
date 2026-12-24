@@ -814,6 +814,8 @@ function frActs(got) {
     ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
     <a class="btn ghost" id="fr-turbo" href="#/${MOBILE ? "search" : "turbo"}">${icon(MOBILE ? "search" : "bolt")} ${MOBILE ? "Ver as vagas" : "Abrir o Modo Turbo"}</a></div>`;
   const okTerms = () => { if (!$("#fr-terms") || $("#fr-terms").checked) { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; } toast("Marque o aceite dos termos para continuar."); $("#fr-terms").focus(); return false; };
+  // Marcou o aceite aqui: vale já, sem pedir de novo ao baixar o PDF dentro da candidatura.
+  if ($("#fr-terms")) $("#fr-terms").onchange = (e) => (e.target.checked ? localStorage.setItem(TERMS_KEY, new Date().toISOString()) : localStorage.removeItem(TERMS_KEY));
   if ($("#fr-send")) $("#fr-send").onclick = (e) => { if (okTerms()) busy(e.currentTarget, () => sendApp(got.a)); };
   if ($("#fr-open")) $("#fr-open").onclick = () => openApplication(got.a.id);
   if ($("#fr-share")) $("#fr-share").onclick = (e) => { if (okTerms()) busy(e.currentTarget, () => frSharePdf(got.a)); };

@@ -252,7 +252,7 @@ function prepare(jobId) {
   if (!a) { a = { id: nextId(), job_id: j.id, status: "ready", notes: "", applied_at: null, responded_at: null, created_at: now() }; db.applications.push(a); }
   Object.assign(a, { cv_data: cv, cover_letter: letter, ai_mode: "heuristic", updated_at: now() });
   // CV com português não fica "Pronta para enviar" (QA-12): volta a pronta quando gerado de novo sem bloqueio.
-  if (["draft", "ready"].includes(a.status)) a.status = cv?.needs_fix ? "draft" : "ready";
+  if (["draft", "ready"].includes(a.status)) a.status = cv?.needs_fix || cv?.cv_empty ? "draft" : "ready";
   if (cv) j.match_score = Math.round(cv.match_score);
   logEvent(a.id, "prepared", "CV e carta gerados (heurístico)");
   save();
@@ -436,7 +436,7 @@ const routes = [
   ["GET", /^\/api\/applications$/, () => {
     autoGhost();
     return db.applications.map((a) => { const j = db.jobs.find((x) => x.id === a.job_id) || {};
-      return { id: a.id, status: a.status, applied_at: a.applied_at, responded_at: a.responded_at, updated_at: a.updated_at, notes: a.notes, ai_mode: a.ai_mode, cv_blocked: Boolean(a.cv_data?.needs_fix),
+      return { id: a.id, status: a.status, applied_at: a.applied_at, responded_at: a.responded_at, updated_at: a.updated_at, notes: a.notes, ai_mode: a.ai_mode, cv_blocked: Boolean(a.cv_data?.needs_fix || a.cv_data?.cv_empty), cv_block: a.cv_data?.needs_fix ? "pt" : a.cv_data?.cv_empty ? "empty" : null,
         job_id: j.id, title: j.title, company: j.company, location: j.location, url: j.url, source: j.source, kind: j.kind, match_score: j.match_score, salary: j.salary, followup_due: followupDue(a) };
     }).sort((x, y) => (y.updated_at > x.updated_at ? 1 : -1));
   }],

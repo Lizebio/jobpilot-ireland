@@ -536,6 +536,10 @@ export function heuristicTailor(profile, job, ctx = {}) {
     // O mesmo que trava o PDF no portão (src/review.js): pontos de experiência em português (ficaram fora) ou cargo
     // em português impresso no CV. Até a pessoa passar para inglês, a candidatura não fica "pronta" (QA-12).
     needs_fix: ptFound.some((x) => /^experience\.\d+\.(bullets\.\d+|role)$/.test(x)),
+    // CV quase vazio (mesma regra do "cv_structure" de src/review.js): sem trabalho, curso, extras, certificados nem
+    // projetos, ou empregos sem nenhum item. Também não fica "pronta" até a pessoa completar o perfil (QA-29).
+    cv_empty: !["experience", "education", "additional", "certifications", "projects"].some((k) => (cv[k] || []).length)
+      || ((cv.experience || []).length > 0 && !cv.experience.some((e) => (e.bullets || []).length)),
     keywords_matched: m?.keywords_matched || [], keywords_missing: m?.keywords_missing || [], match_score: m?.match_score ?? 0,
     advice, coverage: m?.coverage ?? null, prompts, blockers: [...blockers], changes, family: A?.family || fam || null, claims: check.issues,
   };

@@ -683,7 +683,7 @@ async function generate(uid, j) {
   }
   // CV com português não fica "Pronta para enviar" (QA-12); gerado de novo sem bloqueio, volta a pronta.
   run("UPDATE applications SET cv_data=?, cover_letter=?, ai_mode=?, status=CASE WHEN status IN ('draft','ready') THEN ? ELSE status END, updated_at=datetime('now') WHERE id=?",
-    cv ? JSON.stringify(cv) : null, JSON.stringify({ subject: letter.subject, body: letter.body }), letter.mode, cv?.needs_fix ? "draft" : "ready", a.id);
+    cv ? JSON.stringify(cv) : null, JSON.stringify({ subject: letter.subject, body: letter.body }), letter.mode, cv?.needs_fix || cv?.cv_empty ? "draft" : "ready", a.id);
   if (cv) run("UPDATE jobs SET match_score=? WHERE id=?", Math.round(cv.match_score), j.id);
   logEvent(a.id, "prepared", `CV e carta gerados (${letter.mode === "ai" ? "IA" : "heurístico"})`);
   return appDetail(uid, a.id);
@@ -813,10 +813,10 @@ function autoGhost(uid) {
 app.get("/api/applications", auth, (req, res) => {
   autoGhost(req.uid);
   const rows = all(`SELECT a.id,a.status,a.applied_at,a.responded_at,a.updated_at,a.notes,a.ai_mode,
-                    COALESCE(json_extract(a.cv_data,'$.needs_fix'),0) AS cv_blocked,
+                    COALESCE(json_extract(a.cv_data,'$.needs_fix'),0) AS cv_pt, COALESCE(json_extract(a.cv_data,'$.cv_empty'),0) AS cv_empty,
                     j.id AS job_id,j.title,j.company,j.location,j.url,j.source,j.kind,j.match_score,j.salary
                     FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? ORDER BY a.updated_at DESC`, req.uid);
-  res.json(rows.map((r) => ({ ...r, cv_blocked: Boolean(r.cv_blocked), followup_due: followupDue(r) })));
+  res.json(rows.map(({ cv_pt, cv_empty, ...r }) => ({ ...r, cv_blocked: Boolean(cv_pt || cv_empty), cv_block: cv_pt ? "pt" : cv_empty ? "empty" : null, followup_due: followupDue(r) })));
 });
 // Entrevista e follow-up: Pro, ou candidaturas completas feitas no teste grátis.
 const proFeatureAllowed = (user, d) => isPro(user.email) || Boolean(d.cover_letter);
