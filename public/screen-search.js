@@ -103,7 +103,7 @@ async function viewSearch(kind = "job") {
       if (state.wt?.part || state.wt?.entry) await wtReady();
       $("#ocf")?.classList.toggle("on", !!state.ocOnly); $("#ocf")?.setAttribute("aria-pressed", !!state.ocOnly);
       $$("[data-wt]").forEach((b) => { b.classList.toggle("on", !!state.wt?.[b.dataset.wt]); b.setAttribute("aria-pressed", !!state.wt?.[b.dataset.wt]); });
-      if ($("#results")) rerender(); liveSearch(); go();
+      if ($("#results")) rerender(); liveAgain(); go();
     };
     $(".fsheet").addEventListener("change", (e) => {
       const x = e.target, f = x.dataset.f;
@@ -117,10 +117,12 @@ async function viewSearch(kind = "job") {
     go();
   };
   if (!isF) { if ($("#addlink")) $("#addlink").onclick = addByLink; $("#addman").onclick = () => addManual("job"); }
-  if (!isF) $$("[data-wt]").forEach((b) => (b.onclick = () => { const k = b.dataset.wt; state.wt = { ...state.wt, [k]: !state.wt?.[k] }; b.classList.toggle("on", state.wt[k]); b.setAttribute("aria-pressed", state.wt[k]); wtReady().then(() => { rerender(); liveSearch(); }); }));
-  if (!isF) $("#ocf").onclick = (e) => { state.ocOnly = !state.ocOnly; e.currentTarget.classList.toggle("on", state.ocOnly); e.currentTarget.setAttribute("aria-pressed", state.ocOnly); rerender(); liveSearch(); };
+  if (!isF) $$("[data-wt]").forEach((b) => (b.onclick = () => { const k = b.dataset.wt; state.wt = { ...state.wt, [k]: !state.wt?.[k] }; b.classList.toggle("on", state.wt[k]); b.setAttribute("aria-pressed", state.wt[k]); wtReady().then(() => { rerender(); liveAgain(); }); }));
+  if (!isF) $("#ocf").onclick = (e) => { state.ocOnly = !state.ocOnly; e.currentTarget.classList.toggle("on", state.ocOnly); e.currentTarget.setAttribute("aria-pressed", state.ocOnly); rerender(); liveAgain(); };
   // Busca enquanto digita (modo navegador, sem internet também): prévia das vagas do feed; Enter ou Buscar traz a lista completa.
   let S = null;
+  // Filtro mudou: a prévia só se atualiza se já estava aberta (a pessoa digitando). Depois do Buscar ela fica fechada (QA-M13).
+  const liveAgain = () => { if ($("#live")?.innerHTML.trim()) liveSearch(); };
   const liveSearch = async () => {
     if (isF || !S) return;
     const q = $("[name=keywords]").value.trim(), box = $("#live");
@@ -130,7 +132,7 @@ async function viewSearch(kind = "job") {
       const r = await S.searchJobs(q, { location: $("[name=location]").value.trim(), oneclick: state.ocOnly || undefined, part: state.wt?.part || undefined, entry: state.wt?.entry || undefined, limit: 6, profile: state.profile });
       if (!$("#live") || my !== liveSeq) return;
       box.innerHTML = `<div class="live"><div class="live-h"><span><b>${r.total}</b> ${r.total === 1 ? "vaga" : "vagas"}${r.corrected ? ` para “${esc(r.corrected)}”` : ""}${r.wide ? ", na Irlanda toda (poucas na cidade)" : ""}${r.facets?.oneclick && !state.ocOnly ? ` · ${r.facets.oneclick} com envio em 1 clique${MOBILE ? " no computador" : ""}` : ""}</span>${r.offline ? `<span class="tag">${icon("offline")} sem internet</span>` : ""}</div>
-        ${r.jobs.map((j) => `<button type="button" class="live-i" data-fid="${esc(j.fid)}"><span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}${j.location ? " · " + esc(placeLabel(j.location)) : ""}${j.posted_at ? " · " + ago(j.posted_at) : ""}</small></span>${j.oneclick ? `<span class="tag oc">${icon("bolt")} 1 clique</span>` : ""}${j.score != null ? `<span class="fit ${fitClass(j.score)}">${j.score}%</span>` : ""}</button>`).join("")}
+        ${r.jobs.map((j) => `<button type="button" class="live-i" data-fid="${esc(j.fid)}"><span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}${j.location ? " · " + esc(placeLabel(j.location)) : ""}${j.posted_at ? " · " + ago(j.posted_at) : ""}</small></span>${j.oneclick ? `<span class="tag oc">${icon("bolt")} 1 clique${MOBILE ? " no computador" : ""}</span>` : ""}${j.score != null ? `<span class="fit ${fitClass(j.score)}">${j.score}%</span>` : ""}</button>`).join("")}
         ${r.total > r.jobs.length ? `<p class="tiny muted mx-4 mt-8 mb-0">Aperte Enter para ver todas.</p>` : ""}</div>`;
     } catch (e) { if (!e.aborted && $("#live")) $("#live").innerHTML = ""; }
   };
