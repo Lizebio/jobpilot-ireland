@@ -84,7 +84,10 @@ async function run(BASE, label) {
     { const pr = await pg.textContent("#precos"); ok(pr.includes("€4,90") || (/Grátis durante o lançamento/.test(pr) && !/Stripe|passe/i.test(pr)), "página inicial: preços só quando dá para pagar, senão “grátis no lançamento”"); }
     await pg.waitForFunction(() => document.documentElement.dataset.stampwiseExt, null, { timeout: 8000 });
     ok(true, "o site reconhece a extensão");
-    await pg.click(".lp-nav [data-go=start]"); await pg.waitForSelector('.au-pane.on [data-form="register"]'); await pg.waitForTimeout(300);
+    // Versão do navegador: "Começar grátis" entra como convidado (sem senha); a conta com senha fica em #/criar-conta.
+    if (local) { await pg.click(".lp-nav [data-go=start]"); await pg.waitForSelector("#wzero"); ok(true, "versão do navegador: “Começar grátis” abre “Como quer começar?” sem pedir senha"); await pg.evaluate(() => localStorage.clear()); await pg.goto(BASE + "#/criar-conta"); await pg.reload(); }
+    else await pg.click(".lp-nav [data-go=start]");
+    await pg.waitForSelector('.au-pane.on [data-form="register"]'); await pg.waitForTimeout(300);
     const email = `mariana${Date.now()}@test.ie`;
     await pg.fill("#au-name", "Mariana Costa"); await pg.fill('[data-form="register"] [name=email]', email); await pg.fill('[data-form="register"] [name=password]', "password123");
     await pg.check('[data-form="register"] [name=terms]'); await pg.click('[data-form="register"] .au-btn'); await pg.waitForSelector(".wizard");

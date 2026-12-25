@@ -25,11 +25,14 @@ try {
   await register(pg, site.url, "João Lima", "joao@example.com");
   await pg.click("#wzero"); await pg.waitForSelector("#w2");
   const pre = await pg.$$eval("#w2 [aria-pressed=true], #w2 .chip.on, #w2 input[type=checkbox]:checked", (e) => e.map((x) => x.textContent.trim() || x.value).filter(Boolean));
-  await pg.fill("#w2 [name=name]", "João Lima"); await pg.fill("#w2 [name=phone]", "+353 87 123 4567");
+  // No celular, "Começar do zero" é uma pergunta por tela (#wz-next); no computador, o formulário inteiro.
+  const next = async () => { if (await pg.$("#wz-next")) { await pg.click("#wz-next"); await pg.waitForTimeout(150); } };
+  await pg.fill("#w2 [name=name]", "João Lima"); await next(); await pg.fill("#w2 [name=phone]", "+353 87 123 4567");
   if (await pg.$("#w2 [name=email]")) await pg.fill("#w2 [name=email]", "joao@example.com");
-  await pg.click("#w2 >> text=Stamp 2 (estudante)");
-  await pg.click('#w2 >> text="Kitchen Porter"'); await pg.click('#w2 >> text="Cork"');
-  await pg.click('#w2 >> text="Continuar"');
+  await next(); await pg.click("#w2 >> text=Stamp 2 (estudante)"); await next();
+  await pg.click('#w2 >> text="Kitchen Porter"'); await next(); await pg.click('#w2 >> text="Cork"');
+  if (await pg.$("#wz-next")) { for (let i = 0; i < 6 && !/start\/3/.test(pg.url()); i++) await next(); }
+  else await pg.click('#w2 >> text="Continuar"');
   await pg.waitForFunction(() => /\d+<\/b> vaga/.test(document.querySelector("#wcount")?.innerHTML || "") || /Vamos às vagas/.test(document.querySelector("#wcount")?.textContent || ""), null, { timeout: 30000 }).catch(() => {});
   const step3 = await text(pg, ".wizard");
   const p = await localApi(pg, "/api/profile");

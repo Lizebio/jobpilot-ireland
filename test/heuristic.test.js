@@ -96,3 +96,12 @@ Portuguese (Native), English (B2)`;
   assert.deepEqual(p.languages.map((l) => l.level), ["Native", "B2"]);
   assert.deepEqual(p.targetRoles.slice(0, 1), ["Barista"]);
 });
+
+// Anúncio sem competência reconhecível: o resumo do encaixe não diz "0 de 0 competências".
+test("anúncio sem competências: resumo útil, sem 0 de 0", async () => {
+  const { heuristicMatch } = await import("../src/heuristic.js");
+  const m = heuristicMatch({ personal: { name: "Ana" }, targetRoles: ["Barista"], skills: ["Coffee"], experience: [{ role: "Barista", company: "Cafe", bullets: ["Made coffee"] }] },
+    { title: "Sales Development Representative 2", company: "Twilio", location: "Remote - Ireland", description: "Join our team." });
+  assert.doesNotMatch(m.summary, /0 de 0/);
+  assert.ok(m.summary.length > 10);
+});

@@ -29,6 +29,8 @@ function start() {
   for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { touched = true; }, { once: true, capture: true });
   if (!supported) return;
   navigator.serviceWorker.addEventListener("message", (e) => {
+    // Toque na notificação de vagas novas com o app aberto: o sw.js pede a tela, sem recarregar.
+    if (e.data?.type === "open" && /^#\/[\w-]+$/.test(e.data.hash || "")) location.hash = e.data.hash;
     if (e.data?.type === "feed-updated") (handlers.onFeed || defaultFeed)({ count: e.data.count, added: e.data.added || 0, updated_at: e.data.updated_at });
   });
   ctl = navigator.serviceWorker.controller;
@@ -68,6 +70,95 @@ export async function periodicFeed(r = reg) {
     return true;
   } catch { return false; }
 }
+// ---------- aviso de vagas novas (notificação local, sem servidor de push) ----------
+// Só onde o navegador checa o feed por trás com o app fechado (periodicSync: Chrome e Edge, app instalado). No iPhone
+// não existe: lá o aviso não é oferecido. Ligar pede a permissão de notificação, sempre a partir de um toque.
+const NOTIFY_KEY = "sw-notify";
+const WATCH_URL = new URL("./watch/spec", import.meta.url).href; // o mesmo de sw.js › WATCH_KEY
+const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* sem acesso */ } };
+// { ok, why }: why = "ios" | "browser" | "denied" | "". ok = dá para ligar aqui.
+export function notifySupport(env = {}) {
+  const nav = env.nav ?? globalThis.navigator, N = "Notification" in env ? env.Notification : globalThis.Notification;
+  const ios = /iPhone|iPad|iPod/.test(nav?.userAgent || "");
+  const periodic = "periodic" in env ? env.periodic : Boolean(globalThis.ServiceWorkerRegistration?.prototype && "periodicSync" in ServiceWorkerRegistration.prototype);
+  // Todo navegador do iPhone é WebKit: sem checagem por trás (e o Web Push do iOS precisa de servidor).
+  if (ios || !N || !periodic || !nav?.serviceWorker) return { ok: false, why: ios ? "ios" : "browser" };
+  if (N.permission === "denied") return { ok: false, why: "denied" };
+  return { ok: true, why: "" };
+}
+export const notifyOn = () => lsGet(NOTIFY_KEY) === "1" && globalThis.Notification?.permission === "granted";
+// Liga: permissão de notificação (do toque) + checagem por trás. "on" | "on-wait" (falta o navegador liberar a
+// checagem por trás: acontece depois de instalar e usar) | "denied" | "unsupported".
+export async function enableNotify() {
+  if (!notifySupport().ok) return notifySupport().why === "denied" ? "denied" : "unsupported";
+  let perm = "default";
+  try { perm = await Notification.requestPermission(); } catch { /* navegador antigo */ }
+  if (perm !== "granted") return perm === "denied" ? "denied" : "dismissed";
+  lsSet(NOTIFY_KEY, "1");
+  const r = reg || (await navigator.serviceWorker.ready.catch(() => null));
+  return (await periodicFeed(r)) ? "on" : "on-wait";
+}
+export async function disableNotify() {
+  lsSet(NOTIFY_KEY, "");
+  await syncWatch(null);
+}
+// O que o sw.js compara com as vagas novas: cargos, cidades/condados da pessoa e quanto já espera por ela (base do
+// número no ícone). Nada do CV, nome ou contato. Sem aviso ligado, apaga.
+export async function syncWatch(w) {
+  try {
+    if (!globalThis.caches) return false;
+    const c = await caches.open("stampwise-watch");
+    if (!w || !notifyOn()) { await c.delete(WATCH_URL); return false; }
+    const old = await c.match(WATCH_URL).then((r) => r?.json()).catch(() => null);
+    const spec = { on: true, roles: (w.roles || []).filter(Boolean).slice(0, 8), towns: (w.towns || []).slice(0, 200), base: Math.max(0, Number(w.base) || 0), seen: old?.seen || [], at: new Date().toISOString() };
+    await c.put(WATCH_URL, new Response(JSON.stringify(spec), { headers: { "Content-Type": "application/json" } }));
+    return true;
+  } catch { return false; }
+}
+
+// Monta o que o syncWatch guarda, com a mesma regra do "Novas de hoje" (public/hoje.js): cargos da tela Pronto
+// (autopilot), senão os do perfil; lugares = condados da pessoa (app.js › homePlaces) e as cidades de cada um.
+export async function watchFrom({ profile = {}, autopilot = null, places = [], base = 0 } = {}) {
+  let roles = autopilot?.roles?.length ? autopilot.roles : null;
+  if (!roles) roles = (await import("./prefs.js").catch(() => null))?.planRoles?.(profile) || profile.targetRoles || [];
+  const PL = places.length ? await import("./places.js").catch(() => null) : null;
+  const mine = new Set(places);
+  const towns = PL?.TOWN ? Object.entries(PL.TOWN).filter(([, c]) => mine.has(c)).map(([t]) => t) : places.map((p) => String(p).toLowerCase());
+  return { roles: roles.slice(0, 5), towns, base };
+}
+
+// Convite para instalar (Chrome/Edge, onde o navegador oferece o botão): só para quem já voltou outro dia, uma vez,
+// e uma segunda 14 dias depois. No iPhone quem convida é public/persist.js (aviso dos 7 dias, com o passo a passo).
+export function installNudge({ installed: inst, canPrompt, inApp = false, days = 0, shown = 0, lastShown = 0, now = Date.now() }) {
+  if (inst || inApp || !canPrompt || days < 2 || shown >= 2) return false;
+  return !shown || now - lastShown >= 14 * 864e5;
+}
+// Liga o convite: ui = { toast(text, err, { action, onAction }) }. Chame depois do boot, com a pessoa dentro do app.
+export function nudgeInstall(ui) {
+  const days = countVisit();
+  const check = () => {
+    if (ui.busy?.()) return false; // outro aviso na tela: tenta na próxima abertura
+    let st = {};
+    try { st = JSON.parse(lsGet("sw-install-nudge") || "{}"); } catch { /* recomeça */ }
+    if (!installNudge({ installed: installed(), canPrompt: canInstall(), days, shown: st.n || 0, lastShown: st.at || 0 })) return false;
+    lsSet("sw-install-nudge", JSON.stringify({ n: (st.n || 0) + 1, at: Date.now() }));
+    ui.toast("Instale o StampWise: abre como app, funciona sem internet e mostra no ícone o que espera você.", false, { action: "Instalar", onAction: async () => {
+      if ((await promptInstall()) === "accepted") ui.toast("Pronto: o StampWise está na sua tela inicial.");
+    } });
+    return true;
+  };
+  if (!check() && !canInstall()) addEventListener("sw-installable", () => setTimeout(check, 4000), { once: true });
+}
+// Dias diferentes em que a pessoa abriu o app (até 30), para o convite não aparecer na primeira visita.
+export function countVisit(now = Date.now()) {
+  const today = new Date(now).toISOString().slice(0, 10);
+  let v = {};
+  try { v = JSON.parse(lsGet("sw-visits") || "{}"); } catch { /* corrompido: recomeça */ }
+  if (v.last !== today) { v = { last: today, days: Math.min(30, (v.days || 0) + 1) }; lsSet("sw-visits", JSON.stringify(v)); }
+  return v.days;
+}
+
 // Instalar o app: o boot.js guarda o evento beforeinstallprompt (Chrome/Edge no Android e no PC).
 export const installed = () => Boolean(globalThis.matchMedia?.("(display-mode: standalone)")?.matches) || navigator.standalone === true;
 export const canInstall = () => Boolean(globalThis.__swInstall) && !installed();

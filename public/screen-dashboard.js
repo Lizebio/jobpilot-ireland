@@ -51,14 +51,14 @@ async function viewDashboard() {
   // Entrevista ou oferta: o próximo passo é se preparar (public/entrevista.js).
   else if (talk) { const of = talk.status === "offer", co = talk.company ? ` ${of ? "da" : "na"} ${esc(talk.company)}` : "";
     next = { k: of ? "Oferta" : "Entrevista", t: of ? `Confira a oferta${co} antes de aceitar` : `Prepare a entrevista${co}`, d: of ? "Valor contra o mínimo legal, horas do visto e contrato por escrito." : "Perguntas da área e da vaga, com rascunhos em inglês feitos com o seu perfil.", a: `<a class="btn gold lg" href="#/pipeline/${talk.id}">${of ? "Conferir" : "Preparar"} ${icon("arrow")}</a>` }; }
-  else if (ready.length) next = { k: "Próximo passo", t: `Envie ${ready.length === 1 ? "a candidatura pronta" : `as ${ready.length} candidaturas prontas`}`, d: ready.length > 1 ? "O CV e a carta já estão feitos. São vagas pelo site da empresa: no modo manual você abre uma atrás da outra, e a extensão preenche." : "O CV e a carta já estão feitos. Abra, baixe o PDF, envie e marque como enviada.", a: ready.length > 1 ? `<a class="btn gold lg" href="#/turbo/fila">${icon("external")} Modo manual ${icon("arrow")}</a>` : `<a class="btn gold lg" href="#/pipeline/${ready[0].id}">Abrir ${icon("arrow")}</a>` };
+  else if (ready.length) next = { k: "Próximo passo", t: `Envie ${ready.length === 1 ? "a candidatura pronta" : `as ${ready.length} candidaturas prontas`}`, d: MOBILE ? "O CV e a carta já estão feitos. O StampWise salva o CV no celular, abre o site da vaga e deixa as respostas prontas para copiar." : ready.length > 1 ? "O CV e a carta já estão feitos. São vagas pelo site da empresa: no modo manual você abre uma atrás da outra, e a extensão preenche." : "O CV e a carta já estão feitos. Abra, baixe o PDF, envie e marque como enviada.", a: MOBILE ? `<a class="btn gold lg" href="#/turbo/celular${ready.length === 1 ? `/${ready[0].id}` : ""}">${icon("send")} Enviar pelo celular ${icon("arrow")}</a>` : ready.length > 1 ? `<a class="btn gold lg" href="#/turbo/fila">${icon("external")} Modo manual ${icon("arrow")}</a>` : `<a class="btn gold lg" href="#/pipeline/${ready[0].id}">Abrir ${icon("arrow")}</a>` };
   else if (due.length) next = { k: "Próximo passo", t: `Faça follow-up em ${due.length} vaga${due.length > 1 ? "s" : ""}`, d: `Enviadas há ${state.me.followupDays || 7}+ dias sem resposta. Um e-mail curto lembra o recrutador de você.`, a: `<a class="btn gold lg" href="#/pipeline/${due[0].id}">Escrever follow-up ${icon("arrow")}</a>` };
   else if (apps.some((a) => a.cv_blocked && a.status === "draft")) { const b = apps.find((a) => a.cv_blocked && a.status === "draft"); next = b.cv_block === "empty"
     // CV quase vazio (QA-29): o próximo passo é o perfil, não o CV.
     ? { k: "1 passo seu", t: "Seu CV ainda está quase vazio", d: "Acrescente no perfil um trabalho, curso ou voluntariado (pode ser em português). Depois abra a candidatura e gere o CV de novo.", a: `<a class="btn gold lg" href="#/profile/exp">Completar o perfil ${icon("arrow")}</a>` }
     : { k: "1 passo seu", t: "Seu CV precisa de um ajuste", d: "Há pontos em português no perfil, e o CV sai em inglês. Fizemos um rascunho em inglês: confira e aceite.", a: `<a class="btn gold lg" href="#/pipeline/${b.id}">Ajustar o CV ${icon("arrow")}</a>` }; }
   else if (!s.applied) next = MOBILE
-    ? { k: "Próximo passo", t: "Prepare seu primeiro CV sob medida", d: "Escolha uma vaga e o StampWise monta o CV e a carta para ela. Nas vagas que aceitam, o envio automático roda no computador, no Chrome com a extensão.", a: `<a class="btn gold lg" href="#/search">${icon("search")} Ver vagas ${icon("arrow")}</a>` }
+    ? { k: "Próximo passo", t: "Prepare seu primeiro CV sob medida", d: "Escolha uma vaga e o StampWise monta o CV e a carta em inglês, feitos para ela.", a: `<a class="btn gold lg" href="#/search">${icon("search")} Ver vagas ${icon("arrow")}</a>` }
     : { k: "Próximo passo", t: "Envie as candidaturas que saem sozinhas", d: "Em parte das vagas (formulário Greenhouse ou Workable) o StampWise preenche e envia por você, com um CV feito para cada uma. O Modo Turbo separa essas vagas.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Abrir o Modo Turbo ${icon("arrow")}</a>` };
   else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana.` : "Prepare candidaturas para as melhores vagas", d: "Escolha as vagas de melhor encaixe e prepare as candidaturas.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Rodada Turbo ${icon("arrow")}</a>` };
 
@@ -78,15 +78,16 @@ async function viewDashboard() {
   const maxF = Math.max(1, s.applied);
   // Antes do primeiro envio, só o próximo passo: números zerados não ajudam ninguém.
   const metrics = s.applied > 0;
+  // A faixa de números só aparece depois da 1ª candidatura preparada (antes seria "0 0 0").
   layout("dashboard", `
   <div class="pagehead"><div><span class="eyebrow">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</span>
     <h1 class="mt-6">${hello}${firstName() ? `, ${firstName()}` : ""}.</h1>
     ${metrics ? `<p class="sub">Você enviou <b>${pl(s.applied, "candidatura")}</b> e ${s.responded === 1 ? "<b>1</b> empresa respondeu" : `<b>${s.responded}</b> empresas responderam`}.</p>` : ""}</div></div>
   <div class="dash-top${st.score >= 40 ? "" : " solo"}">
-    ${st.score >= 40 ? `<nav class="today-strip" aria-label="Resumo de hoje">
-      <a class="ts hot" href="#/hoje"><b id="ts-new">–</b><span id="ts-new-l">novas hoje</span></a>
-      <a class="ts" href="#/pipeline"><b>${ready.length}</b><span>${ready.length === 1 ? "pronta" : "prontas"}</span></a>
-      <a class="ts" href="${due.length ? `#/pipeline/${due[0].id}` : "#/pipeline"}"><b>${due.length}</b><span>sem resposta</span></a></nav>` : ""}
+    ${st.score >= 40 && apps.length ? `<nav class="today-strip" aria-label="Resumo de hoje">
+      <a class="ts" href="#/hoje" id="ts-new-a"><b id="ts-new">–</b><span id="ts-new-l">novas hoje</span></a>
+      <a class="ts${ready.length ? "" : " zero"}" href="#/pipeline"><b>${ready.length}</b><span>${ready.length === 1 ? "pronta" : "prontas"}</span></a>
+      <a class="ts${due.length ? "" : " zero"}" href="${due.length ? `#/pipeline/${due[0].id}` : "#/pipeline"}"><b>${due.length}</b><span>sem resposta</span></a></nav>` : ""}
     <div class="dash-main">
       <div class="card hero next"><div><span class="eyebrow">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
       ${tip ? `<a class="card flat guia-tip" href="#/guia">${icon("globe")}<span><b>${esc(tip.t)}</b><small>${esc(tip.d)}</small></span>${icon("arrow")}</a>` : ""}
@@ -140,7 +141,9 @@ async function fillHoje(apps = []) {
   const box = $("#hoje-box"); if (!box) return;
   const my = ++hojeSeq, alive = () => my === hojeSeq && document.body.contains(box);
   const done = (html) => { if (!alive()) return; box.innerHTML = html; box.removeAttribute("aria-busy"); };
-  const setNew = (n) => { const b = $("#ts-new"); if (b) b.textContent = n; const l = $("#ts-new-l"); if (l) l.textContent = n === 1 ? "nova hoje" : "novas hoje"; window.__swAttention?.({ newMatches: n }); };
+  const setNew = (n) => { const b = $("#ts-new"); if (b) b.textContent = n; const l = $("#ts-new-l"); if (l) l.textContent = n === 1 ? "nova hoje" : "novas hoje";
+    // Dourado só quando há vaga nova: zero não chama atenção.
+    $("#ts-new-a")?.classList.toggle("hot", n > 0); $("#ts-new-a")?.classList.toggle("zero", !n); window.__swAttention?.({ newMatches: n }); };
   try {
     const mod = await import("./hoje.js").catch(() => null);
     if (mod?.createHoje) {

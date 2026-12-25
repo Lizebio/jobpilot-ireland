@@ -49,13 +49,17 @@ test("busca não grava as vagas; só o que a pessoa prepara ou salva fica", asyn
   await A.localApi("/api/profile", { method: "PUT", body: { ...SAMPLE, personal: { ...SAMPLE.personal, email: "ana@example.com" } } });
   const r = await A.localApi("/api/search", { method: "POST", body: { keywords: "customer", location: "" } });
   assert.ok(r.jobs.length >= 2, "achou vagas");
-  assert.ok(r.jobs.every((j) => j.description && !j.desc_partial && Number.isFinite(j.match_score)), "com descrição e encaixe");
+  // A lista não espera descrição (no celular eram 16 fatias, 4,8 MB): resumo + encaixe pela leitura do feed.
+  assert.ok(r.jobs.every((j) => j.description && Number.isFinite(j.match_score)), "com resumo e encaixe");
   assert.equal(saved("ana@example.com").jobs.length, 0, "a busca não gravou nada");
-  assert.equal((await A.localApi("/api/jobs/" + r.jobs[0].id)).id, r.jobs[0].id, "a vaga da busca abre");
+  const open = await A.localApi("/api/jobs/" + r.jobs[0].id);
+  assert.equal(open.id, r.jobs[0].id, "a vaga da busca abre");
+  assert.ok(!open.desc_partial && open.description.length > r.jobs[0].description.length - 1, "ao abrir, vem a descrição completa");
   const app = await A.localApi(`/api/jobs/${r.jobs[0].id}/prepare`, { method: "POST" });
   assert.ok(app.cv_data && app.cover_letter);
   await A.localApi(`/api/jobs/${r.jobs[1].id}/save`, { method: "POST" });
   assert.deepEqual(saved("ana@example.com").jobs.map((j) => j.id).sort(), [r.jobs[0].id, r.jobs[1].id].sort());
+  assert.ok(saved("ana@example.com").jobs.every((j) => !j.desc_partial), "o que fica guardado tem a descrição completa");
   assert.equal((await A.localApi("/api/jobs?kind=job")).length, 2);
   // Vaga vinda da busca enquanto digita (id do feed) → vaga do app, sem gravar.
   const fid = JSON.parse(fs.readFileSync(path.join(FEED, "index.json"), "utf8")).jobs.find((j) => /Kitchen Porter/.test(j.title)).id;

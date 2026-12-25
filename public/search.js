@@ -11,14 +11,10 @@ function fallback() {
   if (!engine) engine = import("./search-engine.js").then((m) => {
     const eng = m.createEngine(BASE);
     // Sem worker, a primeira vez (firstrun.js) também roda aqui.
-    let feedP = null;
     return { handle: async (msg, reply) => {
-      if (msg.op === "reset") feedP = null;
       if (msg.op !== "firstRun") return eng.handle(msg, reply);
-      feedP ||= fetch(new URL("feed/index.json", BASE), { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      const [feed, { firstRun }] = await Promise.all([feedP, import("./firstrun.js")]);
-      if (!feed) feedP = null;
-      reply({ plan: firstRun(msg.profile || {}, feed, msg.ctx || {}) });
+      const [feed, { firstRun }] = await Promise.all([eng.getFeed().catch(() => null), import("./firstrun.js")]);
+      reply({ plan: firstRun(msg.profile || {}, feed && msg.auto ? { ...feed, auto: msg.auto } : feed, msg.ctx || {}) });
     } };
   });
   return engine;
@@ -90,9 +86,11 @@ export const feedJob = (fid) => call({ op: "job", fid }).then((r) => r.job);
 // Baixa antes a descrição de uma vaga (ao passar o mouse ou tocar no cartão).
 export const prefetchJob = (fid) => { call({ op: "prefetch", fid }).catch(() => {}); };
 export const searchInfo = () => call({ op: "info" });
-// Primeira vez: o plano pronto a partir do CV importado (contrato em src/firstrun.js).
-// ctx: { rawText, answers, hints, server, limit, accept: { near } } → FirstRunPlan
-export const firstRunPlan = (profile, ctx = {}) => call({ op: "firstRun", profile: plain(profile), ctx: plain(ctx) }).then((r) => r.plan);
+// Primeira vez: o plano pronto a partir do CV importado (contrato em src/firstrun.js), no worker: no celular barato
+// eram ~0,5 s de tela travada (ler o índice de 2,5 MB e passar pelas 2.779 vagas).
+// ctx: { rawText, answers, hints, server, limit, accept: { near } }; auto: chaves de envio automático já normalizadas
+// (substitui feed.auto) → FirstRunPlan
+export const firstRunPlan = (profile, ctx = {}, auto = null) => call({ op: "firstRun", profile: plain(profile), ctx: plain(ctx), auto: plain(auto) }).then((r) => r.plan);
 // "Baixar vagas para usar sem internet": todas as descrições de uma vez (cerca de 1,5 MB). → { shards }
 export const downloadAllJobs = () => call({ op: "download-all" });
 // Chegou um feed novo: esquece o índice antigo.

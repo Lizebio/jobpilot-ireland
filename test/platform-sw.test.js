@@ -32,7 +32,9 @@ test("sw.js recebe a versão e a lista; feed, leitor de PDF e downloads ficam de
 test("grafo de módulos da abertura inclui os await import() do topo do app.js", async () => {
   const read = (f) => fs.promises.readFile(path.join(ROOT, "public", f), "utf8").catch(() => fs.promises.readFile(path.join(ROOT, "src", f), "utf8"));
   const mods = await moduleGraph("app.js", read);
-  for (const m of ["ui.js", "local-api.js", "oneclick.js"]) assert.ok(mods.includes(m), `falta ${m}: ${mods}`);
+  for (const m of ["ui.js", "local-api.js"]) assert.ok(mods.includes(m), `falta ${m}: ${mods}`);
+  // oneclick.js (16 KB) baixa junto, mas não segura a 1ª tela: entrar no app espera por ele (app.js › ocReady).
+  assert.ok(!mods.includes("oneclick.js"), "oneclick.js não segura a 1ª tela");
   // O motor do CV e da busca e o gerador de PDF carregam sob demanda (local-api.js › engineReady, app.js › pdfReady).
   for (const m of ["review.js", "heuristic.js", "lexicon.js", "jobtext.js", "feed.js", "search.js", "cv-pdf.js"]) assert.ok(!mods.includes(m), `${m} não entra na abertura`);
 });
@@ -73,7 +75,7 @@ test("modo servidor: brotli/gzip, ETag/304, cache por tipo, sw.js versionado e i
     assert.ok(pre.includes("index.html") && pre.includes("oneclick.js") && pre.includes("heuristic.js"));
     assert.ok(!pre.includes("local-api.js") && !pre.includes("cv.html"), "arquivos só do GitHub Pages ficam de fora");
     const html = await (await fetch(base + "/")).text();
-    assert.match(html, /<link rel="modulepreload" href="oneclick\.js">/);
+    assert.match(html, /<link rel="modulepreload" href="ui\.js">/);
     assert.doesNotMatch(html, /modulepreload" href="local-api\.js"/);
     assert.equal((await fetch(base + "/../package.json")).status, 404);
   } finally { srv.close(); }

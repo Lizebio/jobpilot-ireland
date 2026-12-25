@@ -18,7 +18,7 @@ export const MESSAGES = {
   ocr_unavailable: "O leitor de fotos não carregou. Confira a internet e tente de novo, ou mande o PDF.",
   doc_legacy: "Este é um arquivo antigo do Word (.doc). No Word, vá em Arquivo › Salvar como e escolha PDF ou .docx.",
   pages: "Este arquivo é do Pages. No Mac, vá em Arquivo › Exportar para › PDF.",
-  heic: "Esta foto está em HEIC. Mande em JPG ou o PDF do CV.",
+  heic: "Este navegador não abre fotos HEIC. No iPhone, escolha a foto pela Fototeca (ela vira JPG sozinha) ou mande o PDF do CV.",
   too_short: "Li o arquivo, mas achei pouco texto. Confira se é o CV certo.",
   unknown: "Não sei abrir este arquivo. Mande o CV em PDF, Word ou .txt.",
   reader_unavailable: "O leitor de arquivos não carregou. Tente de novo.",

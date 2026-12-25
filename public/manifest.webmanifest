@@ -6,21 +6,31 @@
   "start_url": "./#/dashboard",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#123826",
   "theme_color": "#123826",
   "lang": "pt-BR",
   "dir": "ltr",
   "categories": ["business", "productivity"],
+  "prefer_related_applications": false,
   "icons": [
     {"src": "favicon.svg", "sizes": "any", "type": "image/svg+xml"},
     {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
     {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
-    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "icons/icon-mono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome"}
+  ],
+  "screenshots": [
+    {"src": "screenshots/phone-hoje.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Início: as vagas novas de hoje no seu cargo e o próximo passo"},
+    {"src": "screenshots/phone-vagas.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Vagas reais na Irlanda, com o encaixe de cada uma com o seu perfil"},
+    {"src": "screenshots/phone-candidaturas.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Candidaturas: CV e carta prontos para cada vaga"},
+    {"src": "screenshots/desktop-inicio.jpg", "sizes": "1280x800", "type": "image/jpeg", "form_factor": "wide", "label": "StampWise no computador"}
   ],
   "shortcuts": [
-    {"name": "Buscar vagas", "short_name": "Buscar", "url": "./#/search", "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}]},
-    {"name": "Modo Turbo", "short_name": "Turbo", "url": "./#/turbo", "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}]},
-    {"name": "Candidaturas", "short_name": "Candidaturas", "url": "./#/pipeline", "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}]}
+    {"name": "Vagas novas de hoje", "short_name": "Hoje", "url": "./#/hoje", "icons": [{"src": "icons/sc-hoje.png", "sizes": "96x96", "type": "image/png"}]},
+    {"name": "Buscar vagas", "short_name": "Buscar", "url": "./#/search", "icons": [{"src": "icons/sc-search.png", "sizes": "96x96", "type": "image/png"}]},
+    {"name": "Candidaturas", "short_name": "Candidaturas", "url": "./#/pipeline", "icons": [{"src": "icons/sc-apps.png", "sizes": "96x96", "type": "image/png"}]},
+    {"name": "Modo Turbo", "short_name": "Turbo", "url": "./#/turbo", "icons": [{"src": "icons/sc-turbo.png", "sizes": "96x96", "type": "image/png"}]}
   ],
   "share_target": {
     "action": "./share-target",

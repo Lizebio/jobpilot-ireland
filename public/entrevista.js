@@ -129,7 +129,9 @@ export function mountPrep(el, ctx) {
     const blob = new Blob([icsFor(iv, j, a.id)], { type: "text/calendar" }), u = URL.createObjectURL(blob);
     const link = Object.assign(document.createElement("a"), { href: u, download: "entrevista.ics" });
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
-    ctx.toast("Abra o arquivo para pôr no calendário. Ele avisa 2 horas antes.");
+    // iPhone: o Safari guarda o .ics em Arquivos › Downloads; não abre o Calendário sozinho.
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    ctx.toast(ios ? "Salvo em Arquivos › Downloads. Abra lá e toque em “entrevista.ics” para pôr no Calendário. Ele avisa 2 horas antes." : "Abra o arquivo para pôr no calendário. Ele avisa 2 horas antes.");
   };
   el.onclick = (e) => {
     const r = e.target.closest("[data-reset]");

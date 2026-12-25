@@ -21,13 +21,66 @@ export async function readCvFile(file, { onStep = () => {}, ocr = true } = {}) {
   if (file.size > MAX_BYTES) throw new CvReadError("too_big", 413);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = sniffCv(bytes, file.name, file.type);
+  // Foto HEIC do iPhone (vinda do Arquivos, do iCloud ou do e-mail; a Fototeca já entrega JPEG): o Safari 17+ abre HEIC.
+  // Vira JPEG aqui no aparelho e segue para o leitor de fotos. Onde o navegador não abre, a mensagem "heic" explica.
+  if (kind === "heic") {
+    const jpg = await heicToJpeg(file).catch(() => null);
+    if (!jpg) throw new CvReadError("heic", 415);
+    return { ...(await readCvFile(jpg, { onStep, ocr })), name: file.name, size: file.size };
+  }
   let pdfjs = null;
   if (kind === "pdf") {
+    // 1º no worker (cv-worker.js): a tela não trava. Escaneado ou worker indisponível: segue aqui, como antes.
+    const r = await readInWorker(bytes, file, onStep);
+    if (r) return { ...r, name: file.name, size: file.size };
     try { pdfjs = await import(new URL("unpdf/index.mjs", VENDOR).href); }
     catch { throw new CvReadError("reader_unavailable", 503); }
   }
   const r = await readCv(bytes, { name: file.name, type: file.type, pdfjs, ocr: ocr ? runOcr : null, onStep });
   return { ...r, name: file.name, size: file.size };
+}
+
+// ---------- PDF fora da tela ----------
+// Resultado do worker, ou null para ler na página (PDF escaneado, navegador sem worker de módulo, worker com erro).
+// Erro de leitura do arquivo (senha, PDF estragado) volta como CvReadError, igual à leitura na página.
+let cvWorker = null, warmP = null;
+const spawn = () => new Worker(new URL("./cv-worker.js", import.meta.url), { type: "module" });
+// Pré-carga (app.js › warmReader, só com rede boa): o worker já baixa e prepara o pdf.js e fica de reserva.
+// Assim a leitura não baixa o pdf.js de novo (2 downloads ao mesmo tempo não se aproveitam do cache).
+export function warmPdf() {
+  if (warmP || cvWorker || typeof Worker === "undefined") return warmP || Promise.resolve();
+  warmP = new Promise((done) => {
+    let w;
+    try { w = spawn(); } catch { return done(); }
+    const t = setTimeout(() => end(false), 60000);
+    const end = (ok) => { clearTimeout(t); w.onmessage = w.onerror = null; if (ok && !cvWorker) cvWorker = w; else w.terminate(); done(); };
+    w.onerror = (e) => { e.preventDefault?.(); end(false); };
+    w.onmessage = ({ data: d }) => { if (d && "warm" in d) end(d.warm); }; // o pdf.js manda mensagens suas: só a nossa vale
+    w.postMessage({ warm: true });
+  }).finally(() => { warmP = null; });
+  return warmP;
+}
+function readInWorker(bytes, file, onStep) {
+  if (typeof Worker === "undefined") return Promise.resolve(null);
+  return (warmP || Promise.resolve()).then(() => new Promise((resolve, reject) => {
+    let w;
+    try { w = cvWorker || spawn(); }
+    catch { return resolve(null); }
+    cvWorker = null; // um arquivo por vez; o worker volta para a reserva quando termina bem
+    const end = (fn, v, keep = false) => { clearTimeout(t); w.onmessage = w.onerror = null; if (keep) cvWorker = w; else w.terminate(); fn(v); };
+    // Sem resposta (worker não carregou, celular sem memória): lê na página.
+    const t = setTimeout(() => end(resolve, null), 60000);
+    w.onerror = (e) => { e.preventDefault?.(); end(resolve, null); };
+    w.onmessage = ({ data: d }) => {
+      if (!d || d.sourceName) return; // mensagem interna do pdf.js
+      if (d.step) return onStep(d.step);
+      if (d.ok) return end(resolve, d.ok, true);
+      if (d.err) return end(reject, new CvReadError(d.err.code, d.err.status), true);
+      end(resolve, null, true);
+    };
+    const copy = bytes.slice().buffer; // cópia: a página ainda precisa dos bytes se o worker devolver para cá
+    w.postMessage({ bytes: copy, name: file.name, type: file.type }, [copy]);
+  }));
 }
 
 // ---------- leitor de fotos (OCR) ----------
@@ -57,6 +110,18 @@ async function getWorker(onStep) {
   return workerP;
 }
 
+async function heicToJpeg(file) {
+  if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const k = Math.min(1, OCR_MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
+  c.width = c.height = 0; // solta a memória do canvas já (iPhone: limite baixo para canvas)
+  return blob?.size ? new File([blob], String(file.name || "foto").replace(/\.hei[cf]$/i, "") + ".jpg", { type: "image/jpeg" }) : null;
+}
 // Desenha a imagem num canvas de tamanho razoável (foto de celular tem 4000 px), já com a rotação da câmera.
 async function imageCanvas(bytes, type) {
   let bmp;
@@ -111,6 +176,7 @@ async function runOcr(input, { onStep }) {
     onStep({ step: "ocr", page: i + 1, pages: total, pct: Math.round((i / total) * 100) });
     const c = await canvases[i]();
     const { data } = await w.recognize(c, {}, { blocks: true, text: false });
+    c.width = c.height = 0; // solta já os ~16 MB do canvas (iPhone e Android barato têm pouca memória para canvas)
     pages.push({ items: wordsToItems(data) });
     confs.push(data.confidence || 0);
   }

@@ -1,7 +1,7 @@
 // Tela do StampWise: Meus dados / Conta e Admin. Carregada sob demanda pelo app.js (screen("account")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, GUARANTEE, LOCAL, PREFS, SITE, api, app, applyTheme, billing, busy, cfg, daysLeft, download, esc, fail, fmtDay, goAuth, guaranteeOn, icon, layout, local, offline, onboardKey, openModal, pl, plan, prefOwner, price, rankReady, renderLanding, route, shareP, state, themeNow, toast,
+  $, $$, GUARANTEE, LOCAL, PREFS, SITE, api, app, applyTheme, backupNow, billing, busy, cfg, daysLeft, esc, fail, fmtDay, goAuth, guaranteeOn, icon, layout, local, offline, onboardKey, openModal, pl, plan, prefOwner, price, rankReady, renderLanding, route, shareP, state, themeNow, toast,
 } from "./app.js";
 
 // ---------- alertas de vagas por e-mail (opcional) ----------
@@ -58,8 +58,9 @@ function wireAlerts(reload) {
 }
 
 // ---------- aparência (claro, escuro ou igual ao aparelho) ----------
-const THEMES = [["auto", "Igual ao aparelho"], ["light", "Claro"], ["dark", "Escuro"]];
-const themeCard = () => `<div class="card"><h3>${icon("moon")} Aparência</h3><div class="seg seg-wide" role="radiogroup" aria-label="Aparência">${THEMES.map(([k, l]) => `<label><input type="radio" name="theme" value="${k}" ${themeNow() === k ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></div>`;
+// Uma linha só, como o controle segmentado do sistema. "Automático" segue o claro/escuro do aparelho.
+const THEMES = [["auto", "Automático", "Automático, igual ao aparelho"], ["light", "Claro"], ["dark", "Escuro"]];
+const themeCard = () => `<div class="card"><h3>${icon("moon")} Aparência</h3><div class="seg seg-wide seg-track" role="radiogroup" aria-label="Aparência">${THEMES.map(([k, l, a]) => `<label><input type="radio" name="theme" value="${k}"${a ? ` aria-label="${a}"` : ""} ${themeNow() === k ? "checked" : ""}><span>${l}</span></label>`).join("")}</div><p class="tiny muted mb-0 mt-8">Automático segue o modo claro ou escuro do aparelho.</p></div>`;
 const bindTheme = () => $$('input[name="theme"]').forEach((r) => (r.onchange = () => { localStorage.setItem("sw-theme", r.value); applyTheme(r.value); }));
 
 // ---------- conta / meus dados ----------
@@ -72,16 +73,19 @@ async function viewAccount() {
     });
     layout("account", `<div class="pagehead"><div><span class="eyebrow">Meus dados</span><h1 class="mt-6">Seus dados ficam neste navegador.</h1>
         <p class="sub">Nada vai para servidor nenhum. Faça um backup de vez em quando. Ele também serve para levar tudo para outro computador.</p></div></div>
-      ${state.me.guest ? `<div class="card gold" id="guestcard"><h3>${icon("lock")} Guarde com uma senha</h3><p class="mt-0">Você entrou sem conta. Com e-mail e senha, ninguém que usar este navegador abre os seus dados, e você pode ter mais de um perfil aqui.</p><div class="row"><button class="btn primary" id="gsave">Criar senha</button><button class="btn ghost" id="gwipe">Apagar tudo deste navegador</button></div></div>` : ""}
+      ${state.me.guest ? `<div class="card gold" id="guestcard"><h3>${icon("lock")} Guarde com uma senha</h3><p class="mt-0">Você entrou sem conta. Com e-mail e senha, ninguém que usar este navegador abre os seus dados, e você pode ter mais de um perfil aqui.</p><button class="btn primary" id="gsave">${icon("lock")} Criar senha</button></div>` : ""}
       ${billing() ? `<div class="card gold"><h3>${icon("star")} Plano grátis</h3><p class="mt-0">${plan().creditsLeft} de ${plan().freeCredits} candidaturas completas restantes.</p><button class="btn primary" data-upgrade>Conhecer o Pro</button></div>` : ""}
       ${themeCard()}
       ${await alertsCard()}
       ${await prefsCard()}
-      <div class="card"><h3>${icon("download")} Backup</h3><p class="small muted mx-0 mt-n4 mb-8" id="stinfo"></p><p class="muted mt-0">Um arquivo com o perfil, as vagas e as candidaturas.</p>
+      <div class="card"><h3>${icon("download")} Backup</h3><p class="small muted mx-0 mt-n4 mb-8" id="stinfo"></p><p class="muted mt-0">Um arquivo com o perfil, as vagas e as candidaturas.</p><p class="small mx-0 mt-n4 mb-8" id="bklast"></p>
         <div class="row"><button class="btn primary" id="bexp">${icon("download")} Baixar backup</button><label class="btn m-0">${icon("upload")} Restaurar backup<input type="file" id="bimp" accept=".json,application/json" hidden></label><button class="btn ghost" id="btransfer">${icon("laptop")} Levar para o computador</button></div></div>
       <div class="card"><h3>${icon("offline")} Usar sem internet</h3><p class="muted mt-0">Baixe a descrição de todas as vagas do feed de hoje (cerca de 1,5 MB). Depois, a busca e o “Preparar CV” funcionam mesmo sem conexão.</p>
         <button class="btn" id="dlall">${icon("download")} Baixar vagas para usar sem internet</button></div>
-      <div class="card"><h3>${icon("trash")} Apagar conta</h3><p class="muted mt-0">Remove a conta ${esc(state.me.email || "")}, o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar conta e dados</button></div>`);
+      ${state.me.guest
+        // Convidado: apagar fica só aqui, no fim, longe de "Criar senha".
+        ? `<div class="card danger-zone"><h3>${icon("trash")} Apagar tudo</h3><p class="muted mt-0">Remove o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="gwipe">Apagar tudo deste navegador</button></div>`
+        : `<div class="card danger-zone"><h3>${icon("trash")} Apagar conta</h3><p class="muted mt-0">Remove a conta ${esc(state.me.email || "")}, o perfil, as vagas e as candidaturas deste navegador. Não dá para desfazer, a não ser com um backup.</p><button class="btn danger" id="wipe">Apagar conta e dados</button></div>`}`);
     bindTheme();
     if ($("#prefs-reset")) $("#prefs-reset").onclick = () => { PREFS.resetPrefs(prefOwner()); toast("Preferências apagadas. As vagas escondidas voltam a aparecer."); route(); };
     offline?.storageInfo?.().then((i) => { if (!i || !$("#stinfo")) return; const mb = (kb) => (kb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 }); $("#stinfo").innerHTML = `Espaço usado: ${mb(i.localKB ?? i.usedKB)} MB${i.localPercent != null ? ` (${Math.round(i.localPercent)}% do limite deste navegador)` : ""}.${i.localPercent >= 70 ? " <b>Está quase cheio: baixe um backup e apague vagas antigas.</b>" : ""}`; }).catch(() => {});
@@ -91,7 +95,11 @@ async function viewAccount() {
       openModal(`<h2>${esc(sh.STRINGS.transferButton)}</h2><p class="sub">${esc(sh.STRINGS.transferCodeHelp)}</p><p class="xfer-code" id="xcode">${esc(code)}</p><div class="row"><button class="btn primary" id="xsend">${icon("send")} Enviar o arquivo</button></div>`, { narrow: true, refresh: false });
       $("#xsend").onclick = (ev) => busy(ev.currentTarget, async () => { const how = await sh.sendFile(file, { title: "StampWise" }); if (how === "downloaded") toast("Arquivo baixado. Mande para você mesmo e solte no StampWise do computador."); });
     });
-    $("#bexp").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
+    // Última cópia e, no iPhone/Safari, o porquê (o navegador apaga em 7 dias sem uso): public/persist.js.
+    const bkLast = () => import("./persist.js").then((P) => { const el = $("#bklast"); if (!el) return; const t = P.lastBackup(), p = P.platform(), r = P.risk(p);
+      el.textContent = `${t ? `Última cópia: ${new Date(t).toLocaleDateString("pt-BR")}.` : "Você ainda não guardou nenhuma cópia."}${r === "itp" ? ` ${p.ios ? "No iPhone, o navegador" : "O Safari"} apaga os dados de um site que fica 7 dias sem ser aberto: guarde uma cópia toda semana${p.ios ? " ou instale o app na Tela de Início" : ""}.` : ""}`; }).catch(() => {});
+    bkLast();
+    $("#bexp").onclick = () => backupNow().then(bkLast);
     $("#dlall").onclick = (e) => busy(e.currentTarget, async () => {
       if (!navigator.onLine) throw new Error("Sem internet agora. Tente quando a conexão voltar.");
       const r = await (await import("./search.js")).downloadAllJobs();
@@ -102,7 +110,7 @@ async function viewAccount() {
       catch (x) { fail(x); }
     };
     wireAlerts(viewAccount);
-    $("#wipe").onclick = async () => { if (confirm("Apagar sua conta e TODOS os dados dela deste navegador? Não dá para desfazer.")) { const gone = state.me?.email || ""; local.wipe(); import("./safe.js").then((m) => m.wipeLeftovers(gone, { othersLeft: local.hasAccounts() })).catch(() => {}); localStorage.removeItem(onboardKey()); state.me = null; state.profile = null; toast("Conta e dados apagados"); goAuth("register"); } };
+    if ($("#wipe")) $("#wipe").onclick = async () => { if (confirm("Apagar sua conta e TODOS os dados dela deste navegador? Não dá para desfazer.")) { const gone = state.me?.email || ""; local.wipe(); import("./safe.js").then((m) => m.wipeLeftovers(gone, { othersLeft: local.hasAccounts() })).catch(() => {}); localStorage.removeItem(onboardKey()); state.me = null; state.profile = null; toast("Conta e dados apagados"); goAuth("register"); } };
     return;
   }
   const [me, gs] = await Promise.all([api("/api/me"), api("/api/stats").catch(() => null)]);

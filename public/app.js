@@ -4,6 +4,7 @@ import { safeUrl } from "./safe.js";
 import { landingHtml, oneclickShare, applyFeedAge } from "./landing.js";
 import { mountAuth } from "./auth.js";
 import * as errlog from "./errlog.js";
+let navM = null; // public/nav.js, carregado logo depois da abertura
 
 // ---------- telas carregadas sob demanda (divisão do app.js, rodada 5) ----------
 // Cada tela é um módulo (screen-*.js) que importa daqui o que usa. A 1ª chamada baixa o arquivo (o service worker já guardou).
@@ -82,8 +83,11 @@ const PLACES = ["Dublin", "Cork", "Galway", "Limerick", "Remote"];
 const LOCAL = Boolean(window.JOBPILOT_LOCAL);
 const SITE = window.JOBPILOT_SITE || {};
 // Leitura dos formulários e respostas do envio em 1 clique (o mesmo código do robô diário do feed).
-// Os dois módulos baixam em paralelo (o build já põe modulepreload para o grafo inteiro).
-const [local, OC] = await Promise.all([LOCAL ? import("./local-api.js") : null, import("./oneclick.js")]);
+// Baixam em paralelo. oneclick.js (16 KB gzip) não segura a 1ª tela: entrar no app (enterApp, route) espera por ele.
+const ocP = import("./oneclick.js");
+const local = LOCAL ? await import("./local-api.js") : null;
+let OC = {};
+const ocReady = () => ocP.then((m) => { if (OC !== m) { OC = m; NEED_FIELDS = m.NEED_FIELDS_OF || NEED_FIELDS; } });
 // Avaliação do CV, checagem antes de enviar e respostas que saem do perfil (carregados quando precisa).
 const cvEngine = () => Promise.all([import("./review.js"), import("./answers.js")]).then(([r, a]) => ({ ...r, ...a }));
 const docUrl = (id, kind) => (LOCAL ? `cv.html?id=${id}&kind=${kind}` : `/${kind}/${id}`);
@@ -108,15 +112,33 @@ let toastT;
 function toast(msg, err = false, { action, onAction, sticky = false } = {}) {
   const t = $("#toast");
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-act">${esc(action)}</button>` : ""}`;
-  t.className = "show" + (err ? " err" : "") + (action ? " act" : "");
+  // Celular, telas com a barra de baixo: o aviso fica logo acima dela e das barras grudadas no rodapé (QA-M5: no topo
+  // ele cobria o resumo da busca e o botão Filtros). Com janela aberta ou teclado, continua no topo.
+  const lift = MOBILE && $(".tabbar")?.offsetHeight && $("#modal").hidden && !document.body.classList.contains("kb-open") ? toastLift() : 0;
+  if (lift) t.style.setProperty("--toast-b", `${lift + 10}px`);
+  t.className = "show" + (err ? " err" : "") + (action ? " act" : "") + (lift ? " low" : "");
   t.setAttribute("role", err ? "alert" : "status");
-  if (action) t.querySelector(".toast-act").onclick = () => { t.className = ""; onAction?.(); };
-  clearTimeout(toastT); if (!action && !sticky) toastT = setTimeout(() => (t.className = ""), err ? 6000 : MOBILE ? 3000 : 3800);
+  if (action) { t.querySelector(".toast-act").onclick = () => { t.className = ""; onAction?.(); }; t.firstChild.onclick = () => { clearTimeout(toastT); t.className = ""; }; } // tocar no texto dispensa
+  // Aviso com botão também sai sozinho (no celular ele fica no topo, por cima da tela); só o "sticky" espera a pessoa.
+  clearTimeout(toastT); if (!sticky) toastT = setTimeout(() => (t.className = ""), action ? 9000 : err ? 6000 : MOBILE ? 3000 : 3800);
+}
+// Altura ocupada no rodapé por barras fixas ou grudadas (barra de abas, barra de ação da tela), medida do fundo para cima.
+function toastLift() {
+  const x = innerWidth / 2; let top = innerHeight;
+  for (let y = innerHeight - 2; y > innerHeight * .55; y -= 8) {
+    let el = document.elementFromPoint(x, y), fixed = false;
+    for (let i = 0; el && i < 10 && el !== document.body; i++, el = el.parentElement) { const p = getComputedStyle(el).position; if (p === "fixed" || p === "sticky") { fixed = true; break; } }
+    if (!fixed) break;
+    top = y;
+  }
+  return Math.max(0, Math.round(innerHeight - top));
 }
 // Plural simples, sem "vaga(s)": pl(1, "vaga") = "1 vaga"; pl(3, "vaga") = "3 vagas".
 const pl = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 // Celular/tablet: a extensão do Chrome não existe lá. O envio automático roda no computador.
 const MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+// iPhone: o Safari só mostra o :active (botão que afunda, aba que reage ao dedo) se a página ouve touchstart.
+document.addEventListener("touchstart", () => {}, { passive: true });
 function fail(e) {
   if (e?.stale) return;
   // Erro de programa (ex.: a tela mudou no meio de uma ação): nunca mostra a mensagem crua.
@@ -127,7 +149,7 @@ function fail(e) {
   if (e?.status === 507) return openModal(`<h2>O espaço deste navegador acabou</h2><p class="sub">Nada novo foi gravado. Baixe um backup agora (ele guarda perfil, vagas e candidaturas). Depois, em Vagas salvas, apague as vagas que você não vai usar.</p>
     <div class="row">${local ? `<button class="btn primary" id="fullbk">${icon("download")} Baixar backup</button>` : ""}<a class="btn" href="#/jobs" id="tojobs">Abrir Vagas salvas</a></div>`, { narrow: true, refresh: false }),
     $("#tojobs").onclick = () => closeModal(),
-    $("#fullbk") && ($("#fullbk").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData()));
+    $("#fullbk") && ($("#fullbk").onclick = () => backupNow());
   if (!e?.quiet) toast(e?.message || "Algo deu errado. Tente de novo.", true);
 }
 async function busy(btn, fn) {
@@ -149,7 +171,29 @@ function linkLabels(root) {
 }
 // Partes que se redesenham sozinhas (Turbo, abas do perfil) também ganham rótulos ligados.
 let lblQueued = false;
-new MutationObserver(() => { if (!lblQueued) { lblQueued = true; queueMicrotask(() => { lblQueued = false; linkLabels(app); }); } }).observe(app, { childList: true, subtree: true });
+new MutationObserver(() => { if (!lblQueued) { lblQueued = true; queueMicrotask(() => { lblQueued = false; linkLabels(app); hintFields(app); }); } }).observe(app, { childList: true, subtree: true });
+// Teclado certo no celular para cada campo, em todo o app, sem mexer em cada tela: e-mail, telefone, endereço, número,
+// preenchimento automático (nome, e-mail, telefone) e a tecla de Enter ("Buscar" na busca, "Ir" no último campo de
+// um formulário, que é o que o Enter faz). Só completa o que a tela não definiu.
+const hinted = new WeakSet();
+function hintFields(root) {
+  for (const f of root.querySelectorAll("input, textarea")) {
+    if (hinted.has(f)) continue; hinted.add(f);
+    const t = f.type, key = f.name || f.dataset.bind || f.dataset.f || f.id || "";
+    const set = (k, v) => { if (!f.hasAttribute(k)) f.setAttribute(k, v); };
+    if (/^(checkbox|radio|file|range|hidden|button|submit|color|date|datetime-local|time|month|password)$/.test(t)) continue;
+    if (t === "email" || /(^|\.)e?mail$/i.test(key)) { set("autocomplete", "email"); set("inputmode", "email"); set("autocapitalize", "off"); set("spellcheck", "false"); }
+    else if (t === "tel" || /(^|\.)phone$/.test(key)) { if (t === "text") f.type = "tel"; set("autocomplete", "tel"); }
+    else if (t === "url" || /(^|\.)(linkedin|website|url)$/.test(key)) { set("inputmode", "url"); set("autocapitalize", "off"); set("autocorrect", "off"); set("spellcheck", "false"); }
+    else if (t === "number") set("inputmode", "decimal");
+    else if (/(^|\.)name$/.test(key) && f.tagName === "INPUT") { set("autocomplete", "name"); set("autocapitalize", "words"); }
+    else if (/one-time-code/.test(f.autocomplete) || f.classList.contains("xfer-code")) { set("autocorrect", "off"); set("spellcheck", "false"); }
+    if (f.tagName !== "INPUT") continue;
+    const form = f.form, fields = form ? [...form.querySelectorAll("input")].filter((x) => !/^(checkbox|radio|file|hidden|button|submit|range)$/.test(x.type)) : [];
+    if (form?.querySelector('input[name="keywords"]') || /^(fq|mt)$/.test(f.id) || /^(Filtrar|Buscar)/.test(f.placeholder)) set("enterkeyhint", "search");
+    else if (form && fields.at(-1) === f && form.querySelector("button:not([type=button]), [type=submit]")) set("enterkeyhint", "go");
+  }
+}
 let modalRefresh = true, modalOpener = null;
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 function openModal(html, { narrow = false, refresh = true } = {}) {
@@ -174,7 +218,11 @@ function closeModal() {
   $("#modal").hidden = true; document.body.style.overflow = "";
   const opener = modalOpener, key = openerKey(opener);
   modalOpener = null;
+  // Candidatura aberta por link (#/pipeline/ID): fechar mostra o quadro; senão o redesenho a abriria de novo.
+  if (/^#\/pipeline\/\d+/.test(location.hash)) history.replaceState(history.state, "", "#/pipeline");
+  const y = scrollY; // o redesenho da tela de trás não perde o lugar na lista
   const back = () => {
+    if (Math.abs(scrollY - y) > 2) scrollTo(0, y);
     const el = opener?.isConnected ? opener : key && document.querySelector(key);
     if (el && !el.closest("[hidden]")) el.focus({ preventScroll: true });
   };
@@ -182,6 +230,7 @@ function closeModal() {
 }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest(".modal-close")) closeModal(); });
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("#sheet")?.classList.contains("open") && $("#modal").hidden) return closeSheet(true);
   if ($("#modal").hidden) return;
   if (e.key === "Escape") return closeModal();
   if (e.key !== "Tab") return;
@@ -191,10 +240,16 @@ document.addEventListener("keydown", (e) => {
   else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
 });
 $(".modal-close").innerHTML = icon("x");
+// Alça da janela no celular (sheet): arrastar para baixo fecha (public/nav.js).
+$(".modal-box").insertAdjacentHTML("afterbegin", '<div class="modal-grab" aria-hidden="true"></div>');
 
 // Datas do banco vêm sem fuso ("2026-12-01 10:00:00" = UTC). As do Greenhouse trazem fuso, inclusive negativo ("-05:00").
 const toDate = (d) => { if (d instanceof Date) return d; const s = String(d).trim().replace(" ", "T"); return new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(s) || !/T/.test(s) ? s : s + "Z"); };
 const ago = (d) => { if (!d) return ""; const t = toDate(d).getTime(); if (!Number.isFinite(t)) return ""; const days = Math.floor((Date.now() - t) / 864e5); return days <= 0 ? "hoje" : days === 1 ? "ontem" : `há ${days} dias`; };
+// Cópia de tudo (modo navegador). No iPhone vai pelo Compartilhar (Salvar em Arquivos); no resto, baixa. persist.js.
+// Carregado depois da 1ª tela (layout() já pede): no toque o módulo está pronto e o Safari ainda vê o gesto para o Compartilhar.
+const persistP = () => (persistP.p ||= import("./persist.js").catch((e) => { persistP.p = null; throw e; }));
+const backupNow = () => persistP().then((P) => P.saveBackup(local.exportData()).then((how) => { if (how !== "cancelled") toast(P.savedText(how)); })).catch(fail);
 function download(name, text, type = "application/json") {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
@@ -295,7 +350,7 @@ function showUpgrade(reason = "") {
       <div class="pro"><span class="pro-badge">${icon("star")} Pro</span>${list(["<b>CV + carta ilimitados</b>", "<b>Modo Turbo</b>: dezenas de vagas de uma vez", "Envio automático por e-mail", "Treino de entrevista e follow-up em todas", "Suporte por e-mail"])}</div></div>
     ${action}
     ${LOCAL || !guaranteeOn() ? "" : `<p class="center tiny muted mt-12">${icon("shield")} <b>Garantia de resposta:</b> envie ${GUARANTEE.apps} candidaturas em ${GUARANTEE.days} dias; se nenhuma empresa responder, devolvemos 100%.</p>`}`, { narrow: true, refresh: false });
-  if ($("#upbk")) $("#upbk").onclick = () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData());
+  if ($("#upbk")) $("#upbk").onclick = () => backupNow();
   $$("[data-pay]").forEach((a) => a.addEventListener("click", () => { $("#paywait").hidden = false; watchPayment(); }));
   if ($("#upcheck")) $("#upcheck").onclick = (e) => busy(e.target, async () => {
     state.me = await api("/api/me");
@@ -318,18 +373,24 @@ function renderLanding() {
   const seoT = $("#seo-links"); if (seoT) app.querySelector("[data-seo-links]")?.replaceWith(seoT.content.cloneNode(true)); // links das páginas de vagas (só no build do Pages)
   if (keep) document.getElementById(keep)?.focus({ preventScroll: true });
   app.onclick = (e) => {
-    if (e.target.closest("#lp-pick, #lp-file")) return; // <label> do <input type=file>: o seletor nativo abre sozinho
+    if (e.target.closest("#lp-pick, #lp-file, #lp-campick, #lp-cam")) return; // <label> do <input type=file>: o seletor nativo abre sozinho
     if (e.target.closest("[data-pick]")) { e.preventDefault(); return chooseFile(); }
     const b = e.target.closest("[data-go]"); if (!b) return;
     e.preventDefault();
     // Sem CV, na versão do navegador: entra como convidado direto nas perguntas, como quem solta o CV (QA-06).
     if (b.dataset.go === "zero" && LOCAL) { local.startGuest(); enterApp().then(() => { localStorage.setItem("jp-started", "1"); location.hash = "#/start/2"; }); return; }
+    // "Começar grátis" na versão do navegador: conta com senha não é preciso (nada sai do aparelho). Entra como convidado
+    // na tela "Como quer começar?" (CV, foto, colar, do zero); "Guardar com senha" fica para depois, na tela Pronto.
+    if (b.dataset.go === "start" && LOCAL) { local.startGuest(); enterApp().then(() => { localStorage.setItem("jp-started", "1"); location.hash = "#/start"; }); return; }
     goAuth(b.dataset.go === "login" ? "login" : "register");
   };
   // "Escolher meu CV" é o <input type=file> da página (funciona antes do JS). O Chrome só abre o seletor com Espaço.
-  app.onchange = (e) => { if (e.target.id === "lp-file") { pickFiles(e.target.files); e.target.value = ""; } };
-  app.onkeydown = (e) => { if (e.key === "Enter" && e.target.id === "lp-file") { e.preventDefault(); e.target.click(); } };
-  shareP.then((sh) => { const el = app.querySelector(".lp-ios"); if (el && sh?.isIOS?.()) { el.textContent = sh.STRINGS.iosHint; el.hidden = false; } });
+  app.onchange = (e) => { if (["lp-file", "lp-restore", "lp-cam"].includes(e.target.id)) { pickFiles(e.target.files, e.target.id === "lp-cam" ? { source: "camera" } : {}); e.target.value = ""; } };
+  app.onkeydown = (e) => { if (e.key === "Enter" && ["lp-file", "lp-cam"].includes(e.target.id)) { e.preventDefault(); e.target.click(); } };
+  // Onde está o CV no celular (WhatsApp, e-mail, Drive): dica do iPhone e do Android (share.js › landingHint).
+  shareP.then((sh) => { const el = app.querySelector(".lp-ios"), t = sh?.landingHint?.() ?? (sh?.isIOS?.() ? sh.STRINGS.iosHint : ""); if (el && t) { el.textContent = t; el.hidden = false; } });
+  // Aberto dentro do Instagram, Facebook, TikTok...: avisa antes de a pessoa montar o perfil num lugar que perde os dados.
+  persistP().then((P) => { const pv = P.platform(); if (pv.inApp && !app.querySelector(".pv-inapp")) app.querySelector(".lp-cta")?.insertAdjacentHTML("afterend", `<p class="callout warn pv-inapp small mt-12" role="note">${icon("alert")}<span>${esc(P.inAppText(pv))}</span></p>`); }).catch(() => {});
   revealOnScroll(app);
   // Contador real de vagas abertas (feed diário). Se não carregar, fica o texto genérico.
   (LOCAL ? fetch("feed/meta.json").then((r) => r.json()) : fetch("/api/feed-info").then((r) => r.json())).then((m) => {
@@ -429,12 +490,14 @@ function layout(view, html) {
     <aside class="side">${brand}${NAV.slice(0, 5).map((n) => link(...n)).join("")}<div class="navsec eyebrow">Mais</div>${NAV.slice(5).map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}
       <div class="foot">${planCard()}<div class="who"><span class="avatar">${firstName().slice(0, 1) || "?"}</span><div class="minw-0"><div class="name">${esc(state.me.name || "Você")}</div><div class="mail">${state.me.guest ? `<a href="#/account">Sem senha: só neste navegador</a>` : esc(state.me.email || "")}</div></div>
         <button class="btn ghost sm ml-auto" id="logout" title="Sair" aria-label="Sair">${icon("logout")}</button></div></div></aside>
-    <header class="topbar">${brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge b-0 pointer" data-upgrade>${p.creditsLeft} grátis</button>`) : ""}
+    <header class="topbar">${SUBVIEW.has(view) ? `<button type="button" class="tb-back" aria-label="Voltar">${icon("back", "lg")}</button><span class="tb-title">${esc(VIEW_TITLE[view] || "")}</span>` : brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge b-0 pointer" data-upgrade>${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
     <main id="main" tabindex="-1">${netBar()}${html}</main>
     <nav class="tabbar" aria-label="Menu">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
-      <button id="moreb" aria-haspopup="true" class="${["profile", "jobs", "freelance", "guia", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
-    <div class="sheet" id="sheet"><div>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
+      <button id="moreb" aria-haspopup="dialog" aria-expanded="false" aria-controls="sheet" class="${["profile", "jobs", "freelance", "guia", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
+    <div class="sheet" id="sheet"><div role="dialog" aria-label="Mais opções"><span class="sheet-grab" aria-hidden="true"></span>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
+  // iPhone/Safari: o navegador apaga os dados do site em 7 dias sem uso. Aviso honesto + cópia (persist.js).
+  if (LOCAL) { const main = $("#main"); persistP().then((P) => view === "dashboard" && P.mountNotice(main, { hasData: !profileEmpty(state.profile), exportData: () => local.exportData(), openModal, toast, icon })).catch(() => {}); }
   const out = async (e) => {
     e.preventDefault();
     if (state.me?.guest) {
@@ -447,9 +510,20 @@ function layout(view, html) {
   countUp($("#main"));
   linkLabels(app);
   $("#skipmain").onclick = (e) => { e.preventDefault(); $("#main").focus(); };
-  $("#moreb").onclick = () => $("#sheet").classList.add("open");
-  $("#sheet").onclick = (e) => { if (e.target.id === "sheet" || e.target.closest("a")) $("#sheet").classList.remove("open"); };
+  $("#moreb").onclick = () => { $("#sheet").classList.add("open"); $("#moreb").setAttribute("aria-expanded", "true"); navM?.opened("sheet"); $("#sheet a.on, #sheet a")?.focus({ preventScroll: true }); };
+  $("#sheet").onclick = (e) => { if (e.target.id === "sheet" || e.target.closest("a")) closeSheet(e.target.id === "sheet"); };
+  // Tocar na aba em que a pessoa já está sobe ao topo (como no iPhone e no Android).
+  $(".tabbar").addEventListener("click", (e) => { const a = e.target.closest("a[data-nav]"); if (a && a.getAttribute("href") === location.hash && scrollY > 0) { e.preventDefault(); scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); } });
+  // "Voltar" do cabeçalho nas telas do menu Mais: volta para onde a pessoa estava; aberta direto por link, vai ao Início.
+  if ($(".tb-back")) $(".tb-back").onclick = () => (navM?.canGoBack() ? history.back() : (location.hash = "#/dashboard"));
   refreshBadge();
+}
+// Telas que se abrem pelo menu "Mais": no celular, o cabeçalho tem "voltar" e o nome da tela.
+const SUBVIEW = new Set(["profile", "jobs", "freelance", "guia", "help", "account", "admin"]);
+function closeSheet(focusBack = false) {
+  const sh = $("#sheet"); if (!sh?.classList.contains("open")) return;
+  sh.classList.remove("open"); $("#moreb")?.setAttribute("aria-expanded", "false");
+  if (focusBack) $("#moreb")?.focus({ preventScroll: true });
 }
 async function refreshBadge(apps) {
   try {
@@ -531,7 +605,7 @@ const profileEmpty = (p) => !p?.experience?.length && !p?.skills?.length && !p?.
 // ---------- Início "Hoje": vagas novas para você (dados e ações em hoje.js, da automação) ----------
 const skelCards = (n) => `<div class="hj-list">${Array.from({ length: n }, () => `<div class="hj-card sk" aria-hidden="true"><i class="sk-ring"></i><div><i class="sk-l"></i><i class="sk-l s"></i></div></div>`).join("")}</div>`;
 // O que hoje.js recebe (contrato em agents5/hoje-contract.md). Função para ler tudo na hora da chamada.
-const hojeCtx = () => ({ api, state, toDate, openJob, showUpgrade, turbo, turboScan, laneJob, offField, companyKey, turboSend, termsGate, plan, isFree, refreshMe, extQ, EXT, MOBILE, homePlaces, qCap, esc, icon, ring, pl, toast, fail, busy });
+const hojeCtx = () => ({ api, state, toDate, openJob, showUpgrade, prefOwner, turbo, turboScan, laneJob, offField, companyKey, turboSend, termsGate, plan, isFree, refreshMe, extQ, EXT, MOBILE, homePlaces, qCap, esc, icon, ring, pl, toast, fail, busy });
 // ---------- assistente de primeiro uso ----------
 // O assistente lembra o passo em que a pessoa parou (para o painel levar de volta ao mesmo ponto).
 const wstepKey = () => `jp-wstep:${state.me?.email || ""}`;
@@ -577,15 +651,19 @@ function termsGate(btn) {
   toast("Antes de continuar, marque o aceite dos termos logo abaixo.");
   return false;
 }
-function pickFiles(files) {
+// info.source: "camera" (Tirar foto do CV) faz a leitura perguntar se o CV tem outra página.
+function pickFiles(files, info = {}) {
   files = [...(files || [])].filter(Boolean);
   if (!files.length) return;
   let f = files[0];
+  // Várias fotos de uma vez (CV de papel com 2 páginas): todas são lidas, na ordem, como páginas do mesmo CV.
+  const photo = (x) => /^image\//.test(x.type) || /\.(jpe?g|png|webp|hei[cf])$/i.test(x.name);
+  if (files.length > 1 && files.length <= 4 && files.every(photo)) { toast(`Recebi ${files.length} fotos. Leio todas como páginas do mesmo CV.`); return handleIncoming(f, { ...info, more: files.slice(1) }); }
   if (files.length > 1) {
     f = files.find((x) => /\b(cv|curr[ií]culo|resume|r[ée]sum[ée])\b/i.test(x.name)) || files.find((x) => /\.(pdf|docx?)$/i.test(x.name)) || files[0];
     toast(`Recebi ${files.length} arquivos. Usei “${f.name}”.`);
   }
-  handleIncoming(f);
+  handleIncoming(f, info);
 }
 function chooseFile() {
   const inp = Object.assign(document.createElement("input"), { type: "file", accept: ACCEPT });
@@ -621,13 +699,14 @@ async function handleIncoming(file, info = {}) {
   if (kind === "unknown") return toast(sh?.STRINGS?.unknownFile?.(file.name) || `Não sei abrir “${file.name}”. Envie o CV em PDF, Word, foto ou .txt.`, true);
   if (kind === "transfer" || kind === "backup") return dataFileIn(file, kind, sh);
   if (LOCAL && !state.me) { local.startGuest(); await enterApp(); }
-  FR = { file, source: info.source || "drop", prev: state.me && state.profile && !profileEmpty(state.profile) ? structuredClone(state.profile) : null };
+  FR = { file, more: info.more || [], source: info.source || "drop", prev: state.me && state.profile && !profileEmpty(state.profile) ? structuredClone(state.profile) : null };
   if (!state.me) return frServerPreview();
   if (location.hash === "#/novo") route(); else location.hash = "#/novo";
 }
 window.__sw = { handleIncoming };
 // Convidado (versão do navegador): entra no app sem tela de cadastro.
 async function enterApp() {
+  await ocReady();
   authCtl?.destroy(); authCtl = null;
   document.body.classList.remove("is-auth", "is-landing");
   state.me = await api("/api/me"); state.profile = await api("/api/profile");
@@ -651,6 +730,7 @@ async function dataFileIn(file, kind, sh) {
     } else data = await file.text();
     if (!profileEmpty(state.profile) && !confirm(sh?.STRINGS?.transferReplace || "Isto troca os dados deste navegador pelos do arquivo. Continuar?")) return;
     local.importData(data);
+    persistP().then((P) => P.markBackup()).catch(() => {}); // quem restaurou tem a cópia na mão: o lembrete de cópia recomeça a contar daqui
     state.profile = await api("/api/profile"); state.me = await api("/api/me");
     toast(kind === "transfer" ? sh.STRINGS.transferDone : sh?.STRINGS?.backupPlain || "Backup restaurado.");
     location.hash = "#/dashboard"; route();
@@ -707,10 +787,18 @@ async function frPlan(accept) {
   const p = state.profile;
   if (LOCAL) {
     try {
-      const [{ firstRun }, ix0] = await Promise.all([import("./firstrun.js"), IXP || null]);
-      const ix = ix0 || await fetch("feed/index.json").then((r) => r.json());
-      IXP = Promise.resolve(ix);
-      const plan = firstRun(p, { ...ix, auto: autoNorm(ix.auto) }, { rawText: FR.read?.text || "", hints: FR.hints || undefined, ext: !MOBILE, answers: p.answers || {}, accept });
+      const ctx = { rawText: FR.read?.text || "", hints: FR.hints || undefined, ext: !MOBILE, answers: p.answers || {}, accept };
+      // No worker da busca (search.js): ler o índice de 2,5 MB e passar pelas 2.779 vagas travava a tela ~0,5 s no
+      // celular barato. Sem worker (ou se ele falhar), roda aqui, como antes.
+      const plan = await import("./search.js").then(async (S) => {
+        const A = autoNorm((await S.searchInfo()).auto);
+        return S.firstRunPlan(p, ctx, Object.fromEntries(["greenhouse", "workable", "smartrecruiters", "ashby"].map((k) => [k, A[k]])));
+      }).catch(async () => {
+        const [{ firstRun }, ix0] = await Promise.all([import("./firstrun.js"), IXP || null]);
+        const ix = ix0 || await fetch("feed/index.json").then((r) => r.json());
+        IXP = Promise.resolve(ix);
+        return firstRun(p, { ...ix, auto: autoNorm(ix.auto) }, ctx);
+      });
       plan.batch ||= plan.firstBatch || [];
       plan.stats ||= {}; plan.stats.matched ??= plan.stats.found ?? 0;
       window.__sw.plan = plan; // para os testes: a mesma fonte dos números da tela
@@ -738,18 +826,25 @@ async function frPlan(accept) {
   return { stats, batch, questions, fields: {}, terms: roles, scarcity: null };
 }
 function frNext() {
+  FR.saveResume?.(); // screen-start.js: guarda a pergunta da vez (recarregar ou a aba descartada retoma nela)
   if (FR.confira?.length) return frConfira();
   const q = FR.questions?.[FR.qi];
   if (q) return frQuestion(q);
   if (location.hash === "#/pronto") route(); else location.hash = "#/pronto";
 }
+// Teclado e preenchimento automático certos no celular para cada campo do "Confira".
+const frKbd = (path) => path.endsWith("email") ? 'type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false"'
+  : path.endsWith("phone") ? 'type="tel" inputmode="tel" autocomplete="tel" placeholder="+353 8x xxx xxxx"'
+  : path.endsWith("name") ? 'autocomplete="name" autocapitalize="words"' : path.endsWith("location") ? 'autocomplete="address-level2" autocapitalize="words"' : "";
 function frConfira() {
   const items = FR.confira;
   app.innerHTML = frShell("confira", `<span class="eyebrow">Quase lá</span><h1 class="fr-h">Confira ${items.length === 1 ? "uma coisa" : `${items.length} coisas`}.</h1>
     <p class="sub">${FR.read?.ocr ? "Lemos o seu CV por foto. Confira o que é fácil de errar." : items.every((x) => !x.value) ? "Não achei isto no seu CV. As empresas usam para responder você." : "Não ficou claro no seu CV. Confira antes de seguir."}</p>
-    <form id="fr-confira" class="stack">${items.map((x) => `<div><label>${x.label}</label><input data-f="${x.path}" value="${esc(x.value)}" ${x.path.endsWith("email") ? 'type="email"' : x.path.endsWith("phone") ? 'type="tel" placeholder="+353 8x xxx xxxx"' : ""}>${x.why ? `<p class="tiny muted">${esc(x.why)}</p>` : ""}</div>`).join("")}
+    <form id="fr-confira" class="stack">${items.map((x) => `<div><label>${x.label}</label><input data-f="${x.path}" value="${esc(x.value)}" ${frKbd(x.path)} enterkeyhint="${x === items.at(-1) ? "done" : "next"}">${x.why ? `<p class="tiny muted">${esc(x.why)}</p>` : ""}</div>`).join("")}
     <div class="row"><button class="btn primary lg" id="fr-ok">Tudo certo ${icon("arrow")}</button></div></form>`);
   linkLabels(app); document.title = "Confira · StampWise"; focusH1(app);
+  // "Próximo" no teclado do celular vai para o campo seguinte; só o último confirma.
+  $$("#fr-confira [data-f]").forEach((inp, i, all) => (inp.onkeydown = (e) => { if (e.key === "Enter" && all[i + 1]) { e.preventDefault(); all[i + 1].focus(); } }));
   $("#fr-confira").onsubmit = (e) => {
     e.preventDefault();
     busy($("#fr-ok"), async () => {
@@ -776,7 +871,7 @@ function frQuestion(q) {
   const body = opts
     ? `${pre != null && q.kind === "visa" ? `<button class="btn primary lg fr-yes fro pre" data-v='${esc(JSON.stringify(pre))}'>${icon("check")} Sim, ${esc(VISA_SHORT[pre] || opts.find((o) => o.value === pre)?.label || pre)}</button><p class="tiny muted mx-0 mt-14 mb-6">Não é esse? Escolha:</p>` : ""}
        <div class="fr-opts ${q.kind === "visa" ? "grid2" : ""}">${opts.filter((o) => !(q.kind === "visa" && o.value === pre)).map((o) => `<button class="fro ${o.value === pre ? "pre" : ""}" data-v='${esc(JSON.stringify(o.value))}'><b>${esc(o.label)}</b>${o.hint ? `<span>${esc(o.hint)}</span>` : ""}</button>`).join("")}</div>`
-    : `<div class="row"><input id="fr-num" inputmode="${q.kind === "salary" ? "numeric" : "text"}" class="flex-1" placeholder="${q.kind === "salary" ? "Ex.: 14" : ""}"><button class="btn primary" id="fr-next">Continuar</button></div>`;
+    : `<div class="row"><input id="fr-num" inputmode="${q.kind === "salary" ? "decimal" : "text"}" autocomplete="off" enterkeyhint="done" class="flex-1" aria-label="${esc(q.label)}" placeholder="${q.kind === "salary" ? "Ex.: 14" : ""}"><button class="btn primary" id="fr-next">Continuar</button></div>`;
   app.innerHTML = frShell("q", `<div class="frq" data-q="${esc(q.key)}"><span class="eyebrow">Pergunta ${i + 1} de ${n}</span><h1 class="fr-h">${esc(q.label)}</h1>
     ${q.help ? `<p class="sub">${esc(q.help)}</p>` : ""}${q.evidence ? `<p class="frq-ev">${icon("file")} ${esc(evShort(q.evidence))}</p>` : ""}${scarce}${body}${unlock}
     <div class="row fr-foot">${i ? `<button class="btn ghost sm" id="fr-back">${icon("back")} Voltar</button>` : ""}<span class="spacer"></span>${i && n - i > 1 ? `<button class="linkbtn" id="fr-later">Ver minhas vagas agora</button>` : ""}${q.kind !== "consent" && q.key !== "visa" ? `<button class="linkbtn" id="fr-skip">Responder depois</button>` : q.kind === "consent" ? `<span class="tiny muted">Você pode mudar em Meu perfil › Respostas.</span>` : ""}</div></div>`);
@@ -919,7 +1014,7 @@ const autoNorm = (a) => new Proxy({}, { get: (_, k) => (k === "greenhouse" ? a?.
 const autoOn = (ats) => (ats === "greenhouse" ? turbo.auto?.greenhouse !== false : ats === "workable" ? turbo.auto?.workable === true : false);
 const oneClick = (j) => { const ap = j?.apply || {}; return ap.oc === "form" && autoOn(ap.ats) && !ap.mm; };
 const canSendNow = (j) => oneClick(j) && !j.application && !MOBILE && EXT.on && EXT.queue && (j.match_score || 0) >= 60 && laneJob(j).lane === "ready";
-const ocTag = (j) => (oneClick(j) && !j.application ? `<span class="tag oc" title="${MOBILE ? "O envio automático roda no computador, com a extensão" : "O StampWise preenche e envia o formulário por você"}">${icon("bolt")} envio em 1 clique</span>` : "");
+const ocTag = (j) => (oneClick(j) && !j.application ? `<span class="tag oc" title="${MOBILE ? "O envio automático roda no computador, com a extensão" : "O StampWise preenche e envia o formulário por você"}">${icon("bolt")} ${MOBILE ? "1 clique no computador" : "envio em 1 clique"}</span>` : ""); // QA-M4: no celular o title não aparece
 const refusedText = (why) => (why === "already_sent" ? "Esta vaga já foi enviada antes." : why === "company_limit" ? "Você já tem 2 candidaturas nesta empresa no mês." : "Esta vaga já está na fila de envio.");
 async function sendOne(id) {
   if (MOBILE) return toast("O envio automático roda no computador, no Chrome com a extensão do StampWise.");
@@ -942,14 +1037,14 @@ async function sendApp(a) {
 }
 // Versão do navegador: a busca não grava as vagas. "Salvar" guarda a vaga em Vagas salvas (preparar e registrar também guardam).
 const isSaved = (j) => !LOCAL || !!j.application || state.savedIds.has(j.id);
-const savedBtn = (id) => `<button class="btn sm ghost" data-save="${id}" aria-pressed="true" disabled>${icon("bookmark")} Salva</button>`;
+const savedBtn = (id) => `<button class="btn sm ghost" data-save="${id}" aria-pressed="true" aria-label="Salva" disabled>${icon("bookmark")}<span class="bl"> Salva</span></button>`;
 const saveBtn = (j) => (!LOCAL || j.application ? "" : isSaved(j) ? savedBtn(j.id)
-  : `<button class="btn sm ghost" data-save="${j.id}" aria-pressed="false">${icon("bookmark")} Salvar</button>`);
+  : `<button class="btn sm ghost" data-save="${j.id}" aria-pressed="false" aria-label="Salvar ${esc(j.title)}">${icon("bookmark")}<span class="bl"> Salvar</span></button>`);
 async function saveJob(id, btn) {
   await api(`/api/jobs/${id}/save`, { method: "POST" });
   state.savedIds.add(+id);
   $$(`[data-save="${id}"]`).forEach((b) => { b.outerHTML = savedBtn(id); });
-  if (btn?.id === "savejob") btn.outerHTML = `<button class="btn" id="savejob" disabled>${icon("bookmark")} Salva</button>`;
+  if (btn?.id === "savejob") btn.outerHTML = `<button class="btn" id="savejob" aria-label="Salva" disabled>${icon("bookmark")}<span class="bl"> Salva</span></button>`;
   toast("Vaga salva.", false, { action: "Ver salvas", onAction: () => { closeModal(); location.hash = "#/jobs"; } });
 }
 // Vagas quase iguais (mesma empresa, cargo e local, ex.: vários postos da Aramark em Dublin) viram um cartão só,
@@ -978,22 +1073,25 @@ function jobCard(j, { selectable = true, kind = "job" } = {}, more = "") {
       ${selectable && !j.application ? `<label class="selhit"><input type="checkbox" data-sel="${j.id}" ${state.selected.has(j.id) ? "checked" : ""} aria-label="Selecionar ${esc(j.title)}"></label>` : `<span class="nosel"></span>`}
       ${ring(j.match_score)}
       <div class="minw-0"><div class="t" data-open="${j.id}">${esc(j.title)}</div>
-        <div class="c">${esc(j.company || "Empresa não informada")}${j.location ? ` · ${esc(j.location)}` : ""}${j.salary ? ` · ${esc(j.salary)}` : ""}</div>
+        <div class="c">${esc(j.company || "Empresa não informada")}${j.location ? ` · ${esc(PREFS?.placeLabel?.(j.location) || j.location)}` : ""}${j.salary ? ` · ${esc(j.salary)}` : ""}</div>
         <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> ${ocTag(j)}${j.source === "demo" ? `<span class="tag demo">exemplo</span>` : ""}<span class="muted tiny">· ${esc(sourceLabel(j.source))}${j.posted_at ? " · " + ago(j.posted_at) : ""}</span>${RANK?.isNew(j) ? ` <span class="tag gold new">Nova</span>` : ""}</div>
-        <div>${visaTag(j.visa_sponsorship)}${j.remote ? `<span class="tag moss">remoto/híbrido</span>` : ""}${(j.match_data?.keywords_matched || []).slice(0, 4).map((k) => `<span class="tag ok">${esc(k)}</span>`).join("")}</div>
+        <div>${visaTag(j.visa_sponsorship)}${j.remote ? `<span class="tag moss">remoto/híbrido</span>` : ""}${(j.match_data?.keywords_matched || []).slice(0, 4).map((k) => `<span class="tag ok kw">${esc(k)}</span>`).join("")}</div>
         ${PREFS?.cardWhy(j) ? `<p class="why tiny muted mx-0 mt-4 mb-0">${esc(PREFS.cardWhy(j))}</p>` : ""}</div>
       <div class="actions">
-        <button class="btn sm" data-open="${j.id}">Detalhes</button>${saveBtn(j)}
+        <button class="btn sm jdet" data-open="${j.id}">Detalhes</button>${saveBtn(j)}
         ${j.application ? `<a class="btn sm" href="#/pipeline/${j.application.id}"><span class="sdot" style="background:${STATUS_COLOR[j.application.status]}"></span>${STATUS[j.application.status]}</a>`
           : canSendNow(j) ? `<button class="btn sm" data-prep="${j.id}">Só o CV</button><button class="btn sm primary" data-send="${j.id}">${icon("send")} Enviar com StampWise</button>`
           : `<button class="btn sm primary" data-prep="${j.id}">${kind === "freelance" ? "Preparar proposta" : "Preparar CV"}</button>`}${more}
-        ${!j.application && PREFS && kind !== "freelance" ? `<button class="btn sm ghost" data-nope="${j.id}" aria-label="Não quero: ${esc(j.title)}">Não quero</button>` : ""}
+        ${!j.application && PREFS && kind !== "freelance" ? `<button class="btn sm ghost" data-nope="${j.id}" aria-label="Não quero: ${esc(j.title)}">${icon("x")}<span class="bl"> Não quero</span></button>` : ""}
       </div></div>`;
 }
 function bindJobList(root, refresh) {
   root.addEventListener("change", (e) => { const id = +e.target.dataset.sel; if (id) { e.target.checked ? state.selected.add(id) : state.selected.delete(id); updateBatchBar(); } });
   root.addEventListener("click", async (e) => {
     const open = e.target.closest("[data-open]"); if (open) return openJob(+open.dataset.open);
+    // Toque em qualquer parte do cartão (fora dos botões) abre a vaga: no celular o cartão é o alvo.
+    const card = e.target.closest(".job[data-id]");
+    if (card && !e.target.closest("button, a, input, label, .nope-row") && getSelection().isCollapsed) return openJob(+card.dataset.id);
     const sv = e.target.closest("button[data-save]");
     if (sv) return busy(sv, async () => { await saveJob(+sv.dataset.save); const j = shownJobs.get(+sv.dataset.save); if (j && PREFS) PREFS.liked(prefOwner(), j); });
     const no = e.target.closest("button[data-nope]");
@@ -1005,7 +1103,7 @@ function bindJobList(root, refresh) {
   });
 }
 // "Não quero": esconde a vaga neste aparelho; com motivo, a ordem aprende (public/prefs.js).
-const notWanted = (j, btn) => j && PREFS && PREFS.askNotWanted(prefOwner(), j, { openModal, closeModal, esc, toast, $ }, () => btn?.closest(".job")?.remove());
+const notWanted = (j, btn) => j && PREFS && PREFS.nopeInline(prefOwner(), j, btn?.closest(".job"), { esc, toast });
 // Atualiza o medidor do plano (barra lateral e topo) sem redesenhar a tela.
 async function refreshMe() {
   state.me = await api("/api/me");
@@ -1038,7 +1136,7 @@ async function openJob(id) {
   const j = await api(`/api/jobs/${id}`);
   const m = j.match_data || {};
   const locked = isFree() && plan().creditsLeft === 0 && !j.application?.cover_letter;
-  openModal(`<div class="mhead">${ring(j.match_score, 62)}<div class="minw-0"><h2>${esc(j.title)}</h2><p class="muted mx-0 mt-4 mb-0">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}${j.salary ? " · " + esc(j.salary) : ""}</p>
+  openModal(`<div class="mhead">${ring(j.match_score, 62)}<div class="minw-0"><h2>${esc(j.title)}</h2><p class="muted mx-0 mt-4 mb-0">${esc(j.company || "")}${j.location ? " · " + esc(PREFS?.placeLabel?.(j.location) || j.location) : ""}${j.salary ? " · " + esc(j.salary) : ""}</p>
       <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)} com a vaga</span> ${ocTag(j)}${visaTag(j.visa_sponsorship)}</div></div></div>
     ${oneClick(j) && !j.application && MOBILE ? `<p class="callout mt-14">${icon("laptop")}<span>Esta vaga sai sozinha pelo computador, no Chrome com a extensão do StampWise. Aqui você pode preparar o CV.</span></p>` : ""}
     ${m.summary ? `<div class="callout mt-16">${icon("target")}<div>${esc(m.summary)}</div></div>` : ""}
@@ -1046,11 +1144,20 @@ async function openJob(id) {
       <div><label>A vaga pede e não achamos no seu perfil</label>${(m.keywords_missing || []).map((k) => `<span class="tag miss">${esc(k)}</span>`).join("") || "<span class='muted'>nada</span>"}
       ${(m.keywords_missing || []).length ? `<p class="tiny muted mx-0 mt-6 mb-0">Se você tem alguma dessas, adicione no <a href="#/profile">perfil</a> antes de preparar o CV.</p>` : ""}</div></div>
     <label>Descrição da vaga</label><pre class="desc">${esc(j.description)}</pre>
-    <div class="row mt-18">${safeUrl(j.url) ? `<a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Ver anúncio</a>` : ""}
-      ${LOCAL && !j.application ? `<button class="btn" id="savejob" ${isSaved(j) ? "disabled" : ""}>${icon("bookmark")} ${isSaved(j) ? "Salva" : "Salvar vaga"}</button>` : ""}${state.me.aiEnabled ? `<button class="btn" id="ana">${icon("target")} Análise detalhada</button>` : ""}<button class="btn ghost danger" id="deljob">${icon("trash")} Excluir</button><span class="spacer"></span>
-      ${j.application ? `<button class="btn primary" id="goapp">Abrir candidatura ${icon("arrow")}</button>` : `<button class="btn" id="track" title="Para vagas em que você já se candidatou por fora">${icon("check")} Já me candidatei</button>
-        <button class="btn ${locked ? "gold" : canSendNow(j) ? "" : "primary"}" id="prep">${locked ? icon("lock") : ""} Preparar ${j.kind === "freelance" ? "proposta" : "CV e carta"}${locked ? " (Pro)" : ""}</button>
+    <div class="row mt-18 jmore">${safeUrl(j.url) ? `<a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Ver anúncio</a>` : ""}
+      ${state.me.aiEnabled ? `<button class="btn" id="ana">${icon("target")} Análise detalhada</button>` : ""}${j.application ? "" : `<button class="btn" id="track" title="Para vagas em que você já se candidatou por fora">${icon("check")} Já me candidatei</button>`}<button class="btn ghost danger" id="deljob">${icon("trash")} Excluir</button></div>
+    <div class="jact">${LOCAL && !j.application ? `<button class="btn" id="savejob" aria-label="${isSaved(j) ? "Salva" : "Salvar vaga"}" ${isSaved(j) ? "disabled" : ""}>${icon("bookmark")}<span class="bl"> ${isSaved(j) ? "Salva" : "Salvar vaga"}</span></button>` : ""}
+      ${!j.application && PREFS && j.kind !== "freelance" ? `<button class="btn" id="nopejob" aria-label="Não quero esta vaga">${icon("x")}<span class="bl"> Não quero</span></button>` : ""}
+      ${safeUrl(j.url) && (navigator.share || navigator.clipboard) ? `<button class="btn" id="sharejob" aria-label="${navigator.share ? "Compartilhar a vaga" : "Copiar o link da vaga"}">${icon(navigator.share ? "upload" : "link")}<span class="bl"> ${navigator.share ? "Compartilhar" : "Copiar link"}</span></button>` : ""}<span class="spacer"></span>
+      ${j.application ? `<button class="btn primary" id="goapp">Abrir candidatura ${icon("arrow")}</button>` : `<button class="btn ${locked ? "gold" : canSendNow(j) ? "" : "primary"}" id="prep">${locked ? icon("lock") : ""} Preparar ${j.kind === "freelance" ? "proposta" : "CV e carta"}${locked ? " (Pro)" : ""}</button>
         ${canSendNow(j) && !locked ? `<button class="btn primary" id="sendsw">${icon("send")} Enviar com StampWise</button>` : ""}`}</div>`);
+  // "Não quero" no detalhe: esconde, fecha e oferece Desfazer. "Compartilhar": só o link público do anúncio (WhatsApp, e-mail), nada do seu perfil.
+  if ($("#nopejob")) $("#nopejob").onclick = () => { PREFS.notWanted(prefOwner(), j, ""); closeModal(); toast("Vaga escondida.", false, { action: "Desfazer", onAction: () => { PREFS.undoHide(prefOwner(), j); route(); } }); };
+  if ($("#sharejob")) $("#sharejob").onclick = async () => {
+    const url = safeUrl(j.url), text = `${j.title}${j.company ? " · " + j.company : ""}${j.location ? " · " + j.location : ""}`;
+    if (navigator.share) { try { await navigator.share({ title: j.title, text, url }); } catch { /* a pessoa fechou a folha */ } return; }
+    try { await navigator.clipboard.writeText(`${text}\n${url}`); toast("Link da vaga copiado."); } catch { toast("Não deu para copiar o link.", true); }
+  };
   if ($("#sendsw")) $("#sendsw").onclick = (e) => busy(e.currentTarget, () => sendOne(id));
   if ($("#savejob")) $("#savejob").onclick = (e) => { const b = e.currentTarget; busy(b, () => saveJob(id, b)); };
   if ($("#ana")) $("#ana").onclick = (e) => busy(e.target, async () => { await api(`/api/jobs/${id}/analyze`, { method: "POST" }); openJob(id); });
@@ -1138,7 +1245,7 @@ window.addEventListener("message", (e) => {
 // O que a pessoa respondeu uma vez e vale para todo formulário. Sem resposta aqui = a vaga espera por ela.
 function answersOf(p = state.profile || {}) {
   const visa = p.ireland?.visaStatus || "";
-  return { ...(OC.VISA_DEFAULTS[visa] || {}), ...(p.answers || {}), visa, marketing: false, eeo: "decline" };
+  return { ...(OC.VISA_DEFAULTS?.[visa] || {}), ...(p.answers || {}), visa, marketing: false, eeo: "decline" };
 }
 const YN = [["true", "Sim"], ["false", "Não"]];
 const ANS = [
@@ -1179,7 +1286,7 @@ const ANS = [
   ]],
 ];
 // Chave de "necessidade" (NEED_LABEL) → campos do painel.
-const NEED_FIELDS = OC.NEED_FIELDS_OF || { work: ["work_auth", "sponsor_now", "sponsor_future"], salary: ["salary_year", "salary_hour"], start_date: ["notice"] };
+let NEED_FIELDS = OC.NEED_FIELDS_OF || { work: ["work_auth", "sponsor_now", "sponsor_future"], salary: ["salary_year", "salary_hour"], start_date: ["notice"] };
 function ansForm(needs = null) {
   const A = answersOf();
   const want = needs ? new Set(needs.flatMap((k) => NEED_FIELDS[k] || [k])) : null;
@@ -1233,7 +1340,7 @@ const themeNow = () => localStorage.getItem("sw-theme") || "auto";
 function applyTheme(t = themeNow()) {
   const dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0f1712" : "#123826");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0b1f15" : "#123826"); // o --forest de cada tema (o topo do app)
 }
 applyTheme();
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyTheme());
@@ -1263,6 +1370,7 @@ function viewDone(view) {
 async function route() {
   if (!state.me) return;
   const seq = ++routeSeq;
+  if (OC !== await ocP) await ocReady(); // 1ª vez só (oneclick.js chega junto com o app)
   extSync();
   const wait = sessionStorage.getItem("sw-capture-wait");
   if (wait) { sessionStorage.removeItem("sw-capture-wait"); importCaptured(JSON.parse(wait)); }
@@ -1300,14 +1408,20 @@ async function route() {
 }
 const skelPage = (view) => `<div class="sk-page" aria-label="Carregando"><i class="sk-l s"></i><i class="sk-l h"></i>${view === "pipeline" ? `<div class="sk-cols">${"<i class='sk-box'></i>".repeat(3)}</div>` : view === "dashboard" ? `<i class="sk-box hero"></i>${skelCards(3)}` : skelCards(4)}</div>`;
 document.addEventListener("click", (e) => { if (e.target.closest("[data-reroute]")) route(); });
-window.addEventListener("hashchange", async () => {
+window.addEventListener("hashchange", () => { if (!navM?.isSkipping()) onHash(); });
+async function onHash() {
   if (!state.me) { const m = authFromHash(); return m ? showAuth(m) : renderLanding(); }
   if (authFromHash()) return state.me.guest ? showAuth(authFromHash()) : (history.replaceState(null, "", "#/dashboard"), route());
   if (authCtl) { authCtl.destroy(); authCtl = null; document.body.classList.remove("is-auth"); }
-  $("#modal").hidden = true; document.body.style.overflow = "";
+  $("#modal").hidden = true; document.body.style.overflow = ""; closeSheet();
+  const y = navM?.savedY(); // voltar/avançar: a rolagem que a tela tinha; tela nova: topo
   await flushSave(); // não perde o que foi digitado no perfil
-  navFocus = true; route(); window.scrollTo(0, 0);
-});
+  navFocus = true;
+  const done = route();
+  if (y == null) { window.scrollTo(0, 0); navM?.settled(); } else done.then(() => navM?.restore(y));
+}
+// Voltar do Android, gesto de voltar, rolagem, teclado e janela que arrasta (public/nav.js). Fora da 1ª tela.
+import("./nav.js").then((m) => { navM = m; m.init({ close: (k) => (k === "modal" ? closeModal() : closeSheet(true)), onHash }); }).catch(() => {});
 
 const boxFile = (box) => box?.file || (box?.text && box.text.trim().length > 50 ? new File([box.text], "cv.txt", { type: "text/plain" }) : null);
 const onboardKey = () => `jp-onboarded:${state.me?.email || ""}`;
@@ -1324,10 +1438,11 @@ function seoWish() {
 }
 async function boot() {
   // Arquivo escolhido na cópia pré-renderizada, antes do app carregar (o botão é um <label> do input): não se perde.
-  const early = document.getElementById("lp-file");
+  const early = document.getElementById("lp-file"), earlyCam = document.getElementById("lp-cam"); // "Tirar foto do CV" também
   let earlyReady = false; // antes da página inicial do app aparecer, o arquivo espera (lido logo abaixo)
-  const takeEarly = () => { earlyReady = true; if (early?.files?.length) pickFiles(early.files); };
+  const takeEarly = () => { earlyReady = true; if (early?.files?.length) pickFiles(early.files); else if (earlyCam?.files?.length) pickFiles(earlyCam.files, { source: "camera" }); };
   if (early) early.onchange = () => earlyReady && pickFiles(early.files);
+  if (earlyCam) earlyCam.onchange = () => earlyReady && pickFiles(earlyCam.files, { source: "camera" });
   app.classList.remove("prerendered"); // a cópia pronta da página inicial (para buscadores) sai de cena aqui
   const wanted = authFromHash();
   const seo = seoWish();
@@ -1383,11 +1498,13 @@ function startOffline() {
   import("./offline.js").then((o) => {
     offline = o;
     o.initOffline?.({
-      onUpdate: (apply) => toast("Nova versão do StampWise.", false, { action: "Atualizar", onAction: () => apply() }),
+      onUpdate: (apply) => toast("Nova versão do StampWise.", false, { action: "Atualizar", onAction: () => apply(), sticky: true }),
       onNetwork: (online, info = {}) => setNetwork(online, info),
       onFeed: ({ added } = {}) => { if (added > 0 && state.me) toast(`${pl(added, "vaga nova", "vagas novas")} no feed de hoje.`, false, { action: "Ver", onAction: () => (location.hash = "#/search") }); },
       beforeReload: () => flushSave(),
     });
+    // Convite para instalar (só Chrome/Edge, só quem já voltou outro dia, no máximo 2 vezes). Depois dos avisos do boot.
+    if (state.me) setTimeout(() => o.nudgeInstall?.({ toast, busy: () => Boolean($("#toast")?.classList.contains("show")) || !$("#modal")?.hidden }), 8000);
   }).catch(() => {});
 }
 boot().finally(() => { setTimeout(startOffline, 0); setTimeout(warmReader, 900); setTimeout(refreshAttention, 1200); });
@@ -1402,9 +1519,11 @@ async function refreshAttention(o = {}) {
     if (!input) return null;
     const a = attention({ ...input, queue: EXT.q ? { ...EXT.q, items: qItems() } : null, newMatches: attnNew ?? state.me?.newJobs ?? 0 });
     await setBadge(badgeCount(a));
+    // Aviso de vagas novas ligado (Ajuda › App no celular): o sw.js recebe os cargos e lugares de agora (offline.js).
+    if (offline?.notifyOn?.()) offline.syncWatch(await offline.watchFrom({ profile: state.profile || {}, autopilot: await api("/api/autopilot").catch(() => null), places: homePlaces(state.profile || {}), base: a.total - a.newMatches }));
     // Espaço do navegador passando de 80%: avisa antes de encher (uma vez por dia), com o backup a um toque.
     const w = storageWarning?.(local.storageUse?.(), localStorage.getItem("sw-space-warned") || "");
-    if (w) { localStorage.setItem("sw-space-warned", w.key); toast(w.text, true, { action: "Baixar backup", onAction: () => download(`stampwise-backup-${new Date().toISOString().slice(0, 10)}.json`, local.exportData()) }); }
+    if (w) { localStorage.setItem("sw-space-warned", w.key); toast(w.text, true, { action: "Baixar backup", onAction: () => backupNow(), sticky: true }); }
     return a;
   } catch { return null; }
 }
@@ -1418,11 +1537,20 @@ function warmReader() {
   if (!LOCAL) return;
   // O leitor de PDF tem ~430 KB gzip: só com rede boa (4G/Wi-Fi) e sem "economia de dados". Senão baixa quando a pessoa soltar o CV.
   const c = navigator.connection, fast = !c || (!c.saveData && (!c.effectiveType || c.effectiveType === "4g"));
-  const go = () => {
-    ["./cv-file.js", ...(fast ? ["./vendor/unpdf/index.mjs", "./vendor/unpdf/pdfjs.mjs"] : []), "./firstrun.js", "./share.js"].forEach((u) => import(u).catch(() => {}));
-    local?.engineReady?.().catch(() => {}); // motor do CV e da busca, já com a 1ª tela pronta
-    // O índice do feed: o plano da primeira vez e a busca usam o mesmo arquivo (o service worker guarda).
-    IXP ||= fetch("feed/index.json").then((r) => (r.ok ? r.json() : Promise.reject(new Error("feed")))).catch(() => (IXP = null, null));
+  // Em fila, do mais urgente (ler o CV) ao menos, para não disputar a rede nem baixar o mesmo arquivo 2 vezes.
+  // pdf.js (1,4 MB de código) e o índice do feed (2,5 MB) são lidos nos workers (cv-worker.js, search-worker.js):
+  // import()/JSON.parse deles na página travava a página inicial do celular barato.
+  const go = async () => {
+    import("./share.js").catch(() => {});
+    const cf = await import("./cv-file.js").catch(() => null);
+    if (fast) {
+      await cf?.warmPdf?.();
+      // 1ª visita: o pdf.js pode ter descido antes do service worker controlar a página. Ele copia do cache do
+      // navegador (sem rede) para o CV abrir sem internet depois (sw.js › keepReader).
+      navigator.serviceWorker?.ready.then((r) => r.active?.postMessage({ type: "KEEP_READER" })).catch(() => {});
+    }
+    await local?.engineReady?.().catch(() => {}); // motor do CV e da busca, já com a 1ª tela pronta
+    if (fast) import("./search.js").then((S) => S.searchInfo()).catch(() => {}); // índice do feed, no worker da busca
   };
   (window.requestIdleCallback || setTimeout)(go);
 }
@@ -1513,5 +1641,5 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
-  $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
+  $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

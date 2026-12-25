@@ -1,6 +1,7 @@
 // Preferências aprendidas, guardadas só neste aparelho ("Não quero", salvar, enviar).
 // A conta da regra (quanto cada sinal pesa, no máximo 8 pontos) está em rank.js. Aqui é só guardar e ler.
 import { recordSignal, rankJobs, whyLine, companyKey } from "./rank.js";
+export { placeLabel } from "./places.js"; // local curto no cartão ("Athenry, Co. Galway")
 
 const key = (owner) => `sw-prefs:${String(owner || "guest").toLowerCase()}`;
 const blank = () => ({ v: 1, f: {}, names: {}, hide: {} });
@@ -38,19 +39,82 @@ export function prefsSummary(p) {
 }
 
 // ---------- Telas (aqui, e não no app.js, para não pesar a 1ª tela) ----------
-// "Não quero": pergunta o motivo. ui = { openModal, closeModal, esc, toast, $ }.
-export function askNotWanted(owner, j, ui, done) {
-  const R = [["cidade", "Longe de mim"], ["area", "Não é a minha área"], ["empresa", "Não quero esta empresa"], ["", "Outro motivo"]];
-  ui.openModal(`<h2>Esconder esta vaga?</h2><p class="sub">${ui.esc(j.title)}${j.company ? " · " + ui.esc(j.company) : ""}</p>
-    <p class="small muted">Diga o motivo e as próximas listas levam isso em conta. Fica só neste aparelho. Dá para desfazer em Meus dados.</p>
-    <div class="chiprow" id="nope-why">${R.map(([k, l]) => `<button type="button" class="chipbtn" data-why="${k}">${ui.esc(l)}</button>`).join("")}</div>`);
-  ui.$("#nope-why").onclick = (e) => {
-    const b = e.target.closest("[data-why]"); if (!b) return;
-    notWanted(owner, j, b.dataset.why);
-    ui.closeModal();
-    ui.toast(b.dataset.why ? "Vaga escondida. Vagas parecidas vão aparecer mais abaixo." : "Vaga escondida.");
-    done?.();
+// "Não quero" em 1 toque: o cartão some na hora e no lugar fica uma linha fina com "Por quê?" (opcional) e "Desfazer".
+// Sem motivo, só esconde (não aprende nada). Com motivo, a ordem aprende (rank.js). Desfazer volta tudo, inclusive o que aprendeu.
+// card = o elemento do cartão (some e volta no Desfazer). ui = { esc, toast }. done(hidden) avisa quem desenhou a lista.
+const WHY = [["cidade", "Longe de mim"], ["area", "Não é a minha área"], ["empresa", "Esta empresa não"]];
+function unlearn(owner, job, reason) {
+  if (!reason) return;
+  const p = loadPrefs(owner), inc = recordSignal(blank(), job, "down", reason).f;
+  for (const [k, [, d]] of Object.entries(inc)) { const c = p.f[k]; if (!c) continue; c[1] = Math.max(0, c[1] - d); if (!c[0] && !c[1]) { delete p.f[k]; delete p.names[k]; } }
+  save(owner, p);
+}
+export function nopeInline(owner, j, card, ui, done) {
+  notWanted(owner, j, "");
+  let why = "";
+  const row = document.createElement("div");
+  row.className = "nope-row"; row.setAttribute("role", "status"); if (card?.dataset?.id) row.dataset.id = card.dataset.id;
+  const draw = () => {
+    row.innerHTML = `<p class="nope-msg"><b>Vaga escondida.</b> ${why ? "Entendido: vagas parecidas vão mais para baixo." : "Por quê? <span class=\"muted\">(opcional)</span>"}</p>
+      ${why ? "" : `<div class="nope-why">${WHY.map(([k, l]) => `<button type="button" class="chipbtn" data-why="${k}">${ui.esc(l)}</button>`).join("")}</div>`}
+      <button type="button" class="linkbtn nope-undo" data-undo>Desfazer</button>`;
   };
+  draw();
+  row.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-why], [data-undo]"); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.why) { why = b.dataset.why; save(owner, recordSignal(loadPrefs(owner), j, "down", why)); draw(); row.querySelector("[data-undo]").focus({ preventScroll: true }); return; }
+    unlearn(owner, j, why); undoHide(owner, j);
+    if (card) { row.replaceWith(card); card.querySelector("[data-nope], .hj-skip")?.focus({ preventScroll: true }); } else row.remove();
+    ui.toast?.("Vaga de volta na lista.");
+    done?.(false);
+  });
+  if (card?.isConnected) { card.replaceWith(row); row.querySelector("[data-why]")?.focus({ preventScroll: true }); }
+  done?.(true);
+  return row;
+}
+// Gesto de arrastar o cartão para o lado (só toque; os botões continuam valendo). Esquerda = Não quero; direita = Salvar.
+// root recebe o gesto de todos os cartões (sel). act(card, "left"|"right") faz a ação; devolve false se não deu.
+export function swipeCards(root, sel, act, { canRight = () => true } = {}) {
+  if (!root || root.dataset.swipe) return;
+  root.dataset.swipe = 1;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let g = null, lastSwipe = 0;
+  // O toque que terminou um arrasto não pode virar "abrir a vaga".
+  root.addEventListener("click", (e) => { if (e.isTrusted && Date.now() - lastSwipe < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+  const reset = (c) => { c.style.transform = ""; c.style.transition = ""; c.classList.remove("sw-l", "sw-r", "sw-go"); };
+  root.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || e.target.closest("input, textarea, select, .nope-row")) return;
+    const c = e.target.closest(sel); if (!c) return;
+    g = { c, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
+  }, { passive: true });
+  root.addEventListener("pointermove", (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { g = null; return; } // rolando a lista
+      if (Math.abs(dx) < 14) return;
+      g.on = true; try { g.c.setPointerCapture(e.pointerId); } catch {}
+    }
+    g.dx = dx < 0 || canRight(g.c) ? dx : dx / 4;
+    g.c.style.transition = "none";
+    g.c.style.transform = `translateX(${g.dx}px)`;
+    const far = Math.abs(g.dx) > Math.min(110, g.c.offsetWidth * 0.35);
+    g.c.classList.toggle("sw-l", g.dx < 0); g.c.classList.toggle("sw-r", g.dx > 0); g.c.classList.toggle("sw-go", far);
+  }, { passive: true });
+  const end = async (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const { c, dx, on } = g; g = null;
+    if (!on) return;
+    lastSwipe = Date.now();
+    const dir = dx < 0 ? "left" : "right", far = Math.abs(dx) > Math.min(110, c.offsetWidth * 0.35);
+    c.style.transition = still ? "none" : "transform .18s ease";
+    if (!far || (dir === "right" && !canRight(c))) { c.style.transform = ""; setTimeout(() => reset(c), 200); return; }
+    if (dir === "left") c.style.transform = `translateX(${-c.offsetWidth}px)`; else c.style.transform = "";
+    setTimeout(async () => { reset(c); await act(c, dir); }, still ? 0 : 160);
+  };
+  root.addEventListener("pointerup", end);
+  root.addEventListener("pointercancel", (e) => { if (g && e.pointerId === g.id) { reset(g.c); g = null; } });
 }
 // Cartão de "Meus dados": o que a ordem aprendeu, com o botão para esquecer.
 export function prefsCardHtml(owner, { esc, icon }) {

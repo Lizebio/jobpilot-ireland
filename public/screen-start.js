@@ -16,6 +16,7 @@ async function viewStart(step = "1") {
       <p class="sub">É daqui que saem todos os currículos sob medida. Escolha o jeito mais fácil para você:</p>
       <div class="choices">
         <label class="choice rec"><span class="ic">${icon("upload", "lg")}</span><b>Enviar meu CV</b><span>PDF, Word, foto ou .txt. Toque aqui ou arraste o arquivo para qualquer lugar da página.</span><input type="file" id="wfile" accept="${esc(ACCEPT)}" hidden></label>
+        <label class="choice wcam"><span class="ic">${icon("camera", "lg")}</span><b>Tirar foto do CV</b><span>CV de papel? Fotografe cada página com a luz de frente. A foto é lida aqui no aparelho.</span><input type="file" id="wcam" accept="image/*" capture="environment" hidden></label>
         <button class="choice" id="wpaste"><span class="ic">${icon("paste", "lg")}</span><b>Colar o texto do CV</b><span>Copie do Word ou Google Docs e cole aqui.</span></button>
         <button class="choice" id="wzero"><span class="ic">${icon("edit", "lg")}</span><b>Começar do zero</b><span>Sem CV? Sem problema: respondemos juntos.</span></button>
         <button class="choice" id="wsample"><span class="ic">${icon("eye", "lg")}</span><b>Só quero ver como funciona</b><span>Usamos um perfil de exemplo (dá para trocar depois).</span></button>
@@ -23,6 +24,7 @@ async function viewStart(step = "1") {
         <div class="row mt-12"><button class="btn primary lg" id="wimport">Ler meu CV ${icon("arrow")}</button></div></div></div>`;
     const done = async (r) => { state.profile = r.profile; await saveProfile(); toast("CV lido. Confira o perfil depois."); location.hash = "#/start/2"; };
     $("#wfile").onchange = () => pickFiles($("#wfile").files);
+    $("#wcam").onchange = () => pickFiles($("#wcam").files, { source: "camera" });
     if (state.openPaste) { state.openPaste = false; $("#wpastebox").hidden = false; $("#wtext").focus(); }
     $("#wpaste").onclick = () => { $("#wpastebox").hidden = false; $("#wtext").focus(); };
     $("#wimport").onclick = (e) => busy(e.target, async () => done(await api("/api/profile/import", { method: "POST", body: { text: $("#wtext").value } })));
@@ -37,40 +39,50 @@ async function viewStart(step = "1") {
     const roles = new Set(p.targetRoles || []), places = new Set(zero && untouchedPlace ? [] : homePlaces(p));
     const A = p.answers || {};
     const SC = zero ? await import("./sem-cv.js") : null, expHtml = SC ? SC.zeroExpHtml() : "";
+    // Celular, sem CV: uma pergunta por tela, com o teclado certo e o "Continuar" logo abaixo do campo.
+    // O mesmo formulário do computador; só uma parte aparece por vez. O voltar do Android volta uma pergunta.
+    const stepMode = zero && MOBILE;
+    // O convidado se chama "você" na local-api: isso nunca vai para o campo do nome.
+    const myName = p.personal?.name || (state.me?.guest || state.me?.name === "você" ? "" : state.me?.name || "");
     const yn = (k, label, hint) => `<fieldset class="ynq"><legend>${label}</legend>${hint ? `<p class="tiny muted">${hint}</p>` : ""}<div class="seg">${YN.map(([v, l]) => `<label><input type="radio" name="${k}" value="${v}" ${String(A[k]) === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></fieldset>`;
+    const q = (k, title, html, help = "") => `<section class="wq" data-wq="${k}"><h2 class="wq-t" tabindex="-1">${title}</h2>${help ? `<p class="wq-help small muted">${help}</p>` : ""}${html}</section>`;
     const draw = () => {
-      $("#wroles").innerHTML = [...new Set([...roles, ...ROLE_SUGGESTIONS])].map((r) => `<button type="button" class="chipbtn ${roles.has(r) ? "on" : ""}" data-role="${esc(r)}">${roles.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
-      $("#wplaces").innerHTML = PLACES.map((r) => `<button type="button" class="chipbtn ${places.has(r) ? "on" : ""}" data-place="${esc(r)}">${places.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
+      $("#wroles").innerHTML = [...new Set([...roles, ...ROLE_SUGGESTIONS])].map((r) => `<button type="button" class="chipbtn ${roles.has(r) ? "on" : ""}" data-role="${esc(r)}" aria-pressed="${roles.has(r)}">${roles.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
+      $("#wplaces").innerHTML = PLACES.map((r) => `<button type="button" class="chipbtn ${places.has(r) ? "on" : ""}" data-place="${esc(r)}" aria-pressed="${places.has(r)}">${places.has(r) ? icon("check") + " " : ""}${esc(r)}</button>`).join("");
     };
-    app.innerHTML = `<div class="wizard">${top}${prog}<span class="eyebrow">Passo 2 de 3</span><h1>Você e a Irlanda.</h1>
-      <p class="sub">Com isso o StampWise coloca a linha certa de permissão de trabalho no CV e prioriza as vagas que combinam com você.</p>
-      <form id="w2"><div class="grid g2"><div><label>Seu nome completo</label><input name="name" required value="${esc(p.personal?.name || state.me.name || "")}"></div>
-        <div><label>Telefone <span class="opt">(de preferência irlandês, +353)</span></label><input name="phone" value="${esc(p.personal?.phone || "")}" placeholder="+353 8x xxx xxxx"></div>
-        ${LOCAL ? `<div><label>E-mail</label><input name="email" type="email" value="${esc(p.personal?.email || "")}"></div>` : ""}</div>
-        <label>Qual é o seu visto?</label><div class="radios">${VISA.map(([k, l, d]) => `<label class="radio"><input type="radio" name="visa" value="${k}" ${p.ireland?.visaStatus === k ? "checked" : ""}><div><b>${l}</b>${d ? `<span>${d}</span>` : ""}</div></label>`).join("")}</div>
-        <label>Que vagas você procura? <span class="opt">(toque para escolher; pode digitar outra)</span></label><div class="chiprow" id="wroles"></div>
-        <div class="row"><input id="wrole" placeholder="Outra vaga, ex.: Receptionist" class="flex-1"><button type="button" class="btn" id="waddrole">${icon("plus")} Adicionar</button></div>
-        <label>Onde?</label><div class="chiprow" id="wplaces"></div>
+    app.innerHTML = `<div class="wizard${stepMode ? " wz-step" : ""}">${top}${prog}<span class="eyebrow" id="wz-eb">Passo 2 de 3</span><h1 class="wz-intro">Você e a Irlanda.</h1>
+      <p class="sub wz-intro">Com isso o StampWise coloca a linha certa de permissão de trabalho no CV e prioriza as vagas que combinam com você.</p>
+      <form id="w2"${stepMode ? " novalidate" : ""}>
+        ${q("name", "Como você se chama?", `<label>Seu nome completo</label><input name="name" required autocomplete="name" autocapitalize="words" enterkeyhint="next" value="${esc(myName)}">`, "Vai no topo do CV, do jeito que você escrever.")}
+        ${q("contact", "Como as empresas falam com você?", `<div class="grid g2"><div><label>Telefone <span class="opt">(de preferência irlandês, +353)</span></label><input name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" value="${esc(p.personal?.phone || "")}" placeholder="+353 8x xxx xxxx"></div>
+          ${LOCAL ? `<div><label>E-mail</label><input name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="next" value="${esc(p.personal?.email || "")}"></div>` : ""}</div>`, `As empresas respondem por aqui. Vai no CV${LOCAL ? " e fica só neste aparelho" : ""}.`)}
+        ${q("visa", "Qual é o seu visto?", `<label class="wq-lbl">Qual é o seu visto?</label><div class="radios">${VISA.map(([k, l, d]) => `<label class="radio"><input type="radio" name="visa" value="${k}" ${p.ireland?.visaStatus === k ? "checked" : ""}><div><b>${l}</b>${d ? `<span>${d}</span>` : ""}</div></label>`).join("")}</div>`, "Muda a frase de permissão de trabalho no CV e quais vagas aparecem primeiro.")}
+        ${q("roles", "Que vagas você procura?", `<label class="wq-lbl">Que vagas você procura? <span class="opt">(toque para escolher; pode digitar outra)</span></label><div class="chiprow" id="wroles"></div>
+          <div class="row"><input id="wrole" placeholder="Outra vaga, ex.: Receptionist" class="flex-1" aria-label="Outra vaga" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button type="button" class="btn" id="waddrole">${icon("plus")} Adicionar</button></div>`, "Pode escolher mais de uma. Os nomes ficam em inglês, como nas vagas.")}
+        ${q("places", "Onde você quer trabalhar?", `<label class="wq-lbl">Onde?</label><div class="chiprow" id="wplaces"></div>`, "Pode escolher mais de uma cidade.")}
         ${expHtml}
-        <h3 class="mx-0 mt-28 mb-2">Duas respostas que liberam mais vagas</h3>
-        <p class="small muted mx-0 mt-0 mb-6">Quase todo formulário pergunta isso. Responda uma vez e o StampWise usa em todos. Dá para mudar em Meu perfil.</p>
-        ${yn("consent_privacy", "Posso aceitar o aviso de privacidade da empresa e confirmar que suas informações são verdadeiras?", "Sem isso, a maioria das vagas fica fora do envio automático.")}
-        ${yn("declarations", "Você não tem parentes na empresa, não ocupa cargo público e não tem cláusula de não concorrência?", "Se algum for verdade, responda Não: essas vagas vão esperar você.")}
-        <div class="row mt-26"><a class="btn ghost" href="#/start">${icon("back")} Voltar</a><span class="spacer"></span><button class="btn primary lg">Continuar ${icon("arrow")}</button></div></form></div>`;
+        ${q("answers", "Duas respostas que liberam mais vagas", `<h3 class="mx-0 mt-28 mb-2 wq-lbl">Duas respostas que liberam mais vagas</h3>
+          <p class="small muted mx-0 mt-0 mb-6">Quase todo formulário pergunta isso. Responda uma vez e o StampWise usa em todos. Dá para mudar em Meu perfil.</p>
+          ${yn("consent_privacy", "Posso aceitar o aviso de privacidade da empresa e confirmar que suas informações são verdadeiras?", "Sem isso, a maioria das vagas fica fora do envio automático.")}
+          ${yn("declarations", "Você não tem parentes na empresa, não ocupa cargo público e não tem cláusula de não concorrência?", "Se algum for verdade, responda Não: essas vagas vão esperar você.")}`)}
+        <p class="small c-bad wz-err" id="wz-err" role="alert" hidden></p>
+        <div class="row mt-26 wz-desk"><a class="btn ghost" href="#/start">${icon("back")} Voltar</a><span class="spacer"></span><button class="btn primary lg">Continuar ${icon("arrow")}</button></div>
+        ${stepMode ? `<div class="wz-nav"><button type="button" class="btn ghost" id="wz-back">${icon("back")} Voltar</button><span class="spacer"></span><button type="button" class="btn primary lg" id="wz-next">Continuar ${icon("arrow")}</button></div>` : ""}</form></div>`;
     draw();
     app.onclick = (e) => {
       const r = e.target.closest("[data-role]"), pc = e.target.closest("[data-place]");
-      if (r) { roles.has(r.dataset.role) ? roles.delete(r.dataset.role) : roles.add(r.dataset.role); draw(); }
-      if (pc) { places.has(pc.dataset.place) ? places.delete(pc.dataset.place) : places.add(pc.dataset.place); draw(); }
+      // O desenho novo troca os botões: o foco volta para o mesmo (leitor de tela e teclado não se perdem).
+      const again = (sel) => app.querySelector(sel)?.focus({ preventScroll: true });
+      if (r) { const v = r.dataset.role; roles.has(v) ? roles.delete(v) : roles.add(v); draw(); again(`[data-role="${CSS.escape(v)}"]`); stepMode && wzLabel(); }
+      if (pc) { const v = pc.dataset.place; places.has(v) ? places.delete(v) : places.add(v); draw(); again(`[data-place="${CSS.escape(v)}"]`); stepMode && wzLabel(); }
     };
     const addRole = () => { const v = $("#wrole").value.trim(); if (v) { roles.add(v); $("#wrole").value = ""; draw(); } };
     $("#waddrole").onclick = addRole;
-    $("#wrole").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addRole(); } };
-    $("#w2").onsubmit = (e) => {
-      e.preventDefault();
-      const f = Object.fromEntries(new FormData(e.target));
-      busy(e.submitter, async () => {
-        p.personal = { ...p.personal, name: f.name, phone: f.phone, ...(LOCAL ? { email: f.email } : {}) };
+    $("#wrole").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if ($("#wrole").value.trim()) addRole(); else if (stepMode) wzGo(1); } };
+    const save = (submitter) => {
+      const f = Object.fromEntries(new FormData($("#w2")));
+      return busy(submitter, async () => {
+        p.personal = { ...p.personal, name: (f.name || "").trim(), phone: (f.phone || "").trim(), ...(LOCAL ? { email: (f.email || "").trim() } : {}) };
         p.ireland = { ...p.ireland, visaStatus: f.visa || p.ireland?.visaStatus || "", counties: [...places] };
         const home = [...places].find((x) => x !== "Remote");
         if (zero && home && untouchedPlace) p.personal.location = `${home}, Ireland`;
@@ -82,6 +94,74 @@ async function viewStart(step = "1") {
         if (LOCAL) state.me = await api("/api/me");
         location.hash = "#/start/3";
       });
+    };
+    // ----- uma pergunta por tela -----
+    const qs = stepMode ? [...app.querySelectorAll("#w2 .wq")] : [];
+    let cur = 0;
+    const filled = (s) => [...s.querySelectorAll("input:not([type=radio]):not(#wrole), textarea")].some((i) => i.value.trim()) || Boolean(s.querySelector("input[type=radio]:checked, select option:checked:not([value=''])"))
+      || (s.dataset.wq === "roles" && roles.size > 0) || (s.dataset.wq === "places" && places.size > 0);
+    // Pergunta opcional ainda vazia: o botão diz "Pular", para ninguém achar que é obrigatório preencher.
+    function wzLabel() {
+      const s = qs[cur]; if (!s) return;
+      const last = cur === qs.length - 1, skip = !["name", "roles"].includes(s.dataset.wq) && !filled(s);
+      // Só troca o texto quando muda: trocar o conteúdo entre o dedo descer e subir faz o Chrome perder o toque.
+      const b = $("#wz-next"), want = last ? "last" : skip ? "skip" : "next";
+      if (b.dataset.k !== want) { b.dataset.k = want; b.innerHTML = want === "last" ? `${icon("search")} Ver as vagas` : want === "skip" ? "Pular" : `Continuar ${icon("arrow")}`; }
+      b.classList.toggle("primary", last || !skip);
+    }
+    function wzShow(i, { focus = true } = {}) {
+      cur = Math.max(0, Math.min(qs.length - 1, i));
+      qs.forEach((s, k) => s.classList.toggle("cur", k === cur));
+      $("#wz-eb").textContent = `Pergunta ${cur + 1} de ${qs.length}`;
+      $("#wz-err").hidden = true;
+      app.querySelectorAll(".wz-intro").forEach((x) => (x.hidden = cur > 0));
+      const t = `Pergunta ${cur + 1} de ${qs.length} · StampWise`;
+      document.title = t; setTimeout(() => { if ($(".wz-step")) document.title = t; }); // o route() põe o título da tela depois
+      wzLabel();
+      if (!focus) return;
+      window.scrollTo(0, 0);
+      // Campo de texto: o teclado já abre (o toque em Continuar é o gesto que o iPhone exige). Senão, o título.
+      const s = qs[cur], inp = s.querySelector("input:not([type=radio]):not(#wrole), textarea");
+      (inp && !inp.value ? inp : s.querySelector(".wq-t")).focus({ preventScroll: true });
+    }
+    function wzGo(d) {
+      const s = qs[cur];
+      if (d > 0 && s.dataset.wq === "name") {
+        const inp = s.querySelector("[name=name]");
+        if (!inp.value.trim()) { $("#wz-err").textContent = "Escreva o seu nome. Ele vai no topo do CV."; $("#wz-err").hidden = false; inp.focus(); return; }
+      }
+      // A vaga procurada decide todas as vagas e o 1º CV (QA-M9): não dá para pular. O que foi digitado e não
+      // adicionado entra sozinho.
+      if (d > 0 && s.dataset.wq === "roles") {
+        if ($("#wrole").value.trim()) addRole();
+        if (!roles.size) { $("#wz-err").textContent = "Escolha pelo menos uma vaga ou escreva a sua. É com ela que o StampWise procura."; $("#wz-err").hidden = false; return; }
+      }
+      if (d > 0 && s.dataset.wq === "contact") {
+        const em = s.querySelector("[name=email]");
+        if (em?.value.trim() && !em.checkValidity()) { $("#wz-err").textContent = "Este e-mail parece incompleto. Confira ou deixe em branco."; $("#wz-err").hidden = false; em.focus(); return; }
+      }
+      if (d > 0 && cur === qs.length - 1) return save($("#wz-next"));
+      if (d > 0) { history.pushState({ ...(history.state || {}), wq: cur + 1 }, ""); wzShow(cur + 1); }
+      else if (cur > 0) history.back(); // o popstate abaixo mostra a pergunta anterior
+      else location.hash = "#/start";
+    }
+    if (stepMode) {
+      $("#wz-next").onclick = () => wzGo(1);
+      $("#wz-back").onclick = () => wzGo(-1);
+      // Voltar do Android, gesto de voltar e o botão Voltar: a pergunta anterior, sem sair da tela.
+      const onPop = (e) => { if (!$("#w2") || !$(".wz-step")) return removeEventListener("popstate", onPop); if (location.hash === "#/start/2") wzShow(e.state?.wq || 0); };
+      addEventListener("popstate", onPop);
+      // Digitar e mudar campos troca "Pular" por "Continuar". Escolher o visto não avança sozinho (QA-M9: quem toca na
+      // opção e logo em "Continuar" pulava a pergunta seguinte sem ver).
+      $("#w2").addEventListener("input", wzLabel);
+      $("#w2").addEventListener("change", wzLabel);
+      wzShow(myName ? Math.min(history.state?.wq || 0, qs.length - 1) : 0, { focus: false }); // recarregou no meio, sem nome salvo: do começo
+    }
+    $("#w2").onsubmit = (e) => {
+      e.preventDefault();
+      // Enter no teclado do celular ("Próximo"): vai para a próxima pergunta; só a última salva.
+      if (stepMode) return wzGo(1);
+      save(e.submitter);
     };
     return;
   }
@@ -140,6 +220,8 @@ async function importFile(f) {
 async function viewNovo() {
   document.body.classList.remove("is-landing");
   if (FR.done) return frNext();
+  // Recarregou (ou o Android descartou a aba) nas perguntas: volta na mesma pergunta, com o CV já lido.
+  if (!FR.file && !FR.text && resumeFr()) return frNext();
   if (!FR.file && !FR.text) { location.hash = profileEmpty(state.profile) ? "#/start" : "#/pronto"; return; }
   app.innerHTML = frStepsHtml();
   FR.busy = true;
@@ -151,14 +233,31 @@ async function frRead() {
   let r = FR.read;
   if (!r && FR.text) r = { text: FR.text, kind: "txt", confirm: [], warnings: [] };
   frStep("open", "on", FR.file ? esc(FR.file.name) : "");
+  // O arquivo fica guardado no aparelho até o perfil ser gravado: recarregar no meio da leitura recomeça sozinho.
+  if (FR.file && !r) keepIncoming(FR.file, FR.source);
   if (!r) {
-    try {
-      r = await readCvText(FR.file, (ev) => {
-        if (ev.step === "pages") frStep("open", "on", `${KIND_PT[ev.kind] || "Arquivo"} com ${pl(ev.pages, "página")}`);
-        else if (ev.step === "ocr-load") frStep("open", "on", `Baixando o leitor de fotos (${Math.round(ev.pct || 0)}%), só na primeira vez`);
-        else if (ev.step === "ocr") frStep("open", "on", `Lendo a foto: página ${ev.page} de ${ev.pages} (${Math.round(ev.pct || 0)}%)`);
-      });
-    } catch (e) { return frError("open", e); }
+    // Foto do CV: várias fotos = várias páginas. Depois da 1ª, pergunta se há outra (enquanto lê a que chegou).
+    const pages = [FR.file, ...(FR.more || [])];
+    const ask = isPhoto(FR.file) && pages.length === 1 ? askMorePages(pages, FR.source === "camera") : null;
+    const parts = []; let lastErr = null;
+    for (let i = 0; i < pages.length || (ask && !ask.done && (await ask.wait(), i < pages.length)); i++) {
+      const multi = pages.length > 1 || ask;
+      try {
+        parts.push(await readCvText(pages[i], (ev) => {
+          if (ev.step === "pages") frStep("open", "on", `${KIND_PT[ev.kind] || "Arquivo"} com ${pl(ev.pages, "página")}`);
+          else if (ev.step === "ocr-load") frStep("open", "on", `Baixando o leitor de fotos (${Math.round(ev.pct || 0)}%), só na primeira vez`);
+          else if (ev.step === "ocr") frStep("open", "on", multi ? `Lendo a foto da página ${i + 1} (${Math.round(ev.pct || 0)}%)` : `Lendo a foto: página ${ev.page} de ${ev.pages} (${Math.round(ev.pct || 0)}%)`);
+        }));
+        if (multi) frStep("open", "on", `${pl(parts.length, "página lida", "páginas lidas")}${ask && !ask.done ? ". Tem outra página? Veja abaixo." : ""}`);
+      } catch (e) {
+        lastErr = e;
+        if (!parts.length && (i === pages.length - 1 && (!ask || ask.done))) { ask?.close(); dropIncoming(); return frError("open", e); }
+        toast(`Não consegui ler a foto da página ${i + 1}: ${e?.message || "tente outra foto"}`, true);
+      }
+    }
+    ask?.close();
+    if (!parts.length) return dropIncoming(), frError("open", lastErr || new Error("Não consegui ler as fotos. Tente com mais luz, o papel reto e a página inteira na foto."));
+    r = parts.length === 1 ? parts[0] : joinPages(parts);
   }
   FR.read = r; mark("sw:read");
   frStep("open", "done", `${KIND_PT[r.kind] || "Arquivo"}${r.pages ? ` com ${pl(r.pages, "página")}` : ""}${r.ocr ? ", lido por foto" : ""}`);
@@ -180,6 +279,7 @@ async function frRead() {
   }
   state.profile = p;
   try { await saveProfile(); } catch (e) { return frError("profile", e); }
+  dropIncoming(); // o perfil está gravado: daqui em diante quem retoma é o resumo das perguntas (saveResume)
   const name = p.personal?.name || "";
   frStep("profile", "done", `${name ? `${esc(name)}: ` : ""}${pl(p.experience?.length || 0, "experiência")}, ${pl(p.skills?.length || 0, "habilidade")}${p.languages?.length ? `, ${pl(p.languages.length, "idioma")}` : ""}`);
   mark("sw:profile");
@@ -195,7 +295,64 @@ async function frRead() {
   FR.done = true; FR.qi = 0; FR.file = null;
   FR.questions = (FR.plan.questions || []).filter((q) => !answered(q));
   FR.confira = conferItems();
+  FR.saveResume = saveResume; saveResume(); // o app.js (frNext) chama a cada passo
   setTimeout(() => { if (location.hash === "#/novo") frNext(); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 200 : 900);
+}
+// ---------- recarregar no meio da 1ª vez ----------
+// Antes do perfil ser gravado, o arquivo fica na caixa de entrada do share.js (Cache, 24 h): o boot do app.js o pega de
+// volta e a leitura recomeça. Depois, as perguntas que faltam ficam em localStorage e viewNovo retoma na mesma.
+const RESUME_TTL = 24 * 60 * 60 * 1000;
+const resumeKey = () => `jp-fr-resume:${state.me?.email || "guest"}`;
+let keptP = null;
+function keepIncoming(f, source) { keptP = import("./share.js").then((sh) => sh.keep?.(f, source || "open")).catch(() => {}); }
+function dropIncoming() { const k = keptP; keptP = null; if (k) k.then(() => import("./share.js")).then((sh) => sh.takeInbox?.()).catch(() => {}); }
+function saveResume() {
+  try {
+    if (!FR.confira?.length && !(FR.questions?.length > (FR.qi || 0))) return localStorage.removeItem(resumeKey());
+    const pl0 = FR.plan || {};
+    localStorage.setItem(resumeKey(), JSON.stringify({ at: Date.now(), qi: FR.qi || 0, questions: FR.questions || [], confira: FR.confira || [], accept: FR.accept || null,
+      read: { ocr: Boolean(FR.read?.ocr), kind: FR.read?.kind || "", pages: FR.read?.pages || 0, confirm: FR.read?.confirm || [] },
+      plan: { scarcity: pl0.scarcity || null, fields: pl0.fields || {}, stats: pl0.stats || {}, terms: pl0.terms || [] } }));
+  } catch { /* sem espaço: só não retoma */ }
+}
+function resumeFr() {
+  let rec = null;
+  try { rec = JSON.parse(localStorage.getItem(resumeKey()) || "null"); } catch { /* estragado */ }
+  if (!rec || Date.now() - rec.at > RESUME_TTL || profileEmpty(state.profile)) { localStorage.removeItem(resumeKey()); return false; }
+  const questions = (rec.questions || []).slice(rec.qi || 0).filter((q) => !answered(q));
+  if (!questions.length && !rec.confira?.length) { localStorage.removeItem(resumeKey()); return false; }
+  // O que já foi corrigido no "Confira" e gravado aparece no campo (o valor guardado no resumo pode ser o antigo).
+  const confira = (rec.confira || []).map((x) => ({ ...x, value: getPath(state.profile, x.path) || x.value || "" }));
+  Object.assign(FR, { done: true, qi: 0, questions, confira, plan: rec.plan, read: rec.read, accept: rec.accept || undefined, saveResume, resumed: true });
+  return true;
+}
+
+// ---------- CV em foto com mais de uma página ----------
+const isPhoto = (f) => Boolean(f) && (/^image\//.test(f.type || "") || /\.(jpe?g|png|webp|hei[cf])$/i.test(f.name || ""));
+const MAX_PHOTOS = 4;
+// Junta a leitura de cada foto como páginas de um CV só (mesma ordem em que foram tiradas).
+function joinPages(parts) {
+  const uniq = (xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()];
+  return { ...parts[0], text: parts.map((x) => x.text || "").join("\n\n"), pages: parts.length, ocr: parts.some((x) => x.ocr),
+    confidence: Math.min(...parts.map((x) => x.confidence ?? 100)), confirm: uniq(parts.flatMap((x) => x.confirm || [])), warnings: uniq(parts.flatMap((x) => x.warnings || [])) };
+}
+// Cartão abaixo dos passos: "O CV tem outra página?" com a câmera (ou a galeria) e "Não, pode seguir".
+// Cada foto nova entra em pages; wait() espera a pessoa decidir; done = não vem mais nenhuma.
+function askMorePages(pages, camera) {
+  const box = $("#fr-below"); if (!box) return null;
+  let resolve = null;
+  const ctl = { done: false, wait: () => (ctl.done ? Promise.resolve() : new Promise((ok) => (resolve = ok))), close: () => { if (ctl.done) return; ctl.done = true; box.querySelector(".fr-pages")?.remove(); resolve?.(); } };
+  const draw = () => {
+    const n = pages.length + 1;
+    if (n > MAX_PHOTOS) return ctl.close();
+    box.innerHTML = `<div class="card fr-pages" data-step="mais"><p class="fr-pages-t">${icon("check")} <b>${pl(pages.length, "página recebida", "páginas recebidas")}.</b> O CV tem outra página?</p>
+      <div class="row"><label class="btn primary" for="fr-cam" id="fr-campick">${icon("camera")} ${camera ? "Tirar foto" : "Escolher a foto"} da página ${n}</label><input type="file" id="fr-cam" class="lp-file" accept="image/*"${camera ? ' capture="environment"' : ""}><button class="btn ghost" id="fr-nomore">Não, pode seguir</button></div>
+      <p class="tiny muted mx-0 mb-0">Papel reto, com luz de frente e a página inteira na foto.</p></div>`;
+    $("#fr-cam").onchange = (e) => { const f = e.target.files?.[0]; if (f) { pages.push(f); draw(); resolve?.(); resolve = null; } };
+    $("#fr-nomore").onclick = () => ctl.close();
+  };
+  draw();
+  return ctl;
 }
 const answered = (q) => {
   const A = state.profile?.answers || {};
@@ -262,11 +419,23 @@ function conferItems() {
 }
 
 // ---------- momento mágico ----------
+// "Em Galway achamos 0 vagas" soa como erro (QA-M3). Sem nada na cidade nem perto, diz isso e o que vem abaixo.
+const scarceText = (sc) => !sc.local && !sc.nearby ? `Hoje não há vaga para você em ${sc.county} nem perto. Abaixo, a melhor da Irlanda; o feed muda todo dia.` : sc.message;
+// O 1º CV é de outro condado (a busca caiu para a Irlanda toda): o cartão diz onde fica, para ninguém se assustar depois.
+async function farNote(job, p) {
+  const home = homePlaces(p).filter((x) => x !== "Remote");
+  if (!home.length || !job?.location) return "";
+  const PL = await import("./places.js").catch(() => null); if (!PL?.countiesOf) return "";
+  const c = [...(PL.countiesOf(job.location) || [])];
+  if (!c?.length || c.includes("*") || c.some((x) => home.some((h) => x.toLowerCase() === h.toLowerCase()))) return "";
+  return `Fica em ${c[0]}, longe de ${home[0]}. Hoje é a melhor vaga para você no feed.`;
+}
 async function viewMagic() {
   document.body.classList.remove("is-landing");
   const p = state.profile = await api("/api/profile");
   if (profileEmpty(p)) { location.hash = "#/start"; return; }
   app.innerHTML = frShell("pronto", `<div id="fr-magic" class="fr-magic"><div class="skeleton w-70 h-44"></div><div class="skeleton w-45"></div></div>`);
+  localStorage.removeItem(resumeKey()); // chegou ao Pronto: nada para retomar
   FR.plan = await frPlan(FR.accept);
   await rankReady(); if (PREFS?.keepPlan(p, FR.plan)) saveProfile().catch(() => {}); // Pronto = Turbo = Início (QA-01)
   localStorage.setItem(onboardKey(), "1");
@@ -280,9 +449,9 @@ async function viewMagic() {
   const box = $("#fr-magic"); if (!box) return;
   box.innerHTML = `<span class="eyebrow">${icon("sparkle")} Pronto${first ? `, ${esc(first)}` : ""}</span>
     <h1 class="fr-big">${matched ? `<b data-n="matched">${matched}</b> ${matched === 1 ? "vaga combina" : "vagas combinam"} com você.` : `<span data-n="matched" hidden>0</span>Seu perfil está pronto.`}</h1>
-    <p class="fr-sub">${ready ? `<b data-n="ready">${ready}</b> ${ready === 1 ? "sai" : "saem"} pelo StampWise: o formulário é preenchido e enviado com um CV feito para cada vaga.${MOBILE ? " O envio roda no computador, com a extensão do Chrome." : ext ? "" : " Falta só a extensão do Chrome."}` : `<span data-n="ready" hidden>0</span>Nenhuma sai sozinha hoje. Você recebe o CV pronto e envia pelo site da empresa.`}${s.assist ? ` ${ready ? "Outras" : "Mas"} <b>${s.assist}</b> ${s.assist === 1 ? "sai preenchida" : "saem preenchidas"} para você: você confere e clica em Enviar.` : ""}</p>
+    <p class="fr-sub">${ready ? `<b data-n="ready">${ready}</b> ${ready === 1 ? "sai" : "saem"} pelo StampWise: o formulário é preenchido e enviado com um CV feito para cada vaga.${MOBILE ? " O envio roda no computador, com a extensão do Chrome." : ext ? "" : " Falta só a extensão do Chrome."}` : `<span data-n="ready" hidden>0</span>Nenhuma sai sozinha hoje. Você recebe o CV pronto e envia pelo site da empresa.`}${s.assist ? ` ${ready ? "Outras" : "Mas"} <b>${s.assist}</b> ${s.assist === 1 ? "sai preenchida" : "saem preenchidas"} para você${MOBILE ? " no computador, com a extensão do Chrome" : ": você confere e clica em Enviar"}.` : ""}</p>
     ${later && pending.length ? `<p class="fr-unlock">${icon("bolt")} Responda ${pl(pending.length, "pergunta")} e libere mais ${pl(later, "vaga")}. <button class="linkbtn" id="fr-answer">Responder agora</button></p>` : ""}
-    ${FR.plan.scarcity?.message ? `<p class="callout fr-scarce">${icon("target")}<span>${esc(FR.plan.scarcity.message)}</span></p>` : ""}
+    ${FR.plan.scarcity?.message ? `<p class="callout fr-scarce">${icon("target")}<span>${esc(scarceText(FR.plan.scarcity))}</span></p>` : ""}
     <div id="fr-cv" class="fr-cv"><div class="fr-cvload"><span class="spin"></span> Preparando o seu primeiro CV sob medida…</div></div>
     <div class="fr-acts" id="fr-acts"></div>
     ${guest ? `<div class="fr-guest"><p class="small">${icon("lock")} Seus dados estão só neste navegador.</p><div class="row"><button class="btn sm" id="fr-save">Guardar com senha</button><button class="linkbtn danger" id="fr-wipe">Apagar tudo deste navegador</button></div></div>` : ""}`;
@@ -299,6 +468,7 @@ async function viewMagic() {
   const { a, job } = got;
   cvBox.innerHTML = `<button class="fr-cvcard" data-open-app="${a.id}"><span class="ring-mini"><span class="sr-only">Encaixe </span>${job.match_score || "–"}<span class="sr-only"> de 100. </span></span><span><small>${a.cv_data?.needs_fix ? "Seu primeiro CV: falta passar uns pontos para o inglês" : "Seu primeiro CV, feito para esta vaga"}</small><b>${esc(job.title)}</b><em>${esc([job.company, job.location].filter(Boolean).join(" · "))}</em></span>${icon("arrow")}</button>`;
   cvBox.querySelector("[data-open-app]").onclick = () => openApplication(a.id);
+  farNote(job, state.profile).then((t) => { if (t && cvBox.isConnected) cvBox.insertAdjacentHTML("beforeend", `<p class="tiny muted fr-far">${icon("target")} ${esc(t)}</p>`); }).catch(() => {});
   // O plano não contou nenhuma pronta, mas esta vaga sai pelo StampWise: a frase acompanha o botão.
   if (!ready && oneClick(job) && $(".fr-sub")) $(".fr-sub").innerHTML = `<span data-n="ready" hidden>0</span>Esta vaga sai pelo StampWise: o formulário é preenchido e enviado com o CV feito para ela.${MOBILE ? " O envio roda no computador, com a extensão do Chrome." : EXT.on ? "" : " Falta só a extensão do Chrome."}`;
   frActs(got);

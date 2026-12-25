@@ -8,16 +8,21 @@
 // - /api/* e outros domínios (Greenhouse etc.): nunca passam por aqui.
 // - POST ./share-target ("Compartilhar" do Android, manifest share_target): guarda o arquivo no Cache
 //   "stampwise-inbox" (o app lê com share.js › takeInbox) e manda para ./?inbox=1#/start.
+// - Aviso de vagas novas (Android/Chrome com o app instalado e a pessoa tendo ligado em Ajuda › App no celular):
+//   no periodicsync, conta as vagas novas que batem com os cargos e lugares guardados em "stampwise-watch"
+//   (public/feed-watch.js) e mostra UMA notificação local + número no ícone. Sem servidor de push.
 // O escopo é a pasta do sw.js: /jobpilot-ireland/ no GitHub Pages e / no servidor.
+try { importScripts("feed-watch.js"); } catch { /* sem o arquivo: só não avisa */ }
 const VERSION = "dev";
 const PRECACHE = [];
 
-const SHELL = `stampwise-shell-${VERSION}`, FEED = "stampwise-feed", RUNTIME = "stampwise-runtime", INBOX = "stampwise-inbox";
+const SHELL = `stampwise-shell-${VERSION}`, FEED = "stampwise-feed", RUNTIME = "stampwise-runtime", INBOX = "stampwise-inbox", WATCH = "stampwise-watch";
 const SCOPE = new URL(self.registration.scope);
 const abs = (p) => new URL(p, SCOPE).href;
 const PRE = new Set(PRECACHE.map(abs));
 const INDEX = abs("index.html");
 const INBOX_KEY = abs("inbox/item"); // o mesmo endereço que public/share.js usa
+const WATCH_KEY = abs("watch/spec"); // o mesmo de public/offline.js › syncWatch
 const MAX_SHARE = 20 * 1024 * 1024;
 
 self.addEventListener("install", (e) => {
@@ -29,23 +34,19 @@ self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith("stampwise-shell-") && k !== SHELL) await caches.delete(k);
     await self.clients.claim();
-    // O leitor de PDF é o 1º passo de quase todo mundo: guarda já, para soltar o CV funcionar mesmo sem internet.
-    // Mesma regra do app (warmReader): ~430 KB gzip só com rede boa e sem "economia de dados".
-    const net = self.navigator?.connection;
-    if (net && (net.saveData || (net.effectiveType && net.effectiveType !== "4g"))) return;
-    try {
-      const c = await caches.open(RUNTIME);
-      for (const p of ["vendor/unpdf/index.mjs", "vendor/unpdf/pdfjs.mjs"]) if (!(await c.match(abs(p)))) { const r = await fetch(abs(p)); if (r.ok) await c.put(abs(p), r); }
-    } catch {}
+    // O leitor de PDF NÃO é baixado aqui: quem decide é o app (app.js › warmReader, só com rede boa), e o download
+    // dele já passa por aqui (cacheFirst de vendor/). Baixar também no activate fazia o pdf.js descer 2 vezes.
+    await keepReader();
   })());
 });
 self.addEventListener("message", (e) => {
   if (e.data?.type === "SKIP_WAITING") self.skipWaiting();
   if (e.data?.type === "VERSION") e.source?.postMessage({ type: "version", version: VERSION });
+  if (e.data?.type === "KEEP_READER") e.waitUntil(keepReader());
 });
 
 const OFFLINE_HTML = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>StampWise</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;background:#f4f1ea;color:#123826;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center}button{font:inherit;padding:10px 18px;border-radius:10px;border:0;background:#123826;color:#fff}</style></head>
+<style>body{font:16px/1.5 system-ui,sans-serif;background:#f4f1ea;color:#123826;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center}button{font:inherit;padding:10px 18px;border-radius:10px;border:0;background:#123826;color:#fff}@media (prefers-color-scheme:dark){body{background:#0f1512;color:#e8e4da}button{background:#e9b949;color:#123826}}</style></head>
 <body><div><h1 style="font-size:22px">Sem internet</h1><p>Abra o StampWise uma vez com internet para usar depois sem ela.</p><button onclick="location.reload()">Tentar de novo</button></div></body></html>`;
 
 self.addEventListener("fetch", (e) => {
@@ -91,6 +92,19 @@ async function receiveShare(req) {
   } catch { return go("fail"); }
 }
 
+// Leitor de PDF baixado pelo app antes deste service worker controlar a página (1ª visita): copia do cache HTTP do
+// navegador para o cache do app, sem ir à rede (only-if-cached). Assim o CV abre sem internet depois, com 1 download só.
+const READER = ["vendor/unpdf/index.mjs", "vendor/unpdf/pdfjs.mjs"];
+async function keepReader() {
+  try {
+    const c = await caches.open(RUNTIME);
+    for (const p of READER) {
+      if (await c.match(abs(p))) continue;
+      const r = await fetch(abs(p), { cache: "only-if-cached", mode: "same-origin" }).catch(() => null);
+      if (r?.ok) await c.put(abs(p), r);
+    }
+  } catch { /* sem o leitor guardado: baixa quando a pessoa soltar o CV */ }
+}
 async function fromShell(req, key) {
   const hit = await caches.match(key, { cacheName: SHELL });
   return hit || fetch(req);
@@ -160,10 +174,44 @@ async function refreshFeed() {
       const res = await fetch(key, { cache: "no-cache" });
       if (!res.ok) continue;
       await c.put(key, res.clone());
-      if (old) await announce(old, await res.json().catch(() => null));
+      const now = old ? await res.json().catch(() => null) : null;
+      if (old) { await announce(old, now); await notifyNew(old, now); }
     } catch { /* sem rede: tenta na próxima */ }
   }
 }
+// Vagas novas no cargo da pessoa, com o app fechado: uma notificação só (a mesma tag substitui a anterior).
+// Com o app aberto na tela, quem avisa é o próprio app (toast). Nunca sem a pessoa ter ligado o aviso.
+async function notifyNew(old, now) {
+  try {
+    const W = self.StampWatch;
+    if (!W || self.Notification?.permission !== "granted") return;
+    const c = await caches.open(WATCH);
+    const hit = await c.match(WATCH_KEY);
+    const watch = hit ? await hit.json() : null;
+    const list = W.fresh(old, now, watch);
+    if (!list.length) return;
+    const open = (await self.clients.matchAll({ type: "window" })).some((w) => w.visibilityState === "visible");
+    if (!open) {
+      const n = W.notice(list);
+      await self.registration.showNotification(n.title, { body: n.body, tag: n.tag, renotify: true, lang: "pt-BR",
+        icon: abs("icon-192.png"), badge: abs("icons/badge-96.png"), data: { url: abs("./#/hoje") } });
+      await self.navigator.setAppBadge?.(Math.min(99, (Number(watch.base) || 0) + list.length)).catch?.(() => {});
+    }
+    const seen = [...(watch.seen || []), ...list.map((j) => j.id)].slice(-300);
+    await c.put(WATCH_KEY, new Response(JSON.stringify({ ...watch, seen, notifiedAt: new Date().toISOString() }), { headers: { "Content-Type": "application/json" } }));
+  } catch { /* aviso é extra: nunca quebra a atualização do feed */ }
+}
+// Toque na notificação: volta para o app aberto (sem recarregar) ou abre um novo, em "Vagas de hoje".
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || abs("./#/hoje");
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const w = wins.find((x) => x.url.startsWith(SCOPE.href));
+    if (w) { w.postMessage({ type: "open", hash: new URL(url).hash }); return w.focus(); }
+    return self.clients.openWindow(url);
+  })());
+});
 // Chegou o feed do dia: avisa as abas abertas (o app mostra "N vagas novas").
 async function announce(old, now) {
   if (!now?.updated_at || now.updated_at === old.updated_at) return;

@@ -9,6 +9,9 @@ import { feedAge } from "./attention.js";
 
 // "Escolher meu CV" é um <input type=file> de verdade (escondido) com o <label> como botão: o toque e o Enter já abrem
 // o seletor na cópia pré-renderizada, antes do app.js carregar, e o boot pega o arquivo escolhido.
+// "Tirar foto do CV" (celular): outro <input type=file>, só de imagem e com a câmera de trás (capture). Lido por OCR
+// aqui no aparelho; depois da 1ª foto o app pergunta se o CV tem outra página.
+export const CAM_ACCEPT = "image/*";
 export const PICK_ACCEPT = ".pdf,.docx,.doc,.odt,.rtf,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*";
 const DEFAULT_PASSES = [
   { days: 7, price: "€4,90", name: "Sprint de 7 dias" }, { days: 30, price: "€12,90", name: "Passe de 30 dias", best: true }, { days: 90, price: "€29,90", name: "Passe de 90 dias" },
@@ -72,10 +75,12 @@ export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, lo
     <div class="hero-copy">
       <span class="eyebrow">Para quem procura emprego na Irlanda</span>
       <h1>Um CV sob medida para cada vaga na Irlanda.</h1>
-      <p class="lead">Mande seu CV, em PDF, Word ou foto. Em segundos o StampWise monta seu perfil, acha as vagas que combinam com você e prepara um CV e uma carta em inglês para cada uma. No computador, com a extensão do Chrome, ele também preenche e envia por você em ${share} vagas. No celular, você prepara e envia pelo site da empresa.</p>
-      <div class="row lp-cta"><input type="file" id="lp-file" class="lp-file" accept="${PICK_ACCEPT}" aria-label="Escolher meu CV"><label class="btn primary lg" id="lp-pick" for="lp-file">${icon("upload")} Escolher meu CV</label><button class="btn ghost lg" data-go="zero">Sem CV? Comece do zero</button><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
+      <p class="lead lp-lead-long">Mande seu CV, em PDF, Word ou foto. Em segundos o StampWise monta seu perfil, acha as vagas que combinam com você e prepara um CV e uma carta em inglês para cada uma. No computador, com a extensão do Chrome, ele também preenche e envia por você em ${share} vagas. No celular, você prepara e envia pelo site da empresa.</p>
+      <p class="lead lp-lead-short">Mande o CV em PDF, Word ou foto. O StampWise acha as vagas que combinam com você e faz um CV em inglês para cada uma. Você envia pelo site da empresa.</p>
+      <div class="row lp-cta"><input type="file" id="lp-file" class="lp-file" accept="${PICK_ACCEPT}" aria-label="Escolher meu CV"><label class="btn primary lg" id="lp-pick" for="lp-file">${icon("upload")} Escolher meu CV</label><input type="file" id="lp-cam" class="lp-file" accept="${CAM_ACCEPT}" capture="environment" aria-label="Tirar foto do CV de papel"><label class="btn lg lp-camb" id="lp-campick" for="lp-cam">${icon("camera")} Tirar foto do CV</label><button class="btn ghost lg" data-go="zero">Sem CV? Comece do zero</button><button class="linkbtn show-xs" data-go="login">Já tenho conta: entrar</button></div>
       <p class="lp-drop"><span class="lp-draghint">Ou arraste o PDF ou o Word para qualquer lugar desta página. </span><span class="lp-safe">${icon("lock")} ${local ? "Lido neste aparelho. Nada sai daqui." : "Nada é enviado antes de você criar a conta."}</span></p>
       <p class="lp-ios tiny muted" hidden></p>
+      ${local ? `<p class="lp-restore small muted">Já usou o StampWise e guardou uma cópia? <input type="file" id="lp-restore" class="lp-file" accept=".json,.stampwise,.txt,application/json,text/plain"><label for="lp-restore" class="linkbtn">Restaurar cópia</label></p>` : ""}
       <p class="trust"><span>${icon("check")} <span><b data-feed-count>Centenas de</b> vagas abertas <span data-feed-when>hoje</span></span></span><span>${icon("check")} ${sell ? "Grátis para começar" : "Grátis no lançamento"}</span><span>${icon("check")} Sem cartão</span><span>${icon("check")} Em português</span></p>
     </div>
     <div class="hero-art" aria-hidden="true"><div class="hero-panel">${art()}</div></div>

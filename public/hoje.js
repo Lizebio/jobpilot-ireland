@@ -7,7 +7,7 @@ const FRESH_DAYS = 3;
 const NUDGE_DAYS = [7, 14];
 const NKEY = "sw-nudged";
 const nudgedOf = () => { try { return JSON.parse(localStorage.getItem(NKEY) || "{}"); } catch { return {}; } };
-let rankP = null;
+let rankP = null, PLACE = null; // PLACE: src/places.js (local curto no cartão)
 const rankMod = () => (rankP ||= import("./rank.js").catch(() => null));
 // Cargos: os que a tela "Pronto" contou (public/prefs.js), senão os do perfil (QA-01).
 const rolesOf = async (ap, P) => (ap?.roles?.length ? ap.roles.slice(0, 5) : (await import("./prefs.js").catch(() => null))?.planRoles(P) || (P.targetRoles || []).slice(0, 5));
@@ -50,11 +50,15 @@ export function createHoje(ctx) {
     // Só os lugares da pessoa (condados escolhidos, os vizinhos que ela aceitou e remoto/Irlanda toda).
     // A busca troca sozinha para a Irlanda toda quando há pouca vaga na cidade: aqui não (QA-16).
     const PL = await import("./places.js").catch(() => null), mine = new Set(ctx.homePlaces(P));
+    PLACE = PL;
     const here = (j) => !mine.size || j.remote || !PL?.countiesOf || [...PL.countiesOf(j.location || "")].some((c) => c === "*" || mine.has(c));
     let fresh = jobs.filter((j) => posted(j) >= since && !ctx.offField(j) && here(j)).map((j) => ({ j, l: ctx.laneJob(j) })).filter((x) => !["done"].includes(x.l.lane) && !/fora da Irlanda/.test(x.l.why || ""));
     // Ordem: a mesma regra das outras telas (src/rank.js); sem ela, encaixe.
     const R = await rankMod();
-    if (R?.rankJobs) { const order = R.rankJobs(fresh.map((x) => x.j), { profile: P, prefs: null }); const pos = new Map(order.map((j, i) => [j.id, i])); fresh.sort((a, b) => pos.get(a.j.id) - pos.get(b.j.id)); }
+    // "Não quero" (public/prefs.js) também vale aqui: a vaga escondida não volta no Início, e a ordem usa o que a pessoa ensinou.
+    const PF = await import("./prefs.js").catch(() => null), owner = ctx.prefOwner?.() || "guest", prefs = PF?.loadPrefs(owner) || null;
+    if (PF && prefs) fresh = fresh.filter((x) => !PF.isHidden(prefs, x.j));
+    if (R?.rankJobs) { const order = R.rankJobs(fresh.map((x) => x.j), { profile: P, prefs }); const pos = new Map(order.map((j, i) => [j.id, i])); fresh.sort((a, b) => pos.get(a.j.id) - pos.get(b.j.id)); }
     else fresh.sort((a, b) => (b.j.match_score || 0) - (a.j.match_score || 0));
     apps = new Map(list.filter((a) => a.job_id != null).map((a) => [a.job_id, a]));
     const lane = (x) => (x.l.lane === "ready" || x.l.lane === "ext" ? "oneclick" : x.l.lane === "assist" ? "filled" : x.l.lane === "needs" ? "needs" : "site");
@@ -136,12 +140,14 @@ export function createHoje(ctx) {
     picked = new Set([...picked].filter((id) => d.pick.some((j) => j.id === id)));
     const nudge = (n) => `<div class="hj-nudge" data-n="${esc(n.id)}"><p><b>${esc(n.company || n.title)}</b> respondeu? <span class="muted small">Você enviou para ${esc(n.title)} há ${n.days} dias.</span></p>
       <div class="row"><button class="btn sm" data-hj="yes">Sim, responderam</button><button class="btn sm ghost" data-hj="no">Ainda não</button></div></div>`;
-    const tag = { oneclick: `${icon("bolt")} 1 clique`, filled: `${icon("eye")} preenchida para você`, needs: `${icon("bulb")} falta 1 resposta`, site: "no site da empresa" };
+    // QA-M4: no celular a etiqueta diz onde acontece (o envio em 1 clique e o preenchimento são no computador, com a extensão).
+    const tag = ctx.MOBILE ? { oneclick: `${icon("bolt")} 1 clique no computador`, filled: `${icon("eye")} preenchida no computador`, needs: `${icon("bulb")} falta 1 resposta`, site: "no site da empresa" }
+      : { oneclick: `${icon("bolt")} 1 clique`, filled: `${icon("eye")} preenchida para você`, needs: `${icon("bulb")} falta 1 resposta`, site: "no site da empresa" };
     const card = (x) => {
       const j = x.j, a = apps.get(j.id), can = d.pick.some((p) => p.id === j.id);
       return `<div class="hj-card" data-j="${j.id}">${ring(j.match_score, 44)}<div class="hj-b"><button type="button" class="hj-t linklike" data-open="${j.id}">${esc(j.title)}</button>
-        <div class="hj-c">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</div>
-        <div class="hj-tags"><span class="hj-lane" data-lane="${x.lane === "needs" ? "site" : x.lane}">${tag[x.lane]}</span><span class="hj-new">Nova</span>${a?.cover_letter ? `<span class="tag ok">${icon("check")} CV pronto</span>` : ""}</div></div>
+        <div class="hj-c">${esc(j.company || "")}${j.location ? " · " + esc(PLACE?.placeLabel?.(j.location) || j.location) : ""}</div>
+        <div class="hj-tags"><span class="hj-lane" data-lane="${x.lane === "needs" ? "site" : x.lane}">${tag[x.lane]}</span><span class="hj-new">Nova</span>${a?.cover_letter ? `<span class="tag ok">${icon("check")} CV pronto</span>` : ""}${a ? "" : `<button type="button" class="hj-skip" data-skip="${j.id}" aria-label="Não quero: ${esc(j.title)}">Não quero</button>`}</div></div>
         ${can ? `<label class="selhit"><input type="checkbox" class="hj-sel" aria-label="Escolher ${esc(j.title)}" ${picked.has(j.id) ? "checked" : ""}></label>` : "<span></span>"}</div>`;
     };
     const ext = ctx.EXT.on && ctx.EXT.queue;
@@ -153,24 +159,43 @@ export function createHoje(ctx) {
     const html = () => `
       ${d.nudges.slice(0, 3).map(nudge).join("")}
       ${ownHead ? "" : `<div class="hj-head"><h3>${d.fresh.length ? `${pl(d.fresh.length, "vaga nova", "vagas novas")} no seu cargo` : "Novas de hoje"}</h3><a class="small" href="#/search">Ver todas</a></div>`}
-      ${ownHead && d.fresh.length ? `<p class="small muted hj-sum">${pl(d.fresh.length, "vaga nova", "vagas novas")} no seu cargo nos últimos ${FRESH_DAYS} dias${d.ready.length ? `, ${d.ready.length} em 1 clique` : ""}${d.assist.length ? `, ${d.assist.length} preenchida${d.assist.length > 1 ? "s" : ""} para você` : ""}.</p>` : ""}
+      ${ownHead && d.fresh.length ? `<p class="small muted hj-sum">${pl(d.fresh.length, "vaga nova", "vagas novas")} no seu cargo nos últimos ${FRESH_DAYS} dias${d.ready.length ? `, ${d.ready.length} em 1 clique` : ""}${d.assist.length ? `, ${d.assist.length} preenchida${d.assist.length > 1 ? "s" : ""} para você` : ""}${ctx.MOBILE && (d.ready.length || d.assist.length) ? " no computador" : ""}.</p>` : ""}
       ${d.noRoles ? `<div class="hj-empty">${icon("search")}<p>Diga o cargo que você procura e o StampWise traz as vagas novas todo dia.</p><a class="btn sm primary" href="#/profile">Dizer o cargo</a></div>`
         : !d.fresh.length ? `<div class="hj-empty">${icon("check")}<p>${age && !age.fresh ? `As vagas são de ${age.date}.${age.late ? " A atualização diária atrasou." : ""} Quando o feed voltar, as novas do seu cargo aparecem aqui.` : `Nenhuma vaga nova no seu cargo${d.place ? ` em ${esc(d.place)}` : ""} nos últimos ${FRESH_DAYS} dias${age ? " (feed de hoje)" : ""}.`}</p><a class="btn sm" href="#/search">Ver a Irlanda toda</a></div>`
           : `<div class="hj-list">${d.rows.slice(0, cap()).map(card).join("")}</div>${d.rows.length > cap() ? `<button type="button" class="linkbtn hj-more" data-hj="more">Ver todas (${d.rows.length})</button>` : ""}
-      ${d.pick.length ? `<div class="hj-bar"><button class="btn sm ghost" data-hj="all">Marcar as ${d.pick.length} prontas para sair</button><span class="spacer"></span>
+      ${d.pick.length ? `<div class="hj-bar${picked.size ? " live" : ""}"><button class="btn sm ghost" data-hj="all">Marcar as ${d.pick.length} prontas para sair</button><span class="spacer"></span>
         <span class="hj-cost">${costTxt()}</span><button class="btn primary" data-hj="go" ${picked.size ? "" : "disabled"}>${icon("send")} ${ext ? "Preparar e enviar" : "Preparar"} as marcadas (${picked.size})</button></div>
         <p class="tiny muted">${ext ? "Nada sai sem esse toque. As 3 primeiras de cada site você confere antes. Nas preenchidas para você, quem clica em Enviar é você." : ctx.MOBILE ? "Aqui você prepara. O envio sai do computador, no Chrome com a extensão." : `Para enviar sozinho, instale a extensão do StampWise. <a href="#/help">Como instalar</a>`}</p>` : ""}`}
       ${ctx.EXT.on && ctx.EXT.daily ? `<label class="check tiny muted hj-daily"><input type="checkbox" data-hj="daily" ${H.dailyOn() ? "checked" : ""}> Resumo diário às 7h no ícone da extensão (só avisa, nunca envia)</label>` : ""}
       <div id="hj-run"></div>`;
     el.innerHTML = html();
-    const sync = () => { const b = el.querySelector("[data-hj=go]"); if (b) { b.disabled = !picked.size; b.lastChild.textContent = ` ${ext ? "Preparar e enviar" : "Preparar"} as marcadas (${picked.size})`; } const c = el.querySelector(".hj-cost"); if (c) c.textContent = costTxt(); };
+    // "Não quero" em 1 toque, com "Por quê?" e Desfazer na própria linha (public/prefs.js). Os números da lista acompanham.
+    const skip = async (btn) => {
+      const PF = await import("./prefs.js").catch(() => null); if (!PF) return;
+      const id = +btn.dataset.skip, x = d.rows.find((r) => r.j.id === id); if (!x) return;
+      const at = { rows: d.rows.indexOf(x), fresh: d.fresh.indexOf(x.j), pick: d.pick.indexOf(x.j) };
+      PF.nopeInline(ctx.prefOwner?.() || "guest", x.j, btn.closest(".hj-card"), { esc, toast }, (hidden) => {
+        if (hidden) { d.rows = d.rows.filter((r) => r !== x); d.fresh = d.fresh.filter((j) => j !== x.j); d.pick = d.pick.filter((j) => j !== x.j); picked.delete(id); }
+        else { d.rows.splice(at.rows, 0, x); if (at.fresh >= 0) d.fresh.splice(at.fresh, 0, x.j); if (at.pick >= 0) d.pick.splice(at.pick, 0, x.j); }
+        window.__swAttention?.({ newMatches: d.fresh.length });
+        const all = el.querySelector("[data-hj=all]"); if (all) all.textContent = `Marcar as ${d.pick.length} prontas para sair`;
+        sync();
+      });
+    };
+    // PWA-1: no celular a barra só gruda no pé da tela quando há vaga marcada; sem marcar, fica no lugar dela (não cobre o resumo nem os cartões).
+    const sync = () => { const hb = el.querySelector(".hj-bar"); if (hb) { hb.classList.toggle("live", picked.size > 0); document.documentElement.style.setProperty("--hj-bar-h", hb.offsetHeight + "px"); } const b = el.querySelector("[data-hj=go]"); if (b) { b.disabled = !picked.size; b.lastChild.textContent = ` ${ext ? "Preparar e enviar" : "Preparar"} as marcadas (${picked.size})`; } const c = el.querySelector(".hj-cost"); if (c) c.textContent = costTxt(); };
     el.onchange = async (e) => {
       const box = e.target.closest(".hj-sel");
       if (box) { const id = +box.closest("[data-j]").dataset.j; box.checked ? picked.add(id) : picked.delete(id); return sync(); }
       if (e.target.matches("[data-hj=daily]")) { localStorage.setItem("sw-daily", e.target.checked ? "1" : "0"); await H.sync({ force: true }); toast(e.target.checked ? "Resumo diário ligado." : "Resumo diário desligado."); }
     };
     el.onclick = async (e) => {
+      const sk = e.target.closest("[data-skip]");
+      if (sk) return skip(sk);
       const b = e.target.closest("[data-hj], [data-open]");
+      // Toque em qualquer parte do cartão (fora dos botões e da caixa) abre a vaga.
+      const cardEl = !b && e.target.closest(".hj-card[data-j]");
+      if (cardEl && !e.target.closest("button, a, input, label, .nope-row")) return ctx.openJob(+cardEl.dataset.j);
       if (!b) return;
       if (b.dataset.open) return ctx.openJob(+b.dataset.open);
       const k = b.dataset.hj;

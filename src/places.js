@@ -27,10 +27,31 @@ export const NEAR = {
   Roscommon: ["Galway", "Westmeath", "Sligo"], Cavan: ["Meath", "Monaghan"], Monaghan: ["Louth", "Cavan"], Leitrim: ["Sligo", "Roscommon"],
 };
 // Condados de um local do feed. "Ireland" ou "Remote - Ireland" sem cidade → "*" (vale em qualquer condado, com peso menor).
+// Sigla do condado que o SmartRecruiters põe no local ("Athenry, G, Ireland", "Dundrum, TA, Ireland"): vale mais que a
+// cidade (há Dundrum em Dublin e em Tipperary). Sem ela, a vaga virava "qualquer lugar da Irlanda".
+const CODE = { C: "Cork", CE: "Clare", CN: "Cavan", CW: "Carlow", D: "Dublin", DL: "Donegal", G: "Galway", KE: "Kildare", KK: "Kilkenny", KY: "Kerry",
+  L: "Limerick", LK: "Limerick", LD: "Longford", LH: "Louth", LM: "Leitrim", LS: "Laois", MH: "Meath", MN: "Monaghan", MO: "Mayo", OY: "Offaly",
+  RN: "Roscommon", SO: "Sligo", T: "Tipperary", TA: "Tipperary", WD: "Waterford", WH: "Westmeath", WX: "Wexford", WW: "Wicklow",
+  CO: "Cork" }; // CO = Cork na norma ISO 3166-2:IE ("Skibbereen, CO, Ireland" ficava sem condado e sumia das buscas de Cork)
+// Local para mostrar no cartão: "Athenry, G, Ireland" → "Athenry, Co. Galway"; "Dublin, County Dublin, Ireland" → "Dublin";
+// "Cork, Ireland" → "Cork". Só encurta o que o anúncio diz; o que não reconhece fica como veio.
+export function placeLabel(loc = "") {
+  const s = String(loc || "").trim().replace(/\s+/g, " ");
+  if (/;/.test(s)) return s.split(/\s*;\s*/).map((x) => placeLabel(x)).join("; ");
+  const counties = new Set(Object.values(CODE).map(nrm));
+  const m = s.match(/^(.+?),\s*(?:County\s+|Co\.?\s+)?([A-Za-z]+),\s*Ireland$/i);
+  const county = m && (CODE[m[2]] || (counties.has(nrm(m[2])) ? m[2][0].toUpperCase() + m[2].slice(1).toLowerCase() : ""));
+  if (county) return nrm(m[1]) === nrm(county) ? m[1] : `${m[1]}, Co. ${county}`;
+  const i = s.match(/^([^,]+?),\s*Ireland$/i);
+  return i && !/remote|ireland/i.test(i[1]) ? i[1] : s;
+}
 export function countiesOf(loc = "") {
+  const code = String(loc || "").match(/,\s*([A-Z]{1,2})\s*,\s*Ireland\s*$/);
+  if (code && CODE[code[1]]) return new Set([CODE[code[1]]]);
   const t = nrm(loc), out = new Set();
-  for (const seg of t.split(/\s*[,;/|()]\s*|\s+-\s+/)) {
-    const s = seg.replace(/^(county|co\.?)\s+/, "").replace(/\s+\d+$/, "").trim();
+  // "London or Dublin", "South Dublin or Kilkenny", "Galway City"
+  for (const seg of t.split(/\s*[,;/|()]\s*|\s+-\s+|\s+or\s+/)) {
+    const s = seg.replace(/^(county|co\.?)\s+/, "").replace(/\s+\d+$/, "").replace(/^(south|north|west|east)\s+(?=dublin)/, "").replace(/\s+city$/, "").trim();
     if (TOWN[s]) out.add(TOWN[s]);
   }
   if (!out.size && /\b(ireland|remote|anywhere)\b/.test(t) && inIreland(loc)) out.add("*");

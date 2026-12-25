@@ -1,7 +1,7 @@
 // Tela do StampWise: vagas salvas, candidaturas e detalhe da candidatura. Carregada sob demanda pelo app.js (screen("apps")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, state, termsGate, toDate, toast,
+  $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, shareP, state, termsGate, toDate, toast,
 } from "./app.js";
 
 // O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
@@ -52,7 +52,8 @@ async function viewPipeline(openId) {
   layout("pipeline", `<div class="pagehead"><div><span class="eyebrow">Candidaturas</span><h1 class="mt-6">${apps.length ? `${sent} enviada${sent === 1 ? "" : "s"}, ${apps.filter((a) => ["screening", "interview", "offer"].includes(a.status)).length} em conversa.` : "Seu quadro de candidaturas."}</h1>
       <p class="sub">${apps.length ? `Toque numa candidatura para ver o CV, a carta e o histórico.${MOBILE ? "" : " Dá para arrastar os cartões entre os grupos."}` : "Cada vaga que você preparar aparece aqui, com o CV, a carta e o que aconteceu depois."}</p></div>
     <div class="row"><button class="btn" id="addtrack">${icon("plus")} Registrar candidatura feita por fora</button></div></div>
-  ${toSend.length ? `<div class="callout gold">${icon("send")}<div>${toSend.length === 1 ? "Uma candidatura está pronta" : `<b>${toSend.length}</b> candidaturas estão prontas`} para enviar. Abra, baixe o CV, envie no site da vaga e marque como enviada.</div></div>` : ""}
+  ${toSend.length ? `<div class="callout gold">${icon("send")}<div>${toSend.length === 1 ? "Uma candidatura está pronta" : `<b>${toSend.length}</b> candidaturas estão prontas`} para enviar. ${MOBILE && !EXT.on ? `No celular, o StampWise salva o CV, abre o site e deixa as respostas prontas para copiar.
+    <div class="row gap-6 mt-10"><a class="btn sm primary" href="#/turbo/celular">${icon("send")} Enviar pelo celular</a><button type="button" class="btn sm" id="topc">${icon("laptop")} Continuar no computador</button></div>` : "Abra, baixe o CV, envie no site da vaga e marque como enviada."}</div></div>` : ""}
   ${apps.length ? `<div class="kanban">${BOARD.map(([g, title, sts]) => `<div class="col ${inG(sts).length ? "" : "empty-col"}" data-col="${sts.at(-1) === "ready" ? "ready" : sts[0]}" data-group="${g}"><h4>${title}<span class="n">${inG(sts).length}</span></h4>
     ${inG(sts).map((a) => `<div class="kcard" draggable="true" data-app="${a.id}" tabindex="0" role="button" aria-label="${esc(`${a.title || ""}${a.company ? " · " + a.company : ""}: abrir candidatura`)}">
       <div class="t">${esc(a.title)}</div><div class="c">${esc(a.company || "")}</div>
@@ -70,6 +71,7 @@ async function viewPipeline(openId) {
     col.ondrop = async (e) => { e.preventDefault(); col.classList.remove("over"); if (!drag) return;
       try { await api(`/api/applications/${drag}`, { method: "PATCH", body: { status: col.dataset.col } }); toast(`Movida para “${STATUS[col.dataset.col]}”`); viewPipeline(); } catch (err) { fail(err); } };
   });
+  if ($("#topc")) $("#topc").onclick = () => import("./celular-envio.js").then((m) => m.handoff()).catch(fail);
   [$("#addtrack"), $("#addtrack2")].forEach((b) => b && (b.onclick = () => addManual("job", { track: true })));
   refreshBadge(apps);
   // Candidatura que não existe mais (excluída agora ou link antigo): volta ao quadro em vez de erro solto.
@@ -103,7 +105,7 @@ async function openApplication(id) {
         : step(1, "Baixe o CV em PDF", `<div class="row gap-6">${ptCv ? `<button class="btn sm" id="cvpdf" disabled>${icon("file")} Baixar PDF</button>` : LOCAL ? `<button class="btn sm" id="cvpdf">${icon("file")} Baixar PDF</button>` : `<a class="btn sm" id="cvpdf" href="/cv/${a.id}.pdf?dl=1" download>${icon("file")} Baixar PDF</a>`}<a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank" aria-label="Ver o CV (abre em outra aba)">Ver CV</a></div>`)}
       ${isF ? step(2, "Abra o projeto", safeUrl(j.url) ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir</a>` : `<span class="tiny muted">Na plataforma onde você viu</span>`)
         : step(2, "Copie a carta", `<div class="row gap-6"><button class="btn sm" id="copyl">${icon("copy")} Copiar</button><a class="btn sm ghost" href="${docUrl(a.id, "letter")}" target="_blank" aria-label="Carta em PDF (abre em outra aba)">Carta em PDF</a></div>`)}
-      ${step(3, a.send?.ok || emailed ? "Ou envie você mesmo" : "Envie no site da vaga", EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${esc(mailto)}">${icon("mail")} Enviar por e-mail</a>` : safeUrl(j.url) && !isF ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
+      ${step(3, a.send?.ok || emailed ? "Ou envie você mesmo" : "Envie no site da vaga", MOBILE && !EXT.on && !isF && !a.applied_at && ["draft", "ready"].includes(a.status) && (safeUrl(j.url) || mailto) ? `<div class="row gap-6"><a class="btn sm primary" id="celgo" href="#/turbo/celular/${a.id}">${icon("send")} Candidatar pelo celular</a>${safeUrl(j.url) ? `<a class="btn sm ghost" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : ""}</div><span class="tiny muted">Respostas prontas para copiar e o CV para anexar.</span>` : EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${esc(mailto)}">${icon("mail")} Enviar por e-mail</a>` : safeUrl(j.url) && !isF ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
       ${step(4, "Marque como enviada", a.applied_at ? `<span class="tag ok">${icon("check")} Feito</span>` : `<button class="btn sm primary" id="markap">${icon("check")} Marquei como enviada</button>`, Boolean(a.applied_at))}
     </div>`}
   ${a.applied_at && !isF ? `<div class="card ${a.followup_due ? "gold" : "flat"} px-16 py-14"><div class="row"><div class="flex-1 minw-200"><b>${icon("mail")} Follow-up</b><div class="small muted">${a.followup_due ? "Já passou uma semana sem resposta: é a hora certa de mandar um e-mail curto." : "Se não responderem em uma semana, mande um e-mail curto. A gente escreve para você."}</div></div>
@@ -134,9 +136,13 @@ async function openApplication(id) {
     if ((await pdfCheck().catch(() => [])).length) return toast("Corrija o CV antes de baixar: veja o aviso acima.", true);
     await pdfReady();
     const blob = new Blob([cvPdfBytes(draft.cv, state.profile || {})], { type: "application/pdf" });
+    // iPhone: Compartilhar (Salvar em Arquivos); baixar direto falha no app da Tela de Início. Sem Compartilhar, baixa.
+    const sh = await shareP;
+    if (sh?.isIOS?.() && sh.sendFile) { const how = await sh.sendFile(new File([blob], pdfName(state.profile?.personal?.name, "CV"), { type: "application/pdf" }), { title: "CV" }); if (how === "downloaded") toast("PDF salvo em Arquivos › Downloads."); return; }
     const u = URL.createObjectURL(blob), link = Object.assign(document.createElement("a"), { href: u, download: pdfName(state.profile?.personal?.name, "CV") });
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
   };
+  if ($("#celgo")) $("#celgo").onclick = (e) => { e.preventDefault(); location.hash = `#/turbo/celular/${a.id}`; closeModal(); };
   if ($("#extfill")) $("#extfill").onclick = (e) => termsGate(e.currentTarget) && busy(e.target, async () => {
     // Abre já (evita o bloqueio de pop-up); a extensão espera os arquivos chegarem e preenche sozinha.
     if (safeUrl(j.url)) window.open(safeUrl(j.url), "_blank");

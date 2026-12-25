@@ -10,11 +10,16 @@ const TSTEPS = ["Achar vagas", "Escolher", "Gerar CVs", "Enviar"];
 function turboSteps(n) {
   return `<ol class="tsteps">${TSTEPS.map((t, i) => `<li class="${i + 1 < n ? "done" : i + 1 === n ? "on" : ""}"><span>${i + 1 < n ? icon("check") : i + 1}</span>${t}</li>`).join("")}</ol>`;
 }
+// "Continuar no computador" (public/celular-envio.js), de qualquer botão data-topc do Turbo.
+document.addEventListener("click", (e) => { if (e.target.closest?.("[data-topc]")) import("./celular-envio.js").then((m) => m.handoff()).catch(fail); });
 async function viewTurbo(arg) {
   if (!state.profile) state.profile = await api("/api/profile");
+  // Celular (sem extensão): candidatar com as respostas prontas para copiar (public/celular-envio.js).
+  if (arg === "fila" && MOBILE) { history.replaceState(null, "", "#/turbo/celular"); arg = "celular"; }
+  if (arg === "celular") return (await import("./celular-envio.js")).viewCelular(location.hash.split("/")[3]);
   await rankReady();
   layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 class="mt-6">${MOBILE ? "Prepare várias de uma vez." : "Enviar várias de uma vez."}</h1>
-      <p class="sub">${MOBILE ? "No celular você acha as vagas e gera um CV e uma carta para cada uma. O envio sai do computador, no Chrome com a extensão." : "Só entram as vagas que o StampWise envia por você: o formulário é preenchido com o seu perfil e as suas respostas prontas, com um CV e uma carta para cada vaga, sem abrir site nem criar conta."}</p></div>
+      <p class="sub">${MOBILE ? "No celular você gera um CV e uma carta para cada vaga e envia pelo site da empresa, com as respostas prontas para copiar. O envio automático roda no computador, no Chrome com a extensão." : "Só entram as vagas que o StampWise envia por você: o formulário é preenchido com o seu perfil e as suas respostas prontas, com um CV e uma carta para cada vaga, sem abrir site nem criar conta."}</p></div>
       <div class="row"><a class="btn" href="#/turbo/envios">${icon("clock")} Envios${qWaiting().length ? ` <span class="tag gold">${qWaiting().length}</span>` : ""}</a></div></div>
     <div class="turbo card" id="turbo"></div>`);
   if (arg === "fila") return turboQueue(null);
@@ -111,9 +116,10 @@ function turboPick() {
       ${capped ? `<span class="tag">2 por empresa/mês</span>` : offField(j) ? `<span class="tag warn" title="Vaga de outra área. Só vai se você marcar.">outra área: marque para enviar mesmo assim</span>` : l.via === "email" ? `<span class="tag ok">${icon("mail")} por e-mail</span>` : l.lane === "assist" ? `<span class="tag">${icon("eye")} você clica Enviar</span>` : `<span class="tag ok">${icon("bolt")} formulário</span>`}</label>`;
   };
   $("#turbo").innerHTML = `${turboSteps(2)}${(turbo.warn || []).map((x) => `<div class="callout warn mb-12">${icon("bulb")}<div>${esc(x)}</div></div>`).join("")}
-    <div class="tstat"><div><b>${J.length}</b><span>${J.length === 1 ? "vaga encontrada" : "vagas encontradas"}</span></div><div class="hl"><b>${ready.length + ext.length}</b><span>${ready.length + ext.length === 1 ? "sai" : "saem"} em 1 clique${ext.length && !ready.length ? (MOBILE ? " pelo computador" : " com a extensão") : ""}</span></div><div><b>${needs.length}</b><span>${needs.length === 1 ? "espera uma resposta sua" : "esperam respostas suas"}</span></div>${assist.length ? `<div><b>${assist.length}</b><span>${assist.length === 1 ? "preenchida para você" : "preenchidas para você"}</span></div>` : ""}</div>
+    <div class="tstat"><div><b>${J.length}</b><span>${J.length === 1 ? "vaga encontrada" : "vagas encontradas"}</span></div><div class="hl"><b>${ready.length + ext.length}</b><span>${ready.length + ext.length === 1 ? "sai" : "saem"} em 1 clique${ext.length && !ready.length ? (MOBILE ? " pelo computador" : " com a extensão") : ""}</span></div><div><b>${needs.length}</b><span>${needs.length === 1 ? "espera uma resposta sua" : "esperam respostas suas"}</span></div>${assist.length ? `<div><b>${assist.length}</b><span>${assist.length === 1 ? "preenchida para você" : "preenchidas para você"}${MOBILE ? " no computador" : ""}</span></div>` : ""}</div>
     ${ext.length ? (MOBILE
-      ? `<div class="callout mx-0 my-12">${icon("laptop")}<div><b>${pl(ext.length, "vaga sai", "vagas saem")} sozinha${ext.length > 1 ? "s" : ""} pelo computador.</b> O envio automático roda no Chrome do computador, com a extensão do StampWise. Abra o StampWise lá${LOCAL ? "" : " com esta mesma conta"}. No celular, prepare o CV pela lista de vagas e envie pelo site da empresa.</div></div>`
+      ? `<div class="callout mx-0 my-12">${icon("laptop")}<div><b>${pl(ext.length, "vaga sai", "vagas saem")} sozinha${ext.length > 1 ? "s" : ""} pelo computador.</b> O envio automático roda no Chrome do computador, com a extensão do StampWise. Abra o StampWise lá${LOCAL ? "" : " com esta mesma conta"}. No celular, prepare o CV pela lista de vagas e envie pelo site da empresa.
+        <div class="row gap-6 mt-8"><button type="button" class="btn sm" data-topc>${icon("laptop")} Continuar no computador</button></div></div></div>`
       : `<div class="callout gold mx-0 my-12">${icon("bolt")}<div><b>${pl(ext.length, "vaga sai", "vagas saem")} em 1 clique com a extensão.</b> ${EXT.on ? "Atualize a extensão do StampWise para a versão nova (envio automático)." : "Instale a extensão do StampWise no Chrome (2 minutos) e volte aqui."} <a href="#/help">Como instalar</a></div></div>`) + `<details class="tout"><summary>Ver ${pl(ext.length, "vaga", "vagas")}</summary><div class="tlist">${ext.map(({ j }) => `<div class="trow dim">${ring(j.match_score, 34)}<span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}</small></span></div>`).join("")}</div></details>` : ""}
     ${Object.keys(byNeed).length ? `<div class="tneeds"><h3 class="mx-0 mt-14 mb-6">Responda uma vez e libere mais vagas</h3>
       ${Object.entries(byNeed).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="row tneed"><span class="flex-1"><b>${esc(OC.NEED_LABEL[k] || k)}</b> <span class="muted small">libera ${pl(n, "vaga")}</span></span>${NEED_PLACE[k] ? `<a class="btn sm" href="${NEED_PLACE[k][0]}">${NEED_PLACE[k][1]}</a>` : `<button class="btn sm" data-ans-need="${k}">Responder</button>`}</div>`).join("")}
@@ -128,7 +134,7 @@ function turboPick() {
       <p class="tiny muted">Para estas, gere o CV pela lista de vagas e use “Abrir e preencher” da extensão: ela preenche o que der e você envia.</p></details>` : ""}
     <div class="row tsettings"><label class="row small gap-6 m-0">Até <select id="tcap">${[5, 10, 15, 20, 30].map((n) => `<option ${n === qCap() ? "selected" : ""}>${n}</option>`).join("")}</select> envios por dia</label>
       <label class="row small gap-6 m-0"><input type="checkbox" id="tauto" ${qAuto() ? "checked" : ""}> Depois das 3 primeiras conferidas, enviar sem eu conferir</label></div>
-    <div class="row tfoot"><button class="btn ghost" id="tback">${icon("back")} Mudar busca</button><span class="spacer"></span><button class="btn primary lg" id="tgen">${icon("send")} Gerar CVs e enviar <span id="tn2">${turbo.sel.size}</span></button></div>`;
+    <div class="row tfoot"><button class="btn ghost" id="tback">${icon("back")} Mudar busca</button><span class="spacer"></span><button class="btn primary lg" id="tgen">${icon("send")} ${MOBILE ? "Gerar CVs" : "Gerar CVs e enviar"} <span id="tn2">${turbo.sel.size}</span></button></div>`;
   countUp($("#turbo"));
   const sync = () => { $("#tn").textContent = $("#tn2").textContent = turbo.sel.size; $("#tgen").disabled = !turbo.sel.size; };
   $("#turbo").onchange = (e) => {
@@ -368,7 +374,7 @@ function turboLive() {
   // Redesenho ao vivo sem apagar o código que a pessoa está digitando.
   const typed = Object.fromEntries([...box.querySelectorAll("[data-code]")].map((f) => [f.dataset.code, f.c.value]));
   const focusId = document.activeElement?.closest?.("[data-code]")?.dataset.code;
-  if (!EXT.on) { box.innerHTML = MOBILE ? empty("laptop", "Os envios rodam no computador", `A fila de envio fica no Chrome do computador, com a extensão do StampWise. Abra o StampWise lá${LOCAL ? "" : " com esta mesma conta"} para acompanhar.`, `<a class="btn" href="#/pipeline">Ver candidaturas</a>`)
+  if (!EXT.on) { box.innerHTML = MOBILE ? empty("laptop", "Os envios rodam no computador", `A fila de envio fica no Chrome do computador, com a extensão do StampWise. Abra o StampWise lá${LOCAL ? "" : " com esta mesma conta"} para acompanhar. Sem computador? Envie pelo celular, uma vaga por vez, com as respostas prontas para copiar.`, `<div class="row jc-center gap-6"><a class="btn primary" href="#/turbo/celular">${icon("send")} Enviar pelo celular</a><button type="button" class="btn" data-topc>${icon("laptop")} Continuar no computador</button></div>`)
     : empty("bolt", "A fila de envio fica na extensão", "Instale a extensão do StampWise no Chrome para enviar as vagas que aceitam envio automático e acompanhar aqui.", `<a class="btn primary" href="#/help">Instalar a extensão</a>`); return; }
   const q = EXT.q || { items: [] };
   const items = qItems().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 60);

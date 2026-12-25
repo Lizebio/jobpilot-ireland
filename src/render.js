@@ -29,7 +29,7 @@ const additionalTitle = (xs) => (xs.some((x) => x.kind === "relevant") ? "Releva
 export const TOOLBAR_JS = 'document.querySelector(".toolbar").addEventListener("click",(e)=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.tpl){const u=new URL(location.href);u.searchParams.set("template",b.dataset.tpl);location.href=u}else print()})';
 export const TOOLBAR_HASH = "sha256-6jhhBEU1iCyjBsZ0Ouc1eSTD0nioLLbney+ke5To+UA=";
 export const CV_CSP = `default-src 'none'; script-src 'self' '${TOOLBAR_HASH}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'none'`;
-const page = (title, body, st, toolbar = true) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CV_CSP}"><title>${esc(title)}</title>
+const page = (title, body, st, toolbar = true) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="${CV_CSP}"><title>${esc(title)}</title>
 <style>
 @page { size: A4; margin: 16mm 16mm; }
 * { box-sizing: border-box; }
@@ -46,6 +46,13 @@ a { color: inherit; text-decoration: none; }
 .toolbar { position: fixed; top: 10px; right: 10px; font-family: system-ui; }
 .toolbar button, .toolbar a { background: #1d5439; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-left: 6px; }
 @media print { .toolbar { display: none; } body { padding: 0; } }
+/* Celular: o texto reflui para ler sem pinça (o PDF continua A4). */
+@media screen and (max-width: 700px) {
+  body { max-width: none; font-size: 15.5px; line-height: 1.5; padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 28px max(18px, env(safe-area-inset-left)); overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
+  h1 { font-size: 26px; line-height: 1.2; } .headline { font-size: 16.5px; } .contact, .meta { font-size: 13.5px; }
+  h2 { font-size: ${st.upper ? "13.5px" : "16px"}; margin: 22px 0 8px; } ul { margin-left: 20px; } li { margin: 4px 0; }
+  .toolbar { position: static; display: flex; gap: 6px; overflow-x: auto; margin: 0 0 16px; } .toolbar button { margin: 0; min-height: 40px; flex: none; }
+}
 </style></head><body>
 ${toolbar ? `<div class="toolbar"><button data-tpl="modern">Moderno</button><button data-tpl="classic">Clássico</button><button data-tpl="clean">Limpo</button><button>Salvar PDF</button></div>
 <script>${TOOLBAR_JS}</script>` : ""}

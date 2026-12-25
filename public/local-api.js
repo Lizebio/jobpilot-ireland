@@ -319,12 +319,19 @@ function saveJob(kind, j, persist = true) {
   if (persist) promote(row.id);
   return row;
 }
-// Vaga do feed vista sem internet: tenta baixar a descrição completa antes de fazer o CV.
-async function fillDescription(id) {
+// Vaga do feed só com o resumo (a busca não baixa descrições, ou estava sem internet): baixa a descrição completa
+// (1 fatia) ao abrir a vaga e antes de fazer o CV. O e-mail de envio e o visto são relidos no texto completo.
+// wait: tempo máximo (ms) para abrir a vaga sem ficar presa numa rede ruim; o CV espera o tempo que for.
+async function fillDescription(id, wait = 0) {
   const j = jobById(id);
   if (!j?.desc_partial || j.source !== "feed") return;
-  const full = await feedJob(j.external_id).catch(() => null);
-  if (full && !full.desc_partial) { j.description = full.description; j.desc_partial = false; }
+  await engineReady();
+  const got = feedJob(j.external_id).catch(() => null);
+  const full = await (wait ? Promise.race([got, new Promise((ok) => setTimeout(ok, wait, null))]) : got);
+  if (!full || full.desc_partial || !j.desc_partial) return;
+  j.description = full.description; j.desc_partial = false;
+  j.apply_email ||= pickApplyEmail(j.description, j.url) || null;
+  j.visa_sponsorship = detectVisa(j.description);
 }
 
 function plan() {
@@ -489,7 +496,7 @@ const routes = [
     return { jobs: found.map((j) => ({ ...jobOut(j), title_hit: hit.has(j.id) })).sort((x, y) => (y.title_hit - x.title_hit) || (y.match_score || 0) - (x.match_score || 0)), errors };
   }],
   ["GET", /^\/api\/jobs\?kind=(\w+)$/, (b, [, kind]) => db.jobs.filter((j) => j.kind === kind).sort((x, y) => (y.match_score || 0) - (x.match_score || 0)).map(jobOut)],
-  ["GET", /^\/api\/jobs\/(\d+)$/, (b, [, id]) => { const j = jobById(+id); if (!j) throw err("Vaga não encontrada", 404); return { ...j, application: appOf(j.id) || null }; }],
+  ["GET", /^\/api\/jobs\/(\d+)$/, async (b, [, id]) => { if (jobById(+id)?.desc_partial) await fillDescription(+id, 6000); const j = jobById(+id); if (!j) throw err("Vaga não encontrada", 404); return { ...j, application: appOf(j.id) || null }; }],
   // Vaga do feed (busca enquanto digita) → vaga do app, sem gravar. Depois: /prepare, /track, /save.
   ["POST", /^\/api\/feed\/job$/, async (b) => {
     const fid = String(b?.fid || "");
@@ -499,7 +506,7 @@ const routes = [
     if (!j) { if (have) return jobOut(have); throw err("Vaga não encontrada. Ela pode ter sido fechada.", 404); }
     return jobOut(saveJob("job", toJob(j), false));
   }],
-  ["POST", /^\/api\/jobs\/(\d+)\/save$/, (b, [, id]) => { const j = promote(+id); if (!j) throw err("Vaga não encontrada", 404); return jobOut(j); }],
+  ["POST", /^\/api\/jobs\/(\d+)\/save$/, async (b, [, id]) => { await fillDescription(+id, 6000); const j = promote(+id); if (!j) throw err("Vaga não encontrada", 404); return jobOut(j); }],
   ["POST", /^\/api\/jobs$/, (b) => {
     if (!b.title || !b.description) throw err("Título e descrição são obrigatórios");
     const j = saveJob(b.kind || "job", { source: "manual", external_id: crypto.randomUUID(), ...b }); save(); return j;
@@ -521,7 +528,8 @@ const routes = [
     }
     return out;
   }],
-  ["POST", /^\/api\/jobs\/(\d+)\/track$/, (b, [, id]) => {
+  ["POST", /^\/api\/jobs\/(\d+)\/track$/, async (b, [, id]) => {
+    await fillDescription(+id, 6000); // guardada com a descrição completa: entrevista e sem internet depois
     const j = promote(+id); if (!j) throw err("Vaga não encontrada");
     let a = appOf(j.id);
     if (!a) { a = { id: nextId(), job_id: j.id, status: "applied", notes: "", applied_at: now(), responded_at: null, cv_data: null, cover_letter: null, created_at: now(), updated_at: now() }; db.applications.push(a); logEvent(a.id, "status", "Candidatura registrada (enviada por fora)"); save(); }
@@ -564,8 +572,9 @@ const routes = [
     if (LIMITED && !a.cover_letter) throw upgradeErr();
     return heuristicFollowup(db.profile, db.jobs.find((j) => j.id === a.job_id));
   }],
-  ["POST", /^\/api\/applications\/(\d+)\/interview-prep$/, (b, [, id]) => {
+  ["POST", /^\/api\/applications\/(\d+)\/interview-prep$/, async (b, [, id]) => {
     const a = db.applications.find((x) => x.id === +id); if (!a) throw err("Candidatura não encontrada", 404);
+    await fillDescription(a.job_id, 6000);
     if (LIMITED && !a.cover_letter) throw upgradeErr();
     a.prep = { ...heuristicInterviewPrep(db.profile, db.jobs.find((j) => j.id === a.job_id)), mode: "heuristic" };
     logEvent(a.id, "prep", "Preparação para entrevista gerada"); save(); return a.prep;

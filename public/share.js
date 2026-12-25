@@ -28,8 +28,12 @@ export const TRANSFER_EXT = ".stampwise";
 export const TRANSFER_TYPE = "application/x-stampwise";
 
 export const STRINGS = {
-  iosHint: "No iPhone: no WhatsApp ou no e-mail, toque no CV › Compartilhar › Salvar em Arquivos. Depois toque aqui.",
+  iosHint: "CV no WhatsApp ou no e-mail? Toque no arquivo › Compartilhar › Salvar em Arquivos. Depois toque em Escolher meu CV.",
   androidInstallHint: "Instale o app e mande o CV direto do WhatsApp: toque no arquivo › Compartilhar › StampWise.",
+  // Android sem o app instalado: o seletor do Chrome mostra Recentes, Downloads e Drive, mas não a pasta do WhatsApp.
+  androidHint: "CV no WhatsApp ou no e-mail? Abra o arquivo › Compartilhar › Salvar no Drive, ou baixe. Depois toque em Escolher meu CV: ele aparece em Recentes ou no Drive.",
+  // Android com o app instalado (o share_target do manifesto só existe aí).
+  androidSharedHint: "CV no WhatsApp ou no e-mail? Toque e segure o arquivo › Compartilhar › StampWise.",
   sharedArrived: "Seu CV chegou. Vamos ler.",
   shareFailed: "O arquivo não chegou. Abra o StampWise e escolha o CV aqui.",
   transferButton: "Levar para o computador",
@@ -119,8 +123,24 @@ export function onIncomingFile(cb) {
     for (const h of p?.files || []) {
       try { const f = await h.getFile(); if (f) { await cb(f, { source: "open" }); return; } } catch { /* sem permissão para este: tenta o próximo */ }
     }
+    // Atalho do ícone ("Vagas", "Turbo"…) com o app já aberto: o launch_handler (focus-existing) só traz a janela
+    // para frente; quem leva à tela pedida é este pedaço (rodada 7, pwa). Só troca a tela (#/…), nunca recarrega.
+    // O 1º pedido, logo na abertura, é o que abriu esta página (o boot já cuidou da tela, ex.: novato vai para o
+    // início): não mexe. Os seguintes são toques no ícone com o app aberto.
+    const opening = firstLaunch && (globalThis.performance?.now?.() ?? 0) < 15000;
+    firstLaunch = false;
+    if (!p?.files?.length && p?.targetURL && !opening) followLaunch(p.targetURL);
   });
   return true;
+}
+let firstLaunch = true;
+export function followLaunch(target, loc = globalThis.location) {
+  try {
+    const u = new URL(target, loc.href);
+    if (u.origin !== loc.origin || !/^#\/[\w-]/.test(u.hash) || u.hash === loc.hash) return false;
+    loc.hash = u.hash;
+    return true;
+  } catch { return false; }
 }
 
 // ---------- que arquivo é este ----------
@@ -243,4 +263,6 @@ export async function sendFile(file, { title = "" } = {}) {
 // ---------- aparelho ----------
 export const isIOS = () => typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 export const isAndroid = () => typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
+// Dica da página inicial: onde achar o CV que está no WhatsApp ou no e-mail, conforme o aparelho. "" no computador.
+export const landingHint = () => (isIOS() ? STRINGS.iosHint : isAndroid() ? (installedApp() ? STRINGS.androidSharedHint : STRINGS.androidHint) : "");
 export const installedApp = () => typeof matchMedia !== "undefined" && (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);

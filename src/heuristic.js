@@ -132,7 +132,9 @@ export function heuristicMatch(profile, job, ctx = {}) {
   if (exec && !(profile.experience || []).some((e) => /manager|head|director|lead|supervisor|gerente|coordenador|coordinator/i.test(e.role || ""))) score -= 15;
   const matched = terms.filter((t) => t.has >= 0.5);
   const missing = terms.filter((t) => t.has < 0.5 && t.kind !== "soft" && (t.required || t.weight >= 0.6));
-  const sum = `${matched.length} de ${terms.length} competências que a vaga pede aparecem no seu perfil.`;
+  // Anúncio sem competência reconhecível: nada de "0 de 0 competências". Diz o que fazer.
+  const sum = terms.length ? `${matched.length} de ${terms.length} competências que a vaga pede aparecem no seu perfil.`
+    : "O anúncio não lista competências que dê para comparar com o seu perfil: leia a descrição para ver o que pedem.";
   const extra = [
     languages_missing.length ? ` A vaga exige ${languages_missing.map(cap).join(", ")} fluente.` : "",
     licences_missing.length ? ` A vaga exige ${licences_missing.map((l) => l.pt).join(", ")}, e isso não aparece no seu perfil.` : "",
@@ -151,7 +153,7 @@ export function heuristicMatch(profile, job, ctx = {}) {
     visa_sponsorship: A.visa === 1 ? "yes" : A.visa === 0 ? "no" : "unknown",
     seniority: A.seniority === "lead" ? "senior" : A.seniority,
     hours: A.hours.kind, hours_per_week: A.hours.perWeek || null,
-    summary: sum + extra,
+    summary: (sum + extra).trim(),
     // Campos novos (opcionais para quem consome)
     family: A.family, title_fit: Math.round(title * 100) / 100, coverage: Math.round(coverage * 100) / 100,
     years: { need: A.yearsMin, have: yrs.years, exact: yrs.exact }, languages_missing, licences_missing: licences_missing.map((l) => l.pt), blockers, seniority_gap: seniorityGap,

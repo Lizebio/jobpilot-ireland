@@ -18,8 +18,8 @@ try {
   R.check(before.length > 1, `a busca mostra vagas (${before.length})`, "inteligencia");
   R.check((await pg.$$("#results [data-nope]")).length > 0, "cada vaga tem o botão Não quero", "inteligencia");
   await pg.click("#results .jobs > .job [data-nope]");
-  await pg.waitForSelector("#nope-why [data-why=cidade]");
-  await pg.click("#nope-why [data-why=cidade]");
+  await pg.waitForSelector(".nope-row [data-why=cidade]");
+  await pg.click(".nope-row [data-why=cidade]");
   await pg.waitForTimeout(300);
   const left = await pg.$$eval("#results .jobs > .job .t", (ts) => ts.map((t) => t.textContent));
   R.check(left.length === before.length - 1 && !left.includes(before[0]), "Não quero tira a vaga da lista na hora", "inteligencia");

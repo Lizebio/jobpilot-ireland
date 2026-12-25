@@ -83,3 +83,14 @@ test("busca digitada: o cargo pedido vem antes do encaixe com o perfil (QA-24)",
   assert.deepEqual(rankJobs(pt, { now: NOW, query: "recepcionista" }).map((j) => j.id), [5, 4]);
   assert.deepEqual(rankJobs(jobs, { now: NOW }).map((j) => j.id), [1, 3, 2]);
 });
+
+// Local no cartão do celular (src/places.js placeLabel) e a sigla CO do SmartRecruiters (Cork, ISO 3166-2:IE).
+test("local curto no cartão e CO = Cork", async () => {
+  const { placeLabel, countiesOf } = await import("../src/places.js");
+  assert.equal(placeLabel("Athenry, G, Ireland"), "Athenry, Co. Galway");
+  assert.equal(placeLabel("Dublin, County Dublin, Ireland"), "Dublin");
+  assert.equal(placeLabel("Cork, Ireland; Dublin, Ireland"), "Cork; Dublin");
+  assert.equal(placeLabel("Remote - Ireland"), "Remote - Ireland");
+  assert.equal(placeLabel("Berlin, Germany"), "Berlin, Germany");
+  assert.deepEqual([...countiesOf("Skibbereen, CO, Ireland")], ["Cork"]);
+});

@@ -42,6 +42,7 @@ test("offline e atualização no navegador", { skip: !chromium && "Playwright n�
   page.on("pageerror", (e) => errors.push(e.message));
   const version = () => page.evaluate(() => new Promise((ok) => {
     const c = navigator.serviceWorker.controller; if (!c) return ok(null);
+    setTimeout(() => ok(null), 3000); // service worker trocando de versão pode não responder: tenta de novo (o teste travava o npm test)
     navigator.serviceWorker.addEventListener("message", (e) => e.data?.type === "version" && ok(e.data.version), { once: true });
     c.postMessage({ type: "VERSION" });
   }));
@@ -56,7 +57,9 @@ test("offline e atualização no navegador", { skip: !chromium && "Playwright n�
       await L.localApi("/api/auth/register", { method: "POST", body: { name: "Ana", email: "ana@example.com", password: "12345678" } });
       await L.localApi("/api/profile", { method: "PUT", body: SAMPLE_PROFILE });
       localStorage.setItem("jp-onboarded:ana@example.com", "1"); localStorage.setItem("jp-started", "1");
-      await L.localApi("/api/search", { method: "POST", body: { keywords: "chef", location: "" } });
+      const r = await L.localApi("/api/search", { method: "POST", body: { keywords: "chef", location: "" } });
+      // A busca não baixa descrições (celular: 4,8 MB); abrir a vaga baixa a dela, e o service worker guarda.
+      localStorage.setItem("t-opened", (await L.localApi(`/api/jobs/${r.jobs[0].id}`)).external_id);
     });
 
     await ctx.setOffline(true);
@@ -68,11 +71,12 @@ test("offline e atualização no navegador", { skip: !chromium && "Playwright n�
       const quick = await searchJobs("analist", { delay: 0 });
       const L = await import("./local-api.js");
       const full = await L.localApi("/api/search", { method: "POST", body: { keywords: "chef", location: "" } });
-      return { quick: quick.jobs.length, corrected: quick.corrected, full: full.jobs.length, partial: full.jobs.filter((j) => j.desc_partial).length };
+      const opened = full.jobs.find((j) => j.external_id === localStorage.getItem("t-opened"));
+      return { quick: quick.jobs.length, corrected: quick.corrected, full: full.jobs.length, openedFull: Boolean(opened && !opened.desc_partial) };
     });
     assert.ok(off.quick > 0, "busca enquanto digita funciona sem internet");
     assert.equal(off.corrected, "analyst");
-    assert.ok(off.full > 0 && off.partial === 0, "descrições já guardadas servem sem internet");
+    assert.ok(off.full > 0 && off.openedFull, "descrições já guardadas servem sem internet");
     await ctx.setOffline(false);
 
     // Versão nova publicada: muda um arquivo e refaz o sw.js (como o build do dia).
@@ -84,7 +88,7 @@ test("offline e atualização no navegador", { skip: !chromium && "Playwright n�
       await page.waitForTimeout(500);
       const hasWaiting = await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => Boolean(r?.waiting))).catch(() => false);
       if (hasWaiting) await page.evaluate(() => import("./offline.js").then((o) => o.apply())).catch(() => {}); // o botão "Atualizar"
-      v2 = await version().catch(() => v1);
+      v2 = (await version().catch(() => null)) || v1;
     }
     assert.notEqual(v2, v1, "a versão nova entrou");
     // A versão nova responde já durante o "activate" (que apaga o cache velho): espera a ativação terminar.

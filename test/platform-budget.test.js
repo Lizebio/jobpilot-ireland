@@ -9,7 +9,7 @@ import { gzipSync } from "node:zlib";
 import { moduleGraph } from "../src/swbuild.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const BUDGET_KB = 91; // medido 86 KB depois de dividir o app.js por tela (rodada 5); antes 140
+const BUDGET_KB = 85; // 79 KB na rodada 7 (oneclick.js fora da 1ª tela; tinha chegado a 99); 86 depois de dividir o app.js por tela (rodada 5); antes 140
 const readAny = (f) => { for (const d of ["public", "src"]) { const p = path.join(ROOT, d, f); if (fs.existsSync(p)) return fs.readFileSync(p); } throw new Error(`não achei ${f}`); };
 
 test(`1ª tela: no máximo ${BUDGET_KB} KB gzip de JS`, async () => {
@@ -29,14 +29,22 @@ test("1ª tela não carrega o motor do CV, a busca, o PDF nem o OCR", async () =
 
 test("leitor de PDF: pré-carga só com rede boa e sem economia de dados (app e service worker)", () => {
   const app = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8");
-  const warm = app.slice(app.indexOf("function warmReader"), app.indexOf("function warmReader") + 900);
+  const warm = app.slice(app.indexOf("function warmReader"), app.indexOf("function warmReader") + 1200);
   assert.match(warm, /saveData/);
   assert.match(warm, /effectiveType === "4g"/);
-  assert.match(warm, /fast \? \["\.\/vendor\/unpdf\/index\.mjs", "\.\/vendor\/unpdf\/pdfjs\.mjs"\]/);
+  assert.match(warm, /if \(fast\) \{\s*await cf\?\.warmPdf/); // o worker do PDF baixa e prepara o pdf.js (public/cv-file.js)
+  assert.match(warm, /KEEP_READER/); // e o service worker guarda o que desceu antes de ele controlar a página
+  // Só para o cache: nada de import()/JSON.parse do pdf.js ou do índice do feed na página (quem lê são os workers).
+  assert.doesNotMatch(warm, /import\(u\)[^\n]*unpdf|unpdf[^\n]*import\(u\)/);
+  assert.doesNotMatch(warm, /index\.json"\)\.then\(\(r\) => \(?r\.ok \? r\.json/);
   const sw = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
+  // O service worker não baixa o leitor (antes baixava no activate e o pdf.js descia 2 vezes): só copia do cache
+  // HTTP do navegador, sem rede (rodada 7).
   const act = sw.slice(sw.indexOf('addEventListener("activate"'), sw.indexOf('addEventListener("message"'));
-  assert.match(act, /saveData/);
-  assert.ok(act.indexOf("saveData") < act.indexOf("vendor/unpdf"), "a regra vem antes de baixar o leitor");
+  assert.doesNotMatch(act, /fetch\(/);
+  const keep = sw.slice(sw.indexOf("async function keepReader"), sw.indexOf("async function fromShell"));
+  assert.match(keep, /cache: "only-if-cached"/);
+  assert.equal((keep.match(/fetch\(/g) || []).length, 1);
 });
 
 test("local-api: rotas leves não carregam o motor; as outras esperam engineReady", async () => {

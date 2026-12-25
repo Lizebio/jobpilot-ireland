@@ -28,6 +28,20 @@ test("styles.css não ganha font-size fora da escala", () => {
   assert.ok(off.length <= BASE.offScaleFonts, `font-size fora da escala (--t-2xs a --t-3xl): ${off.join(" | ")}`);
 });
 
+// Letra grande do celular = zoom: 200% num celular de 390 px é uma tela de 195 px. Largura mínima fixa e grade
+// auto-fill com coluna fixa empurram a tela para o lado; use min(Npx, 100%). Medido de verdade por test/e2e/m-visual.mjs.
+test("nada de largura mínima fixa que empurra a tela para o lado com letra grande", () => {
+  const minw = [...css.matchAll(/[{;\s]min-width:\s*(\d+)px\s*(?:!important\s*)?[;}]/g)].filter((m) => Number(m[1]) > 120).map((m) => m[0].trim());
+  assert.deepEqual(minw, [], "troque min-width: Npx por min-width: min(Npx, 100%)");
+  const grid = (css.match(/repeat\(auto-(?:fill|fit),\s*minmax\(\d+px/g) || []);
+  assert.deepEqual(grid, [], "em repeat(auto-fill/auto-fit, minmax(...)), use minmax(min(Npx, 100%), 1fr)");
+});
+
+test("movimento novo some com “reduzir movimento”", () => {
+  // Cada animação nomeada tem de estar desligada num bloco prefers-reduced-motion (ou no * geral, que já existe).
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important;/);
+});
+
 test("modo escuro tem um bloco só, ligado a html[data-theme]", () => {
   assert.equal((css.match(/:root\[data-theme="dark"\]\s*\{/g) || []).length, 1);
   assert.doesNotMatch(css, /prefers-color-scheme/);

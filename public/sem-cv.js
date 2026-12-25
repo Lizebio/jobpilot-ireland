@@ -7,13 +7,15 @@ function setPath(o, p, v) { const ks = p.split("."); const last = ks.pop(); ks.r
 // Perguntas de experiência para quem não tem CV (QA-08). Tudo opcional; pode ser em português
 // (o rascunho em inglês aparece antes do CV sair). Nada é inventado: o que ficar vazio não entra.
 const LV = [["", "Escolha"], ["A2 (basic)", "Básico"], ["B1 (intermediate)", "Intermediário"], ["B2 (upper intermediate)", "Bom"], ["C1 (advanced)", "Avançado"], ["C2 (fluent)", "Fluente"]];
-export const zeroExpHtml = () => `<h3 class="wz-h">Sua experiência <span class="opt">(opcional, ajuda muito o CV)</span></h3>
+// Em seções (.wq): no celular, "Começar do zero" mostra uma por tela (public/screen-start.js); o .wq-t é o título de lá.
+export const zeroExpHtml = () => `<section class="wq" data-wq="exp"><h2 class="wq-t" tabindex="-1">Qual foi o seu último trabalho?</h2><h3 class="wz-h">Sua experiência <span class="opt">(opcional, ajuda muito o CV)</span></h3>
         <p class="small muted wz-p">Pode escrever em português. Antes do CV sair, mostramos um rascunho em inglês para você conferir. Nada é inventado.</p>
-        <div class="grid g2"><div><label>Último trabalho (cargo)</label><input name="x_role" placeholder="Ex.: Atendente, Garçom, Auxiliar de cozinha"></div>
-          <div><label>Empresa</label><input name="x_company" placeholder="Ex.: Restaurante Sabor, São Paulo"></div></div>
-        <label>O que você fazia lá? <span class="opt">(uma coisa por linha)</span></label><textarea name="x_did" rows="3" placeholder="Atendia 80 clientes por dia&#10;Cuidava do caixa no fechamento"></textarea>
-        <div class="grid g2"><div><label>Curso ou escola</label><input name="x_school" placeholder="Ex.: Ensino médio, Colégio X / English course, Dublin"></div>
-          <div><label>Seu inglês</label><select name="x_english">${LV.map(([v, l]) => `<option value="${esc(v)}">${l}</option>`).join("")}</select></div></div>`;
+        <div class="grid g2"><div><label>Último trabalho (cargo)</label><input name="x_role" enterkeyhint="next" placeholder="Ex.: Atendente, Garçom, Auxiliar de cozinha" autocomplete="organization-title" autocapitalize="sentences" enterkeyhint="next"></div>
+          <div><label>Empresa</label><input name="x_company" enterkeyhint="next" placeholder="Ex.: Restaurante Sabor, São Paulo" autocomplete="organization" autocapitalize="words" enterkeyhint="next"></div></div>
+        <label>O que você fazia lá? <span class="opt">(uma coisa por linha)</span></label><textarea name="x_did" rows="3" autocapitalize="sentences" placeholder="Atendia 80 clientes por dia&#10;Cuidava do caixa no fechamento"></textarea></section>
+        <section class="wq" data-wq="edu"><h2 class="wq-t" tabindex="-1">Estudo e inglês</h2><p class="wq-help small muted">Opcional. Escreva o curso mais recente, aqui ou no Brasil.</p>
+        <div class="grid g2"><div><label>Curso ou escola</label><input name="x_school" enterkeyhint="next" placeholder="Ex.: Ensino médio, Colégio X / English course, Dublin" autocomplete="off" autocapitalize="sentences" enterkeyhint="next"></div>
+          <div><label>Seu inglês</label><select name="x_english">${LV.map(([v, l]) => `<option value="${esc(v)}">${l}</option>`).join("")}</select></div></div></section>`;
 
 // Guarda no perfil o que a pessoa respondeu (campos x_* do formulário do passo 2).
 export function zeroExpApply(p, f) {

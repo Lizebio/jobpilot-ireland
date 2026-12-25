@@ -1,31 +1,92 @@
 // Tela do StampWise: editor do perfil. Carregada sob demanda pelo app.js (screen("profile")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, ACCEPT, ANS, LOCAL, OC, VISA, ansForm, answersOf, api, busy, cancelSave, cvEngine, empty, esc, flushSave, getPath, icon, layout, loadSample, markSaved, pickFiles, pl, profileScore, queueSave, readAns, saveProfile, setPath, state, strength, toast,
+  $, $$, ACCEPT, ANS, LOCAL, MOBILE, OC, VISA, ansForm, answersOf, api, busy, cancelSave, cvEngine, empty, esc, flushSave, getPath, icon, layout, loadSample, markSaved, pickFiles, pl, queueSave, readAns, saveProfile, setPath, state, strength, toast,
 } from "./app.js";
 
+// Teclado certo no celular e preenchimento automático do aparelho (só nos dados de contato).
+const ATTRS = {
+  "personal.name": 'autocomplete="name" autocapitalize="words" enterkeyhint="next"',
+  "personal.headline": 'autocomplete="organization-title" lang="en" enterkeyhint="next"',
+  "personal.location": 'autocomplete="address-level2" enterkeyhint="next"',
+  "personal.email": 'autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="next"',
+  "personal.phone": 'autocomplete="tel" enterkeyhint="next"',
+  "personal.linkedin": 'inputmode="url" autocomplete="url" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"',
+  "personal.website": 'inputmode="url" autocomplete="url" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"',
+  summary: 'lang="en"',
+};
+const attrs = (path) => ATTRS[path] || (/\.(start|end)$/.test(path) ? 'autocomplete="off" enterkeyhint="next"' : /\.(role|company|location|degree|school|name|link)$/.test(path) ? 'enterkeyhint="next"' : "");
 const field = (label, path, type = "text", ph = "", hint = "") => `<div><label>${label}${hint ? ` <span class="opt">${hint}</span>` : ""}</label>${type === "textarea"
-  ? `<textarea data-bind="${path}" placeholder="${esc(ph)}">${esc(getPath(state.profile, path) || "")}</textarea>`
-  : `<input type="${type}" data-bind="${path}" value="${esc(getPath(state.profile, path) || "")}" placeholder="${esc(ph)}">`}</div>`;
-const lines = (label, path, ph = "", hint = "") => `<div><label>${label}${hint ? ` <span class="opt">${hint}</span>` : ""}</label><textarea data-lines="${path}" rows="4" placeholder="${esc(ph)}">${esc((getPath(state.profile, path) || []).join("\n"))}</textarea></div>`;
+  ? `<textarea data-bind="${path}" ${attrs(path)} placeholder="${esc(ph)}">${esc(getPath(state.profile, path) || "")}</textarea>`
+  : `<input type="${type}" data-bind="${path}" ${attrs(path)} value="${esc(getPath(state.profile, path) || "")}" placeholder="${esc(ph)}">`}</div>`;
+const lines = (label, path, ph = "", hint = "", lang = "") => `<div><label>${label}${hint ? ` <span class="opt">${hint}</span>` : ""}</label><textarea data-lines="${path}" rows="4" ${lang ? `lang="${lang}"` : ""} placeholder="${esc(ph)}">${esc((getPath(state.profile, path) || []).join("\n"))}</textarea></div>`;
+// Tela pequena: cabeçalho curto, nota numa linha e experiências que abrem e fecham (perfil cabe na 1ª tela).
+const small = () => typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches;
+const xpOpen = new Set(); // experiências abertas no celular (sobrevive ao redesenho da tela)
+const half = (html) => html.replace("<div>", '<div class="half">');
+const grow = (t) => { if (!t.offsetParent || t.id === "cvtext") return; t.style.height = "auto"; t.style.height = `${t.scrollHeight + 3}px`; };
+// Várias caixas de uma vez: escreve tudo, lê tudo, escreve tudo (1 cálculo de layout, não 1 por caixa: celular barato).
+const growAll = (list) => {
+  const ts = [...list].filter((t) => t.offsetParent && t.id !== "cvtext");
+  ts.forEach((t) => (t.style.height = "auto"));
+  const hs = ts.map((t) => t.scrollHeight);
+  ts.forEach((t, i) => (t.style.height = `${hs[i] + 3}px`));
+};
 const chips = (label, path, ph, objKey = null, hint = "") => `<div><label>${label}${hint ? ` <span class="opt">${hint}</span>` : ""}</label><div class="chips" data-chips="${path}" data-key="${objKey || ""}">
   ${(getPath(state.profile, path) || []).map((v, i) => `<span>${esc(objKey ? v[objKey] : v)}<button type="button" data-rm="${i}" aria-label="Remover ${esc(objKey ? v[objKey] : v)}">×</button></span>`).join("")}
   <input placeholder="${esc(ph)}" enterkeyhint="done"></div></div>`;
 
+// Nota do perfil e pontos em português calculados num worker (public/profile-worker.js): a avaliação do CV leva
+// ~250 ms num celular barato e travava a abertura do Perfil. Guarda o último resultado por versão do perfil.
+const evalCache = new Map(), evalDone = new Map(); let evalWorker = null, evalSeq = 0; const evalWait = new Map();
+function sigOf(p, full) { const { languages_txt, ...x } = p; const s = JSON.stringify(x) + (state.market ? "|m" : "") + (full ? "|f" : ""); let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return `${s.length}:${h >>> 0}`; }
+const combine = (p, r) => { const st = strength(p).score, n = Math.round(r) || 0; return st < 40 ? Math.min(n, st) : n; };
+async function evalMain(p, full) { // sem worker: no fio principal, depois de a tela aparecer
+  await new Promise((r) => setTimeout(r, 50));
+  const E = await cvEngine(), rev = E.reviewCV({ profile: p, market: state.market || undefined });
+  return { score: rev.score, pt: E.draftEnglishBullets?.(p)?.length || 0, rev: full ? rev : undefined };
+}
+function evalProfile(p, { full = false } = {}) {
+  const sig = sigOf(p, full);
+  if (evalCache.has(sig)) return evalCache.get(sig);
+  const job = (async () => {
+    let r = null;
+    try {
+      evalWorker ||= Object.assign(new Worker(new URL("./profile-worker.js", import.meta.url), { type: "module" }), {
+        onmessage: ({ data }) => { evalWait.get(data.id)?.(data); evalWait.delete(data.id); },
+        onerror: () => { for (const f of evalWait.values()) f({ error: "worker" }); evalWait.clear(); evalWorker = null; },
+      });
+      const id = ++evalSeq, { languages_txt, ...profile } = p;
+      r = await new Promise((res) => { evalWait.set(id, res); evalWorker.postMessage({ id, profile, market: state.market || null, full }); });
+      if (r.error) r = null;
+    } catch { r = null; }
+    r ||= await evalMain(p, full);
+    const out = { score: combine(p, r.score), pt: r.pt, rev: r.rev };
+    evalDone.set(sig, out); if (evalDone.size > 12) evalDone.delete(evalDone.keys().next().value);
+    return out;
+  })();
+  evalCache.set(sig, job); if (evalCache.size > 12) evalCache.delete(evalCache.keys().next().value);
+  job.catch(() => evalCache.delete(sig));
+  return job;
+}
+
+let warm = false, shownTab = "";
 async function viewProfile(tab = "base", reload = false) {
   if (reload || !state.profile) state.profile = await api("/api/profile");
+  // 1ª abertura: carregar este módulo e montar a tela em tarefas separadas (nenhuma passa de 100 ms no celular barato).
+  if (!warm) { warm = true; await new Promise((r) => setTimeout(r, 0)); }
   const p = state.profile;
   p.languages_txt ??= (p.languages || []).map((l) => (typeof l === "string" ? l : [l.name, l.level].filter(Boolean).join(" – ")));
-  const st = strength(p);
+  const st = strength(p), sm = small();
   // Uma nota só para o perfil: a da avaliação do CV (review.js). O que falta preencher vira lista de dicas.
-  const E0 = await cvEngine();
-  const score = profileScore(E0, p);
+  // Já calculada para esta versão do perfil: mostra na hora. Senão a tela abre e a nota chega do worker.
+  const known = evalDone.get(sigOf(p, false)), score = known?.score;
   const tabs = [["base", "Dados e Irlanda"], ["exp", `Experiências (${p.experience.length})`], ["bank", `Fora do CV (${p.knowledgeBank.length})`], ["edu", "Formação"], ["review", "Nota do perfil"], ["answers", `Respostas (${ANS_KEYS.filter((k) => answersOf(p)[k] !== undefined && answersOf(p)[k] !== "").length}/${ANS_KEYS.length})`], ["import", "Importar CV"]];
   let body = "";
   if (tab === "base") body = `
     <div class="grid g3">${field("Nome completo", "personal.name")}${field("Título profissional", "personal.headline", "text", "Ex.: Customer Service Representative", "(como você se apresenta)")}${field("Cidade", "personal.location", "text", "Dublin, Ireland")}
     ${field("E-mail", "personal.email", "email")}${field("Telefone", "personal.phone", "tel", "+353 8x xxx xxxx")}${field("LinkedIn", "personal.linkedin", "text", "linkedin.com/in/…", "(opcional)")}</div>
-    <div class="grid g2"><div><label>Situação de visto</label><select data-bind="ireland.visaStatus"><option value="">Escolha…</option>${VISA.map(([k, l]) => `<option value="${k}" ${p.ireland.visaStatus === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <!--depois--><div class="grid g2"><div><label>Situação de visto</label><select data-bind="ireland.visaStatus"><option value="">Escolha…</option>${VISA.map(([k, l]) => `<option value="${k}" ${p.ireland.visaStatus === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       ${field("Site ou portfólio", "personal.website", "text", "", "(opcional)")}</div>
     ${p.ireland.visaStatus === "stamp2" ? `<div class="callout">${icon("bulb")}<div>Stamp 2: até 20h/semana nas aulas e 40h nas férias (junho a setembro e 15/dez a 15/jan). Vagas part-time sobem no encaixe e as de tempo integral descem, com um aviso para você confirmar as horas.</div></div>` : ""}
     ${p.ireland.visaStatus === "stamp3" ? `<div class="callout warn">${icon("bulb")}<div><b>Stamp 3 não permite trabalhar na Irlanda.</b> Se o seu parceiro ou parceira tem Critical Skills Employment Permit, você pode pedir o Stamp 1G, que libera o trabalho sem permit. Confira no site do ISD (irishimmigration.ie) antes de se candidatar. Sem uma permissão, o CV não leva linha de visto e as vagas que exigem permissão ficam com encaixe baixo.</div></div>` : ""}
@@ -35,10 +96,16 @@ async function viewProfile(tab = "base", reload = false) {
     ${chips("Competências", "skills", "Ex.: Zendesk, Excel, HACCP, atendimento… e Enter", "name", "(ferramentas e habilidades)")}
     <div class="grid g2">${lines("Idiomas", "languages_txt", "English – C1\nPortuguese – Native", "(um por linha)")}${lines("Certificados e cursos", "certifications", "Manual Handling (2024)\nSafe Pass", "(um por linha)")}</div>`;
   if (tab === "exp") body = `<div class="callout">${icon("bulb")}<div>Cada experiência tem dois campos: <b>o que está no seu CV</b> e <b>o que você também fez e nunca colocou</b>. Para cada vaga, o StampWise escolhe o que é relevante. Nada é inventado.</div></div>
-    ${p.experience.map((e, i) => `<div class="repeat"><div class="rh"><span class="eyebrow">Experiência ${i + 1}</span><span class="spacer"></span><button class="btn ghost sm danger" data-del="experience.${i}">${icon("trash")} Remover</button></div>
-      <div class="grid g3">${field("Cargo", `experience.${i}.role`, "text", "Ex.: Barista")}${field("Empresa", `experience.${i}.company`)}${field("Cidade", `experience.${i}.location`)}
-      ${field("Início", `experience.${i}.start`, "text", "Mar 2022")}${field("Fim", `experience.${i}.end`, "text", "Present (se ainda trabalha)")}${chips("Ferramentas usadas", `experience.${i}.tech`, "Ex.: Excel e Enter")}</div>
-      <div class="grid g2">${lines("O que está no CV", `experience.${i}.bullets`, "Served 200+ customers a day…\nTrained 3 new staff…", "(um por linha, com números se puder)")}${lines("O que mais você fez (fora do CV)", `experience.${i}.hidden`, "Fiz o inventário semanal\nResolvia reclamações de clientes", "(pode escrever em português)")}</div></div>`).join("")}
+    ${p.experience.map((e, i) => {
+      const inner = `<div class="grid g3 xpg">${field("Cargo", `experience.${i}.role`, "text", "Ex.: Barista")}${field("Empresa", `experience.${i}.company`)}${field("Cidade", `experience.${i}.location`)}
+      ${half(field("Início", `experience.${i}.start`, "text", "Mar 2022"))}${half(field("Fim", `experience.${i}.end`, "text", "Present (se ainda trabalha)"))}${chips("Ferramentas usadas", `experience.${i}.tech`, "Ex.: Excel e Enter")}</div>
+      <div class="grid g2">${lines("O que está no CV", `experience.${i}.bullets`, "Served 200+ customers a day…\nTrained 3 new staff…", "(um por linha, com números se puder)", "en")}${lines("O que mais você fez (fora do CV)", `experience.${i}.hidden`, "Fiz o inventário semanal\nResolvia reclamações de clientes", "(pode escrever em português)", "pt-BR")}</div>`;
+      const del = `<button class="btn ghost sm danger" data-del="experience.${i}">${icon("trash")} Remover</button>`;
+      if (!sm) return `<div class="repeat"><div class="rh"><span class="eyebrow">Experiência ${i + 1}</span><span class="spacer"></span>${del}</div>${inner}</div>`;
+      const when = [e.start, e.start || e.end ? e.end || "Present" : ""].filter(Boolean).join(" – "), nb = (e.bullets || []).length;
+      return `<details class="repeat xp" data-xp="${i}" ${xpOpen.has(i) || p.experience.length === 1 ? "open" : ""}><summary><span class="flex-1 minw-0"><b>${esc(e.role || "Experiência sem cargo")}</b><span class="tiny muted">${esc([e.company, when].filter(Boolean).join(" · ") || "Toque para preencher")}${nb ? ` · ${pl(nb, "ponto")} no CV` : ""}</span></span><span class="xp-chev" aria-hidden="true"></span></summary>
+        ${inner}<div class="row end mt-12">${del}</div></details>`;
+    }).join("")}
     ${p.experience.length ? "" : empty("briefcase", "Nenhuma experiência ainda", "Inclua trabalhos no Brasil também: atendimento, vendas, estágio, freela. Tudo conta.")}
     <button class="btn" data-add="experience">${icon("plus")} Adicionar experiência</button>`;
   if (tab === "edu") body = `<h3>Formação</h3>${p.education.map((e, i) => `<div class="repeat"><div class="grid g4">${field("Curso", `education.${i}.degree`, "text", "BSc Business / QQI Level 5")}${field("Instituição", `education.${i}.school`)}${field("Início", `education.${i}.start`)}${field("Fim", `education.${i}.end`)}</div>
@@ -55,10 +122,9 @@ async function viewProfile(tab = "base", reload = false) {
     <button class="btn" data-add="knowledgeBank">${icon("plus")} Adicionar item</button>`;
   let rev = null;
   if (tab === "review") {
-    const E = await cvEngine();
     if (LOCAL && state.market === undefined) state.market = await fetch("feed/market.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    rev = E.reviewCV({ profile: p, market: state.market || undefined });
-    state.review = { E, rev };
+    rev = (await evalProfile(p, { full: true })).rev;
+    state.review = { E: null, rev };
     body = reviewHtml(rev);
   }
   if (tab === "answers") body = `<div class="callout">${icon("bolt")}<div>Responda uma vez. O StampWise usa estas respostas para <b>enviar sozinho</b> as candidaturas de formulário no Modo Turbo. Nada é inventado: se uma vaga perguntar algo que não está aqui, ela espera você.</div></div>
@@ -67,31 +133,55 @@ async function viewProfile(tab = "base", reload = false) {
     ${ansForm()}
     <p class="tiny muted mt-18">Sempre automáticos: perguntas de diversidade (gênero, etnia, deficiência…) = “prefiro não informar”; receber novidades ou marketing da empresa = “não”.</p>`;
   if (tab === "import") body = `<p class="mt-0">Lemos seu CV e preenchemos contato, resumo, experiências, formação e idiomas. Depois é só revisar. O que você já preencheu não é apagado.</p>
-    <div class="row mb-14"><label class="btn primary m-0">${icon("upload")} Enviar CV (PDF ou .txt)<input type="file" id="cvfile" accept="${esc(ACCEPT)}" hidden></label>
-      <span class="muted small">ou arraste o arquivo para esta página, ou cole o texto abaixo</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
+    <div class="row mb-14"><label class="btn primary m-0">${icon("upload")} Escolher o arquivo do CV<input type="file" id="cvfile" accept="${esc(ACCEPT)}" hidden></label>
+      <span class="muted small">${MOBILE ? "PDF, Word ou foto do CV, de Arquivos, Drive ou WhatsApp. Ou cole o texto abaixo." : "PDF, Word ou foto. Ou arraste o arquivo para esta página, ou cole o texto abaixo."}${LOCAL ? " O arquivo é lido aqui no aparelho e não sai dele." : ""}</span><span class="spacer"></span><button class="btn" id="sample">${icon("eye")} Usar perfil de exemplo</button></div>
     <textarea id="cvtext" rows="12" placeholder="Cole aqui o texto do CV…"></textarea><div class="row mt-12"><button class="btn primary" id="doimport">Ler texto e preencher perfil</button></div>`;
 
-  layout("profile", `<div class="pagehead"><div><span class="eyebrow">Meu perfil</span><h1 class="mt-6">Tudo o que você sabe, num lugar só.</h1>
-      <p class="sub">A base de todos os seus currículos. Salva sozinho enquanto você escreve.</p></div>
+  // Ao abrir a aba: a parte de cima primeiro, o resto na tarefa seguinte (o celular barato desenha sem travar).
+  // Redesenho da mesma aba (etiqueta nova, remover) vai inteiro, para a rolagem não pular.
+  const cut = shownTab === tab && $("#pform") ? -1 : body.indexOf("<!--depois-->"), first = cut < 0 ? body : body.slice(0, cut), rest = cut < 0 ? "" : body.slice(cut);
+  shownTab = tab;
+  const meter = `<div class="meter"><i id="pscore-m" style="width:${score ?? 0}%"></i></div>`, shown = score ?? "–";
+  layout("profile", `<div class="pagehead${sm ? " phead-sm" : ""}"><div>${sm ? `<h1 class="m-0">Meu perfil</h1>` : `<span class="eyebrow">Meu perfil</span><h1 class="mt-6">Tudo o que você sabe, num lugar só.</h1>
+      <p class="sub">A base de todos os seus currículos. Salva sozinho enquanto você escreve.</p>`}</div>
     <div class="row"><span id="saved" class="saved on">${icon("check")} Salvo</span><button class="btn sm" id="saveprof" hidden>Salvar agora</button></div></div>
-  ${tab === "review" ? "" : `<div class="card pscore"><div class="strength"><div class="big">${score}</div><div><div class="row"><b>Nota do perfil</b><span class="tiny muted">de 100</span><span class="spacer"></span><a class="small" href="#/profile/review">Ver detalhes</a></div>
-    <div class="meter"><i style="width:${score}%"></i></div>
+  ${tab === "review" ? "" : sm ? `<div class="card pmini"><a class="pmini-top" href="#/profile/review" aria-label="Nota do perfil: ${shown} de 100. Ver detalhes"><b class="pmini-n" id="pscore-n">${shown}</b><span class="flex-1 minw-0"><b class="small">Nota do perfil</b>${meter}</span><span class="small">Detalhes ›</span></a>
+    ${st.tips.length ? `<a class="pmini-tip small" href="#/profile/${st.tips[0].tab}">${icon("plus")} ${st.tips[0].text}${st.tips.length > 1 ? ` <span class="muted">(+${st.tips.length - 1})</span>` : ""}</a>` : ""}</div>`
+    : `<div class="card pscore"><div class="strength"><div class="big" id="pscore-n">${shown}</div><div><div class="row"><b>Nota do perfil</b><span class="tiny muted">de 100</span><span class="spacer"></span><a class="small" href="#/profile/review">Ver detalhes</a></div>
+    ${meter}
     ${st.tips.length ? `<ul class="tips">${st.tips.slice(0, 3).map((t) => `<li>${icon("plus")}<a href="#/profile/${t.tab}">${t.text}</a></li>`).join("")}</ul>` : `<p class="small muted m-0">Perfil completo. O encaixe com cada vaga aparece na lista de vagas.</p>`}</div></div></div>`}
-  <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="card" id="pform">${body}</div>`);
+  <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div class="card" id="pform">${first}</div>`);
   // Pontos em português no perfil: aviso com o rascunho em inglês (o CV sai todo em inglês).
-  cvEngine().then((E) => {
-    const n = E.draftEnglishBullets?.(p)?.length;
-    if (!n || !$("#pform") || $("#ptwarn")) return;
+  // O cálculo começa depois de a tela estar montada (o worker e a cópia do perfil também custam no celular barato).
+  (known ? Promise.resolve(known) : new Promise((r) => setTimeout(r, 0)).then(() => evalProfile(p))).then(({ score: sc, pt: n }) => {
+    if (state.profile !== p || !$("#pform")) return;
+    const big = $("#pscore-n"), m = $("#pscore-m");
+    if (big && score == null) { big.textContent = sc; m && (m.style.width = `${sc}%`); big.closest("a")?.setAttribute("aria-label", `Nota do perfil: ${sc} de 100. Ver detalhes`); }
+    if (!n || $("#ptwarn")) return;
     $(".tabs").insertAdjacentHTML("beforebegin", `<div class="callout warn" id="ptwarn">${icon("alert")}<div><b>${pl(n, "ponto do perfil está", "pontos do perfil estão")} em português.</b> O CV sai em inglês: aceite a versão em inglês de cada um ou deixe de fora.
       <div class="mt-8"><button type="button" class="btn sm primary" data-ptdraft>${icon("edit")} Ver rascunho em inglês</button></div></div></div>`);
   }).catch(() => {});
 
   const form = $("#pform");
+  const restIn = rest ? new Promise((r) => setTimeout(() => { if (form.isConnected) form.insertAdjacentHTML("beforeend", rest); r(); }, 0)) : null;
   form.addEventListener("input", (e) => {
     const t = e.target;
     if (t.dataset.bind) { setPath(p, t.dataset.bind, t.value); queueSave(); }
     if (t.dataset.lines) { setPath(p, t.dataset.lines, t.value.split("\n").map((x) => x.trim()).filter(Boolean)); queueSave(); }
+    if (t.tagName === "TEXTAREA") grow(t);
+    // Cartão fechado da experiência (celular) mostra o cargo novo sem redesenhar a tela.
+    const xp = /^experience\.(\d+)\.role$/.exec(t.dataset.bind || "");
+    if (xp) { const b = $(`[data-xp="${xp[1]}"] > summary b`, form); if (b) b.textContent = t.value || "Experiência sem cargo"; }
   });
+  form.addEventListener("toggle", (e) => { const d = e.target; if (d.dataset?.xp == null) return; if (d.open) { xpOpen.add(+d.dataset.xp); growAll(d.querySelectorAll("textarea")); } else xpOpen.delete(+d.dataset.xp); }, true);
+  // Medir as caixas e a faixa de abas força um cálculo de layout da página inteira: fica para depois do 1º desenho.
+  requestAnimationFrame(() => setTimeout(() => {
+    if (!form.isConnected) return;
+    growAll(form.querySelectorAll("textarea"));
+    const tabsEl = $(".tabs"), on = $(".tabs .on");
+    if (tabsEl && on && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = on.offsetLeft - (tabsEl.clientWidth - on.offsetWidth) / 2;
+  }, 0));
+
   form.addEventListener("change", (e) => {
     if (e.target.dataset.bind === "ireland.visaStatus") {
       // Visto novo: as respostas de trabalho voltam a seguir o visto.
@@ -119,16 +209,22 @@ async function viewProfile(tab = "base", reload = false) {
       const arr = getPath(p, b.closest("[data-chips]").dataset.chips), [gone] = arr.splice(+rm, 1); queueSave(); viewProfile(tab);
       toast(`Removido: ${typeof gone === "string" ? gone : Object.values(gone || {})[0] || ""}`, false, { action: "Desfazer", onAction: () => { arr.splice(+rm, 0, gone); queueSave(); viewProfile(tab); } });
     }
-    if (del && confirm("Remover este item?")) { const ks = del.split("."); const i = +ks.pop(); getPath(p, ks.join(".")).splice(i, 1); queueSave(); viewProfile(tab); }
+    // Remover sem caixa do navegador: some na hora e o aviso tem "Desfazer" (igual às etiquetas).
+    if (del) {
+      const ks = del.split("."), i = +ks.pop(), arr = getPath(p, ks.join(".")), [gone] = arr.splice(i, 1);
+      xpOpen.clear(); queueSave(); viewProfile(tab);
+      const what = gone?.role || gone?.degree || gone?.name || gone?.text?.slice(0, 40) || "item";
+      toast(`Removido: ${what}`, false, { action: "Desfazer", onAction: () => { arr.splice(i, 0, gone); if (ks[0] === "experience") xpOpen.add(i); queueSave(); viewProfile(tab); } });
+    }
     if (add) {
       const blank = { experience: { role: "", company: "", location: "", start: "", end: "", bullets: [], hidden: [], tech: [] }, education: { degree: "", school: "", start: "", end: "" }, projects: { name: "", link: "", description: "", tech: [] }, knowledgeBank: { text: "", tags: [] } }[add];
-      p[add].push(blank); queueSave(); viewProfile(tab).then(() => { const reps = $$("#pform .repeat"); reps[reps.length - 1]?.scrollIntoView({ behavior: "smooth", block: "center" }); reps[reps.length - 1]?.querySelector("input, textarea")?.focus(); });
+      p[add].push(blank); if (add === "experience") xpOpen.add(p.experience.length - 1); queueSave(); viewProfile(tab).then(() => { const reps = $$("#pform .repeat"); reps[reps.length - 1]?.scrollIntoView({ behavior: "smooth", block: "center" }); reps[reps.length - 1]?.querySelector("input, textarea")?.focus(); });
     }
   });
   $$("[data-tab]").forEach((b) => (b.onclick = async () => { await flushSave(); history.replaceState(null, "", `#/profile/${b.dataset.tab}`); viewProfile(b.dataset.tab); }));
   if (rev) form.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-fix], [data-fixall], [data-choice], [data-prompt], [data-sugg]"); if (!b) return;
-    const { E } = state.review;
+    const E = (state.review.E ||= await cvEngine());
     if (b.dataset.fixall !== undefined) state.profile = E.applyFixes(p, rev.autofixes);
     else if (b.dataset.fix) state.profile = E.applyFixes(p, [rev.autofixes.find((f) => f.id === b.dataset.fix)]);
     else if (b.dataset.choice) { const f = rev.findings[+b.dataset.f]; setPath(p, f.path, b.dataset.choice); }
@@ -148,6 +244,7 @@ async function viewProfile(tab = "base", reload = false) {
   if (file) {
     file.onchange = () => pickFiles(file.files);
   }
+  if (restIn) await restIn;
 }
 // Avaliação do CV (src/review.js): nota, pontos fortes, o que ajustar (com correção em 1 clique) e o que o mercado pede.
 const SEV = [["blocker", "Impede o envio", "danger"], ["high", "Importante", "warn"], ["medium", "Vale ajustar", ""], ["low", "Detalhe", ""], ["info", "Dica", ""]];

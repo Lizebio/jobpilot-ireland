@@ -54,3 +54,18 @@ jobs:
       - run: node test/e2e/confiabilidade.mjs
       - run: node test/e2e/seo.mjs
       - run: node test/e2e/novato.mjs
+  celular:
+    # Versão celular: iPhone e Android emulados (início, navegação, CV, envio pelo celular, visual em 11 tamanhos, Safari).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: node test/e2e/m-ios.mjs
+      - run: node test/e2e/m-navegacao.mjs && node test/e2e/m-pwa.mjs
+      - run: node test/e2e/m-inicio.mjs && node test/e2e/m-cv.mjs && node test/e2e/m-envio.mjs && node test/e2e/m-visual.mjs && node test/e2e/m-vagas.mjs

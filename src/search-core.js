@@ -26,11 +26,12 @@ export function buildIndex(jobs = []) {
     for (const w of split(text)) add(w, 1);
     return { j, title, text, loc: norm(j.location), time: j.posted_at ? Date.parse(j.posted_at) || 0 : 0 };
   });
-  return { docs, vocab };
+  // id → vaga: juntar as 2.779 descrições era O(n²) com docs.find (767 ms no desktop, segundos no celular).
+  return { docs, vocab, byId: new Map(docs.map((d) => [d.j.id, d])) };
 }
 // Acrescenta a descrição completa ao texto pesquisável (quando ela já foi baixada).
 export function addDescription(ix, id, description) {
-  const d = ix.docs.find((x) => x.j.id === id);
+  const d = ix.byId ? ix.byId.get(id) : ix.docs.find((x) => x.j.id === id);
   if (!d || d.full) return;
   d.text += " " + norm(description); d.full = true;
   for (const w of new Set(split(description))) if (w.length > 3) ix.vocab.set(w, (ix.vocab.get(w) || 0) + 1);
@@ -112,7 +113,7 @@ export function titlePhrases(q) {
   for (const [re, en] of PT_TITLES) if (re.test(String(q || ""))) for (const t of en) if (!/[()]/.test(t)) t.split("/").forEach((x) => out.add(norm(x).trim()));
   return [...out].filter(Boolean);
 }
-const hasPhrase = (title, p) => new RegExp(`(^|[^a-z0-9])${escRe(p)}(e?s)?([^a-z0-9]|$)`).test(title);
+const phraseRe = (p) => new RegExp(`(^|[^a-z0-9])${escRe(p)}(e?s)?([^a-z0-9]|$)`);
 
 export function search(ix, q = "", { location = "", sector = "", remote = false, oneclick = false, part = false, entry = false, days = 0, limit = 40, typing = false, now = Date.now() } = {}) {
   const { terms, sectors, corrected } = parseQuery(ix, q, { typing });
@@ -121,7 +122,16 @@ export function search(ix, q = "", { location = "", sector = "", remote = false,
   for (const d of ix.docs) {
     let s = 0;
     if (res.length) {
-      for (const [t, re] of res) { if (re.test(d.title)) s += 10; else if (d.text.includes(t)) s += 1; }
+      // Título primeiro (curto); o texto (até 5 mil letras com a descrição) só enquanto ainda dá para chegar a 9.
+      // Mesmo resultado de antes, sem varrer a descrição das vagas que não podem entrar.
+      let left = 0;
+      for (const [, re] of res) if (re.test(d.title)) s += 10; else left++;
+      if (s + left < 9) continue;
+      for (const [t, re] of res) {
+        if (!left || s + left < 9) break;
+        if (re.test(d.title)) continue;
+        left--; if (d.text.includes(t)) s += 1;
+      }
       if (s < 9) continue;
       if (sectors.size) s += sectors.has(d.j.sector) ? 8 : -7;
       if (s < 9) continue;
@@ -140,8 +150,8 @@ export function search(ix, q = "", { location = "", sector = "", remote = false,
   let { list, facets } = run(place), wide = false;
   if (list.length < 5 && place && place !== "remote") { const all = run(""); if (all.list.length > list.length) { ({ list, facets } = all); wide = true; } }
   // O cargo buscado vem antes (QA-24): títulos com a frase digitada formam o 1º grupo; o encaixe ordena dentro dele.
-  const phrases = titlePhrases(q);
-  for (const x of list) x.hit = phrases.some((p) => hasPhrase(x.d.title, p));
+  const phrases = titlePhrases(q).map(phraseRe); // montadas 1 vez (antes: 1 RegExp por vaga da lista)
+  for (const x of list) x.hit = phrases.some((re) => re.test(x.d.title));
   list.sort((a, b) => b.hit - a.hit || b.s - a.s || b.d.time - a.d.time);
   const titleHits = list.filter((x) => x.hit).length;
   return { items: list.slice(0, limit).map(({ d, s, hit }) => ({ j: d.j, s, hit })), total: list.length, titleHits, corrected, wide, facets };
