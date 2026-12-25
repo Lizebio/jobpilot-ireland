@@ -1074,7 +1074,7 @@ function jobCard(j, { selectable = true, kind = "job" } = {}, more = "") {
       ${ring(j.match_score)}
       <div class="minw-0"><div class="t" data-open="${j.id}">${esc(j.title)}</div>
         <div class="c">${esc(j.company || "Empresa não informada")}${j.location ? ` · ${esc(PREFS?.placeLabel?.(j.location) || j.location)}` : ""}${j.salary ? ` · ${esc(j.salary)}` : ""}</div>
-        <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> ${ocTag(j)}${j.source === "demo" ? `<span class="tag demo">exemplo</span>` : ""}<span class="muted tiny">· ${esc(sourceLabel(j.source))}${j.posted_at ? " · " + ago(j.posted_at) : ""}</span>${RANK?.isNew(j) ? ` <span class="tag gold new">Nova</span>` : ""}</div>
+        <div><span class="fit ${fitClass(j.match_score || 0)}">${fitWord(j.match_score || 0)}</span> ${ocTag(j)}${j.source === "demo" ? `<span class="tag demo">exemplo</span>` : ""}<span class="muted tiny">·&nbsp;${esc(sourceLabel(j.source))}${j.posted_at ? " · " + ago(j.posted_at) : ""}</span>${RANK?.isNew(j) ? ` <span class="tag gold new">Nova</span>` : ""}</div>
         <div>${visaTag(j.visa_sponsorship)}${j.remote ? `<span class="tag moss">remoto/híbrido</span>` : ""}${(j.match_data?.keywords_matched || []).slice(0, 4).map((k) => `<span class="tag ok kw">${esc(k)}</span>`).join("")}</div>
         ${PREFS?.cardWhy(j) ? `<p class="why tiny muted mx-0 mt-4 mb-0">${esc(PREFS.cardWhy(j))}</p>` : ""}</div>
       <div class="actions">
