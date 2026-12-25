@@ -683,6 +683,7 @@ th { color: var(--ink-3); font-weight: 500; font-size: var(--t-xs); font-family:
 .lp-foot a:not(.brand) { color: var(--ink-2); padding: 12px 0; display: inline-block; }
 .show-xs { display: none; }
 .returning #app.prerendered > .lp { visibility: hidden; }
+#app [data-go].waiting { opacity: .72; cursor: progress; } /* tocado antes do app carregar: boot.js guarda o toque */
 @media (max-width: 960px) {
   .lp .hero, .turbo-sec { grid-template-columns: minmax(0, 1fr); }
   .lp .hero { padding-top: 28px; gap: 28px; }

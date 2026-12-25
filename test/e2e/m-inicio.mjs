@@ -80,6 +80,17 @@ try {
     R.check((await ap.getAttribute("#wcam", "capture")) === "environment", "a escolha de foto usa a câmera de trás", "inicio");
     await shot(ap, "inicio-comecar-android");
     await a.close();
+
+    // Rede lenta: a página pré-desenhada aparece antes do app.js; o toque em "Começar grátis" nesse intervalo não se perde.
+    const sl = await openBrowser({ device: "Galaxy S8" });
+    await sl.ctx.route(/\/app\.js(\?|$)/, async (r) => { await new Promise((ok) => setTimeout(ok, 3000)); r.continue(); });
+    const sp = await sl.page(); await sp.goto(site.url, { waitUntil: "commit" });
+    const btn = sp.locator('#app.prerendered [data-go="start"]:visible').first();
+    await btn.waitFor({ timeout: 8000 }); await btn.click();
+    const waiting = await sp.evaluate(() => !!document.querySelector('#app.prerendered [data-go="start"].waiting'));
+    const opened = await sp.waitForSelector("#wzero", { timeout: 15000 }).then(() => true, () => false);
+    R.check(waiting && opened, `toque antes do app carregar (app.js 3 s atrasado): o botão mostra que ouviu (${waiting}) e abre “Como quer começar?” (${opened})`, "inicio");
+    await sl.close();
   }
 
   // ---------- C. CV de papel em 2 fotos ----------

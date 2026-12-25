@@ -7,3 +7,5 @@ try { if (localStorage.getItem("jobpilot-session") || localStorage.getItem("jp-s
 // Instalar o app (Chrome/Edge): guarda o convite do navegador para o botão "Instalar" da Ajuda (public/offline.js › promptInstall).
 addEventListener("beforeinstallprompt", (e) => { window.__swInstall = e; dispatchEvent(new Event("sw-installable")); });
 addEventListener("appinstalled", () => { window.__swInstall = null; });
+// Toque em "Começar grátis" na cópia pré-desenhada, antes do app carregar (4G lento): não se perde. O app repete o toque (app.js › renderLanding).
+addEventListener("click", (e) => { if (window.__swLanding) return; const b = e.target.closest?.("#app [data-go]"); if (!b) return; e.preventDefault(); window.__swGo = b.dataset.go; b.classList.add("waiting"); b.setAttribute("aria-busy", "true"); }, true);

@@ -372,6 +372,8 @@ function renderLanding() {
   app.innerHTML = landingHtml({ price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail, legalName: cfg().legalName || SITE.legalName, paymentLink: cfg().paymentLink, passes: passes(), guarantee: guaranteeOn() });
   const seoT = $("#seo-links"); if (seoT) app.querySelector("[data-seo-links]")?.replaceWith(seoT.content.cloneNode(true)); // links das páginas de vagas (só no build do Pages)
   if (keep) document.getElementById(keep)?.focus({ preventScroll: true });
+  window.__swLanding = true; // boot.js deixa de guardar toques: daqui em diante o app responde
+  if (window.__swGo) setTimeout(() => { const go = window.__swGo; window.__swGo = null; if (go) app.querySelector(`[data-go="${CSS.escape(go)}"]`)?.click(); });
   app.onclick = (e) => {
     if (e.target.closest("#lp-pick, #lp-file, #lp-campick, #lp-cam")) return; // <label> do <input type=file>: o seletor nativo abre sozinho
     if (e.target.closest("[data-pick]")) { e.preventDefault(); return chooseFile(); }
@@ -1440,7 +1442,7 @@ async function boot() {
   // Arquivo escolhido na cópia pré-renderizada, antes do app carregar (o botão é um <label> do input): não se perde.
   const early = document.getElementById("lp-file"), earlyCam = document.getElementById("lp-cam"); // "Tirar foto do CV" também
   let earlyReady = false; // antes da página inicial do app aparecer, o arquivo espera (lido logo abaixo)
-  const takeEarly = () => { earlyReady = true; if (early?.files?.length) pickFiles(early.files); else if (earlyCam?.files?.length) pickFiles(earlyCam.files, { source: "camera" }); };
+  const takeEarly = () => { earlyReady = true; if (early?.files?.length || earlyCam?.files?.length) window.__swGo = null; /* arquivo escolhido ganha do toque guardado */ if (early?.files?.length) pickFiles(early.files); else if (earlyCam?.files?.length) pickFiles(earlyCam.files, { source: "camera" }); };
   if (early) early.onchange = () => earlyReady && pickFiles(early.files);
   if (earlyCam) earlyCam.onchange = () => earlyReady && pickFiles(earlyCam.files, { source: "camera" });
   app.classList.remove("prerendered"); // a cópia pronta da página inicial (para buscadores) sai de cena aqui
