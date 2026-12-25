@@ -54,8 +54,10 @@ try {
     R.check((await overflowX(pg)) <= 0, "nada passa da borda direita a 320 px", "inicio");
     await shot(pg, "inicio-landing-se");
     // A câmera responde antes e depois de o app carregar: o seletor de arquivo abre pelo <label>.
+    const model = pg.waitForRequest(/vendor\/ocr\/lang\/.*traineddata/, { timeout: 10000 }).then(() => true, () => false);
     const [fc] = await Promise.all([pg.waitForEvent("filechooser", { timeout: 5000 }).catch(() => null), pg.click("#lp-campick")]);
     R.check(Boolean(fc), "tocar em “Tirar foto do CV” abre a câmera/seletor", "inicio");
+    R.check(await model, "com a câmera aberta, o leitor de fotos já começa a descer (antes só depois da foto)", "inicio");
     await b.close();
 
     const d = await openBrowser({ device: { viewport: { width: 1280, height: 860 } } }); const dp = await d.page();

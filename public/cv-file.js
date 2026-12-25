@@ -86,6 +86,7 @@ function readInWorker(bytes, file, onStep) {
 // ---------- leitor de fotos (OCR) ----------
 let workerP = null;
 async function getWorker(onStep) {
+  getWorker.load = onStep; // quem lê agora recebe o progresso, mesmo com a pré-carga já em curso
   if (workerP) return workerP;
   workerP = (async () => {
     let T;
@@ -101,7 +102,7 @@ async function getWorker(onStep) {
       workerBlobURL: false,
       logger: (m) => {
         if (/recogniz/i.test(m.status || "")) stage = "ocr";
-        if (stage === "ocr-load") onStep({ step: "ocr-load", pct: Math.round((m.progress || 0) * 100) });
+        if (stage === "ocr-load") getWorker.load?.({ step: "ocr-load", pct: Math.round((m.progress || 0) * 100) });
         else if (getWorker.cur) getWorker.cur(m.progress || 0);
       },
     }).catch(() => { workerP = null; throw new CvReadError("ocr_unavailable", 503); });
@@ -110,6 +111,12 @@ async function getWorker(onStep) {
   return workerP;
 }
 
+// "Tirar foto do CV" tocado: o leitor de fotos (5,7 MB, o maior download do app) desce enquanto a câmera está aberta.
+// Só para quem escolheu a foto. Antes a descida começava depois da foto e era a maior parte da espera no 4G lento.
+export function warmOcr() {
+  if (typeof document === "undefined" || workerP) return;
+  getWorker(() => {}).catch(() => {}); // falhou (sem internet)? a leitura de verdade tenta de novo e explica
+}
 async function heicToJpeg(file) {
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });

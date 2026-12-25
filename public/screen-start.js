@@ -25,6 +25,7 @@ async function viewStart(step = "1") {
     const done = async (r) => { state.profile = r.profile; await saveProfile(); toast("CV lido. Confira o perfil depois."); location.hash = "#/start/2"; };
     $("#wfile").onchange = () => pickFiles($("#wfile").files);
     $("#wcam").onchange = () => pickFiles($("#wcam").files, { source: "camera" });
+    $(".choice.wcam")?.addEventListener("click", () => import("./cv-file.js").then((m) => m.warmOcr?.()).catch(() => {})); // leitor de fotos desce com a câmera aberta
     if (state.openPaste) { state.openPaste = false; $("#wpastebox").hidden = false; $("#wtext").focus(); }
     $("#wpaste").onclick = () => { $("#wpastebox").hidden = false; $("#wtext").focus(); };
     $("#wimport").onclick = (e) => busy(e.target, async () => done(await api("/api/profile/import", { method: "POST", body: { text: $("#wtext").value } })));

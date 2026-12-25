@@ -364,6 +364,8 @@ document.addEventListener("click", (e) => { if (e.target.closest("[data-upgrade]
 const AUTH_HASH = { login: "#/entrar", register: "#/criar-conta" };
 const authFromHash = () => (location.hash.startsWith("#/entrar") || location.hash.startsWith("#/nova-senha/") ? "login" : location.hash.startsWith("#/criar-conta") ? "register" : null);
 let authCtl = null;
+// Câmera aberta para o CV: o leitor de fotos já começa a descer (cv-file.js › warmOcr).
+const warmPhoto = () => import("./cv-file.js").then((m) => m.warmOcr?.()).catch(() => {});
 function renderLanding() {
   authCtl?.destroy(); authCtl = null;
   document.body.classList.remove("is-auth");
@@ -375,6 +377,7 @@ function renderLanding() {
   window.__swLanding = true; // boot.js deixa de guardar toques: daqui em diante o app responde
   if (window.__swGo) setTimeout(() => { const go = window.__swGo; window.__swGo = null; if (go) app.querySelector(`[data-go="${CSS.escape(go)}"]`)?.click(); });
   app.onclick = (e) => {
+    if (e.target.closest("#lp-campick, #lp-cam")) warmPhoto();
     if (e.target.closest("#lp-pick, #lp-file, #lp-campick, #lp-cam")) return; // <label> do <input type=file>: o seletor nativo abre sozinho
     if (e.target.closest("[data-pick]")) { e.preventDefault(); return chooseFile(); }
     const b = e.target.closest("[data-go]"); if (!b) return;
