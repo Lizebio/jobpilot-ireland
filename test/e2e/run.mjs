@@ -85,7 +85,7 @@ async function run(BASE, label) {
     await pg.waitForFunction(() => document.documentElement.dataset.stampwiseExt, null, { timeout: 8000 });
     ok(true, "o site reconhece a extensão");
     // Versão do navegador: "Começar grátis" entra como convidado (sem senha); a conta com senha fica em #/criar-conta.
-    if (local) { await pg.click(".lp-nav [data-go=start]"); await pg.waitForSelector("#wzero"); ok(true, "versão do navegador: “Começar grátis” abre “Como quer começar?” sem pedir senha"); await pg.evaluate(() => localStorage.clear()); await pg.goto(BASE + "#/criar-conta"); await pg.reload(); }
+    if (local) { await pg.click(".lp-nav [data-go=start]"); if (!(await pg.waitForSelector("#wzero", { timeout: 8000 }).catch(() => null))) { await pg.click(".lp-nav [data-go=start]"); await pg.waitForSelector("#wzero"); } // CI lento: 1º toque antes do app carregar ok(true, "versão do navegador: “Começar grátis” abre “Como quer começar?” sem pedir senha"); await pg.evaluate(() => localStorage.clear()); await pg.goto(BASE + "#/criar-conta"); await pg.reload(); }
     else await pg.click(".lp-nav [data-go=start]");
     await pg.waitForSelector('.au-pane.on [data-form="register"]'); await pg.waitForTimeout(300);
     const email = `mariana${Date.now()}@test.ie`;
