@@ -1,7 +1,7 @@
 // Tela do StampWise: vagas salvas, candidaturas e detalhe da candidatura. Carregada sob demanda pelo app.js (screen("apps")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, shareP, state, termsGate, toDate, toast,
+  $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
 } from "./app.js";
 
 // O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
@@ -155,7 +155,7 @@ async function openApplication(id) {
     cv: () => `${a.ai_mode === "heuristic" ? `<div class="callout">${icon("bulb")}<div>Montamos este CV escolhendo e reorganizando os pontos do seu perfil que mais combinam com a vaga. Você pode editar tudo abaixo antes de baixar.</div></div>` : ""}
       ${cv.advice?.length ? `<div class="callout gold">${icon("target")}<div>${cv.advice.map(esc).join("<br>")}</div></div>` : ""}
       <div class="grid g2"><div><label>Palavras da vaga que estão no CV</label>${cv.keywords_matched.map((k) => `<span class="tag ok">${esc(k)}</span>`).join("") || `<span class="muted">nenhuma</span>`}</div>
-      <div><label>A vaga pede e não está no CV</label>${cv.keywords_missing.map((k) => `<span class="tag miss">${esc(k)}</span>`).join("") || `<span class="muted">nada</span>`}<p class="tiny muted mx-0 mt-4 mb-0">Não inventamos nada. Se você tem, adicione no perfil e gere de novo.</p></div></div>
+      <div><label>A vaga pede e não está no CV</label>${cv.keywords_missing.length ? `<p class="tiny muted mx-0 mt-0 mb-6">Você tem alguma? Toque nela: entra no seu perfil (fica salva) e neste CV.</p><div class="chiprow addsks">${cv.keywords_missing.map((k) => `<button type="button" class="tag miss addsk" data-addsk="${esc(k)}" aria-label="Eu tenho ${esc(k)}: pôr no meu perfil e neste CV">${icon("plus")} ${esc(k)}</button>`).join("")}</div><p class="tiny muted mx-0 mt-4 mb-0">Só toque no que você sabe de verdade: não inventamos nada.</p>` : `<span class="muted">nada</span>`}</div></div>
       <label>Título</label><input data-cv="headline" value="${esc(draft.cv.headline)}">
       <label>Resumo</label><textarea data-cv="summary" rows="4">${esc(draft.cv.summary)}</textarea>
       <label>Competências <span class="opt">(separadas por vírgula)</span></label><input data-cv="skills" value="${esc(draft.cv.skills.join(", "))}">
@@ -176,6 +176,33 @@ async function openApplication(id) {
   const nowTab = a.status === "interview" ? "prep" : ["offer", "hired"].includes(a.status) ? "offer" : "";
   show((nowTab && $(`#modal-body .tabs button[data-t="${nowTab}"]`) ? nowTab : "") || $("#modal-body .tabs button.on")?.dataset.t || "hist");
   $$("#modal-body .tabs button").forEach((b) => (b.onclick = () => show(b.dataset.t)));
+  // "Eu tenho Excel": vai para as competências do perfil (vale para as próximas vagas) e entra já neste CV, sem refazer
+  // o que a pessoa editou aqui. Desfazer tira dos dois.
+  $("#tabbody").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-addsk]"); if (!b || b.disabled) return;
+    const k = b.dataset.addsk, low = (x) => String(x?.name ?? x ?? "").trim().toLowerCase();
+    b.disabled = true;
+    busy(null, async () => {
+      const p = state.profile ||= await api("/api/profile");
+      const had = (p.skills ||= []).some((x) => low(x) === low(k));
+      if (!had) p.skills.push({ name: k });
+      await saveProfile();
+      if (!draft.cv.skills.some((x) => low(x) === low(k))) draft.cv.skills.unshift(k);
+      cv.keywords_missing = cv.keywords_missing.filter((x) => low(x) !== low(k));
+      if (!cv.keywords_matched.some((x) => low(x) === low(k))) cv.keywords_matched.push(k);
+      cv.advice = (cv.advice || []).map((t) => /^A vaga pede: /.test(t) && cv.keywords_missing.length ? t.replace(/^A vaga pede: [^.]*\./, `A vaga pede: ${cv.keywords_missing.join(", ")}.`) : t).filter((t) => !/^A vaga pede: /.test(t) || cv.keywords_missing.length);
+      draft.cv.keywords_missing = cv.keywords_missing; draft.cv.keywords_matched = cv.keywords_matched; draft.cv.advice = cv.advice;
+      await save();
+      show("cv");
+      toast(`${k} está no seu perfil e neste CV.`, false, { action: "Desfazer", onAction: () => busy(null, async () => {
+        if (!had) { p.skills = p.skills.filter((x) => low(x) !== low(k)); await saveProfile(); }
+        draft.cv.skills = draft.cv.skills.filter((x) => low(x) !== low(k));
+        cv.keywords_matched = cv.keywords_matched.filter((x) => low(x) !== low(k)); cv.keywords_missing.push(k);
+        draft.cv.keywords_missing = cv.keywords_missing; draft.cv.keywords_matched = cv.keywords_matched;
+        await save(); show("cv");
+      }) });
+    }).catch((x) => { b.disabled = false; fail(x); });
+  });
   $("#tabbody").addEventListener("input", (e) => {
     const t = e.target;
     if (t.dataset.cv) draft.cv[t.dataset.cv] = t.dataset.cv === "skills" ? t.value.split(",").map((s) => s.trim()).filter(Boolean) : t.value;

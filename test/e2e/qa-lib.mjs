@@ -41,7 +41,7 @@ export async function firstVisit(pg, url, file, answers = {}) {
       else if (pre) await pre.click();
       else if (/^consent|declarations/.test(q)) await pg.click('.frq button.fro[data-v="true"]');
       else if (await pg.$("#fr-skip")) await pg.click("#fr-skip");
-      else await pg.click(".frq button.fro");
+      else { await pg.click(".frq button.fro"); if (await pg.$("#fr-multi:not([disabled])")) await pg.click("#fr-multi"); }
     } else if (step === "diff") await pg.click("#fr-merge");
     await pg.waitForFunction((sig) => document.querySelector("#fr-magic") || document.querySelector("#fr-steps li.err") || `${document.querySelector(".fr")?.dataset.step}|${document.querySelector(".frq")?.dataset.q || ""}` !== sig, sig, { timeout: 90000 }).catch(() => {});
   }

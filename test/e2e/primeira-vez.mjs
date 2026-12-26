@@ -167,7 +167,7 @@ async function ui() {
         if (pre) await m.tapEl(pre, `pergunta ${q}: confirma o que o CV diz`);
         else if (/^consent|declarations/.test(q)) await m.tap('.frq button.fro[data-v="true"]', `pergunta ${q}: Sim`);
         else if (await pg.$("#fr-skip")) await m.tap("#fr-skip", `pergunta ${q}: pular`);
-        else await m.tap(".frq button.fro", `pergunta ${q}: 1ª opção`);
+        else { await m.tap(".frq button.fro", `pergunta ${q}: 1ª opção`); if (await pg.$("#fr-multi:not([disabled])")) await m.tap("#fr-multi", `pergunta ${q}: Continuar`); }
       } else if (step === "diff") await m.tap("#fr-merge", "juntar com o perfil");
       await pg.waitForFunction((sig) => document.querySelector("#fr-magic") || document.querySelector("#fr-steps li.err") || `${document.querySelector(".fr")?.dataset.step}|${document.querySelector(".frq")?.dataset.q || ""}` !== sig, sig, { timeout: 90000 }).catch(() => {});
     }

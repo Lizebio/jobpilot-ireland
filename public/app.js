@@ -875,7 +875,8 @@ function frQuestion(q) {
   const scarce = q.key === "near" && FR.plan.scarcity?.message ? `<p class="fr-scarce callout">${icon("target")}<span>${esc(FR.plan.scarcity.message)}</span></p>` : "";
   const body = opts
     ? `${pre != null && q.kind === "visa" ? `<button class="btn primary lg fr-yes fro pre" data-v='${esc(JSON.stringify(pre))}'>${icon("check")} Sim, ${esc(VISA_SHORT[pre] || opts.find((o) => o.value === pre)?.label || pre)}</button><p class="tiny muted mx-0 mt-14 mb-6">Não é esse? Escolha:</p>` : ""}
-       <div class="fr-opts ${q.kind === "visa" ? "grid2" : ""}">${opts.filter((o) => !(q.kind === "visa" && o.value === pre)).map((o) => `<button class="fro ${o.value === pre ? "pre" : ""}" data-v='${esc(JSON.stringify(o.value))}'><b>${esc(o.label)}</b>${o.hint ? `<span>${esc(o.hint)}</span>` : ""}</button>`).join("")}</div>`
+       <div class="fr-opts ${q.kind === "visa" || q.multi ? "grid2" : ""}" ${q.multi ? 'role="group"' : ""}>${opts.filter((o) => !(q.kind === "visa" && o.value === pre)).map((o) => `<button class="fro ${o.value === pre ? "pre" : ""}" ${q.multi ? `aria-pressed="${[].concat(state.profile?.answers?.[q.key] || []).includes(o.value)}"` : ""} data-v='${esc(JSON.stringify(o.value))}'><b>${q.multi ? `<i class="fro-ck" aria-hidden="true">${icon("check")}</i>` : ""}${esc(o.label)}</b>${o.hint ? `<span>${esc(o.hint)}</span>` : ""}</button>`).join("")}</div>
+       ${q.multi ? `<button class="btn primary lg fr-multi" id="fr-multi" disabled>Escolha pelo menos uma</button>` : ""}`
     : `<div class="row"><input id="fr-num" inputmode="${q.kind === "salary" ? "decimal" : "text"}" autocomplete="off" enterkeyhint="done" class="flex-1" aria-label="${esc(q.label)}" placeholder="${q.kind === "salary" ? "Ex.: 14" : ""}"><button class="btn primary" id="fr-next">Continuar</button></div>`;
   app.innerHTML = frShell("q", `<div class="frq" data-q="${esc(q.key)}"><span class="eyebrow">Pergunta ${i + 1} de ${n}</span><h1 class="fr-h">${esc(q.label)}</h1>
     ${q.help ? `<p class="sub">${esc(q.help)}</p>` : ""}${q.evidence ? `<p class="frq-ev">${icon("file")} ${esc(evShort(q.evidence))}</p>` : ""}${scarce}${body}${unlock}
@@ -883,7 +884,13 @@ function frQuestion(q) {
   $("#fr-count").textContent = `${i + 1}/${n}`;
   document.title = `Pergunta ${i + 1} de ${n} · StampWise`;
   const go = (v) => busy(null, async () => { await frAnswer(q, v); FR.qi++; frNext(); });
-  $$(".fro").forEach((b) => (b.onclick = () => go(JSON.parse(b.dataset.v))));
+  // Várias escolhas (tipo de vaga): o toque marca e desmarca; "Continuar" leva todas.
+  if (q.multi) {
+    const sync = () => { const n = $$('.fro[aria-pressed="true"]').length, m = $("#fr-multi"); m.disabled = !n; m.textContent = n ? `Continuar com ${n === 1 ? "1 escolhida" : `${n} escolhidas`}` : "Escolha pelo menos uma"; };
+    $$(".fro").forEach((b) => (b.onclick = () => { b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true"); sync(); }));
+    $("#fr-multi").onclick = () => go($$('.fro[aria-pressed="true"]').map((b) => JSON.parse(b.dataset.v)));
+    sync();
+  } else $$(".fro").forEach((b) => (b.onclick = () => go(JSON.parse(b.dataset.v))));
   if ($("#fr-next")) { const sub = () => { const v = $("#fr-num").value.trim(); if (v) go(q.kind === "salary" ? Number(v.replace(/[^\d.]/g, "")) || v : v); }; $("#fr-next").onclick = sub; $("#fr-num").onkeydown = (e) => e.key === "Enter" && sub(); $("#fr-num").focus(); }
   if ($("#fr-skip")) $("#fr-skip").onclick = () => { FR.qi++; frNext(); };
   if ($("#fr-later")) $("#fr-later").onclick = () => { FR.qi = FR.questions.length; frNext(); };
@@ -904,6 +911,11 @@ async function frAnswer(q, v) {
   } else if (q.kind === "salary") {
     const unit = q.unit || q.options?.[0]?.unit || (Number(v) < 200 ? "hour" : "year");
     p.answers[unit === "hour" ? "salary_hour" : "salary_year"] = v;
+  } else if (q.kind === "roles") {
+    // Áreas escolhidas → cargos de verdade em "Vagas que procuro" (perfil), que a busca, o Turbo e o plano usam.
+    const vals = [].concat(v), titles = vals.map((x) => q.options?.find((o) => o.value === x)?.role).filter(Boolean);
+    p.answers.roles = vals;
+    p.targetRoles = [...new Set([...(p.targetRoles || []), ...titles])];
   } else if (q.kind === "consent" || q.kind === "yesno") p.answers[q.key] = v === true || v === "true";
   else p.answers[q.key] = v;
   for (const k of q.writes || []) if (p.answers[k] === undefined && k === q.key) p.answers[k] = v;

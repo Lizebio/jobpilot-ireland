@@ -36,6 +36,27 @@ const chips = (label, path, ph, objKey = null, hint = "") => `<div><label>${labe
   ${(getPath(state.profile, path) || []).map((v, i) => `<span>${esc(objKey ? v[objKey] : v)}<button type="button" data-rm="${i}" aria-label="Remover ${esc(objKey ? v[objKey] : v)}">×</button></span>`).join("")}
   <input placeholder="${esc(ph)}" enterkeyhint="done"></div></div>`;
 
+// Competências comuns nas vagas da Irlanda, por área (em inglês, como saem no CV). Só sugestão: entra quem a pessoa tocar.
+const SKILL_BASE = ["Microsoft Office", "Excel", "Customer Service", "Communication", "Teamwork", "Time Management", "Problem Solving"];
+const SKILL_AREA = [
+  [/software|developer|engineer|devops|frontend|backend|full.?stack|data|analyst|\bqa\b|tester|it support|sistemas|programa/i, ["SQL", "Git", "JavaScript", "Python", "Agile", "Jira", "Power BI", "Troubleshooting"]],
+  [/customer|support|service|success|call cent|atendimento|helpdesk/i, ["CRM", "Zendesk", "Salesforce", "Complaint Handling", "Data Entry", "Live Chat"]],
+  [/barista|waiter|waitress|bar|hospitality|restaurant|hotel|front desk|reception|kitchen|chef|cook|garçom|cozinh/i, ["Food Safety (HACCP)", "Cash Handling", "Coffee Preparation", "POS Systems", "Food Preparation", "Allergen Awareness"]],
+  [/retail|sales|shop|store|cashier|vendas|loja|caixa/i, ["Cash Handling", "Stock Control", "Visual Merchandising", "POS Systems", "Upselling"]],
+  [/care|carer|healthcare|nurse|childcare|cuidador|creche/i, ["Manual Handling", "First Aid", "Personal Care", "Infection Control", "Garda Vetting"]],
+  [/warehouse|logistics|driver|picker|packer|forklift|operative|armazém|entreg/i, ["Picking and Packing", "Forklift", "Inventory Management", "Manual Handling", "Health and Safety"]],
+  [/clean|housekeep|limpeza|camareira/i, ["Cleaning Procedures", "Health and Safety", "Housekeeping", "COSHH"]],
+  [/admin|office|assistant|secretar|recepcion|hr|recruit|finance|account/i, ["Data Entry", "Scheduling", "Bookkeeping", "Microsoft Office", "Record Keeping"]],
+  [/construction|builder|labourer|electric|plumb|carpent|obra/i, ["Safe Pass", "Manual Handling", "Power Tools", "Health and Safety"]],
+];
+function skillSuggest(p) {
+  const want = [...(p.targetRoles || []), p.personal?.headline || "", ...(p.experience || []).map((e) => e.role || "")].join(" · ");
+  const have = new Set((p.skills || []).map((x) => String(x?.name ?? x).trim().toLowerCase()));
+  const list = [...new Set([...SKILL_AREA.filter(([re]) => re.test(want)).flatMap(([, l]) => l), ...SKILL_BASE])].filter((x) => !have.has(x.toLowerCase())).slice(0, 14);
+  if (!list.length) return "";
+  return `<div class="sksug"><p class="tiny muted mx-0 mt-6 mb-6">${icon("bulb")} Comuns nas vagas que você procura. Toque no que você sabe de verdade:</p><div class="chiprow">${list.map((x) => `<button type="button" class="chipbtn" data-sksug="${esc(x)}">${icon("plus")} ${esc(x)}</button>`).join("")}</div></div>`;
+}
+
 // Nota do perfil e pontos em português calculados num worker (public/profile-worker.js): a avaliação do CV leva
 // ~250 ms num celular barato e travava a abertura do Perfil. Guarda o último resultado por versão do perfil.
 const evalCache = new Map(), evalDone = new Map(); let evalWorker = null, evalSeq = 0; const evalWait = new Map();
@@ -94,6 +115,7 @@ async function viewProfile(tab = "base", reload = false) {
     <div class="grid g2">${chips("Vagas que você procura", "targetRoles", "Ex.: Customer Service e Enter")}${chips("Onde", "ireland.counties", "Dublin, Cork, Remote… e Enter")}</div>
     ${field("Resumo profissional", "summary", "textarea", "3 ou 4 linhas: quem você é, sua experiência principal e o que busca. Em inglês.", "(o StampWise adapta para cada vaga)")}
     ${chips("Competências", "skills", "Ex.: Zendesk, Excel, HACCP, atendimento… e Enter", "name", "(ferramentas e habilidades)")}
+    ${skillSuggest(p)}
     <div class="grid g2">${lines("Idiomas", "languages_txt", "English – C1\nPortuguese – Native", "(um por linha)")}${lines("Certificados e cursos", "certifications", "Manual Handling (2024)\nSafe Pass", "(um por linha)")}</div>`;
   if (tab === "exp") body = `<div class="callout">${icon("bulb")}<div>Cada experiência tem dois campos: <b>o que está no seu CV</b> e <b>o que você também fez e nunca colocou</b>. Para cada vaga, o StampWise escolhe o que é relevante. Nada é inventado.</div></div>
     ${p.experience.map((e, i) => {
@@ -204,6 +226,11 @@ async function viewProfile(tab = "base", reload = false) {
   form.addEventListener("focusout", (e) => { const box = e.target.closest("[data-chips]"); if (box && e.target.tagName === "INPUT" && e.target.value.trim()) addChip(box, e.target); });
   form.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.sksug) {
+      const k = b.dataset.sksug; (p.skills ||= []).push({ name: k }); queueSave(); viewProfile(tab);
+      toast(`${k} está nas suas competências.`, false, { action: "Desfazer", onAction: () => { p.skills = p.skills.filter((x) => String(x?.name ?? x) !== k); queueSave(); viewProfile(tab); } });
+      return;
+    }
     const rm = b.dataset.rm, del = b.dataset.del, add = b.dataset.add;
     if (rm !== undefined) {
       const arr = getPath(p, b.closest("[data-chips]").dataset.chips), [gone] = arr.splice(+rm, 1); queueSave(); viewProfile(tab);

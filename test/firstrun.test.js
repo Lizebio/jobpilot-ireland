@@ -172,3 +172,18 @@ test("desempenho: índice do tamanho do real (cerca de 3.000 vagas) em menos de 
     assert.ok(ms < 500, `${f}: ${Math.round(ms)} ms`);
   }
 });
+
+// Sem cargo no CV: "Que tipo de vaga você procura?" aceita várias áreas, e cada área traz um cargo de verdade do feed
+// (vai para "Vagas que procuro" no perfil e volta para a mesma área).
+test("sem cargo no CV: tipo de vaga com várias escolhas, cada uma com um cargo real da mesma área", () => {
+  const raw = "Lucas Ferreira\nlucas.f@example.com | +353 83 123 4567 | Dublin\n\nFormação\nAnálise e Desenvolvimento de Sistemas, Faculdade X, 2019 - 2022\n";
+  const p = firstRun(heuristicImport(raw), feed, { rawText: raw, now });
+  const q = p.questions.find((x) => x.key === "roles");
+  assert.ok(q, "pergunta o tipo de vaga");
+  assert.equal(q.multi, true, "várias escolhas");
+  assert.ok(q.options.length >= 2);
+  for (const o of q.options) {
+    assert.ok(o.role && o.role.length <= 40, `área ${o.value} com cargo (${o.role})`);
+    assert.equal(familyOf(o.role), o.value, `o cargo “${o.role}” é da área ${o.value}`);
+  }
+});

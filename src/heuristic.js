@@ -406,7 +406,7 @@ export function heuristicTailor(profile, job, ctx = {}) {
   const langsAll = cleanLanguages(p.languages);
   const fluent = langsAll.filter((l) => P.languages.find((x) => lower(LANG_PT[lower(x.name)] || x.name) === lower(l.name))?.fluent);
   const langsMatter = !A || /(language|speak|fluen|portuguese|spanish|bilingual|multilingual)/i.test(job?.description || "") || ["support", "cs", "retail", "hosp_front", "sales"].includes(A.family);
-  let headline = normaliseText(String(p.personal?.headline || "").trim(), { dash: false });
+  let headline = normaliseText(String(p.personal?.headline || "").trim().replace(/^[•·▪●◦■□➢►✓*–-]+\s*/, ""), { dash: false }); // marcador de lista que veio junto
   if (isPortuguese(headline)) { ptFound.push("personal.headline"); headline = ""; }
   if (A && headline) { const hf = familyOf(headline); if (!hf || !A.family || titleSim(A.family, hf) < 1) headline = ""; }
   if (!headline && sideLeadCV) {
@@ -553,7 +553,7 @@ export function heuristicTailor(profile, job, ctx = {}) {
   if (m) {
     if (m.languages_missing.length) advice.push(`A vaga exige ${m.languages_missing.map(cap).join(", ")} fluente. Sem isso, a candidatura dificilmente avança.`);
     if (m.blockers.includes("off_field")) advice.push("Esta vaga é de outra área. O CV mostra o que você tem de parecido, mas o envio automático fica bloqueado.");
-    if (m.keywords_missing.length) advice.push(`A vaga pede: ${m.keywords_missing.join(", ")}. Se você tem experiência real com isso, adicione no perfil (aba “Fora do CV”) e gere de novo.`);
+    if (m.keywords_missing.length) advice.push(`A vaga pede: ${m.keywords_missing.join(", ")}. Se você tem experiência real com isso, toque nela abaixo, em “A vaga pede e não está no CV”: entra no seu perfil e neste CV.`);
     if (!m.keywords_missing.length && !m.languages_missing.length) advice.push("O CV cobre o que a vaga pede. Revise o resumo e baixe o PDF.");
   }
   const check = verifyClaims(cv, p, { job, allowNumbers: allow, P });
@@ -1310,7 +1310,7 @@ export function heuristicImport(text) {
   let headline = "", location = "";
   if (name) {
     const afterName = top.slice(top.indexOf(name) + 1);
-    headline = afterName.find((l) => !isContact(l) && !/^\d+[a-z]?\s+\p{L}|\b(street|road|avenue|lane|rua|avenida|travessa)\b/iu.test(l) && l.length < 110 && !/^work authori[sz]ation/i.test(l) && !/^(visa|stamp|nationality|address|phone|email)/i.test(l) && !isPlaceLine(l)) || "";
+    headline = afterName.find((l) => !isContact(l) && !/^\d+[a-z]?\s+\p{L}|\b(street|road|avenue|lane|rua|avenida|travessa)\b/iu.test(l) && l.length < 110 && !/^work authori[sz]ation/i.test(l) && !/^(visa|stamp|nationality|address|phone|email)/i.test(l) && !isPlaceLine(l) && !/^[•·▪●◦■□➢►✓*–-]\s*/.test(l) && !headKey(l)) || ""; // item de lista ("• Análise e Desenvolvimento de Sistemas") ou título de seção não é o título
   } else {
     // PDF do LinkedIn: a coluna lateral vem antes; nome, título e cidade ficam logo antes de "Summary"/"Experience".
     const hIdx = lines.findIndex((l) => ["summary", "experience"].includes(headKey(l)));

@@ -68,4 +68,4 @@ jobs:
       - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: node test/e2e/m-ios.mjs
       - run: node test/e2e/m-navegacao.mjs && node test/e2e/m-pwa.mjs
-      - run: node test/e2e/m-inicio.mjs && node test/e2e/m-cv.mjs && node test/e2e/m-envio.mjs && node test/e2e/m-visual.mjs && node test/e2e/m-vagas.mjs
+      - run: node test/e2e/m-inicio.mjs && node test/e2e/m-cv.mjs && node test/e2e/m-envio.mjs && node test/e2e/m-visual.mjs && node test/e2e/m-vagas.mjs && node test/e2e/m-habilidades.mjs

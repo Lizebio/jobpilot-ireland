@@ -21,7 +21,7 @@ R.section("QA-17: sair cedo da tela Pronto");
     for (let i = 0; i < 30 && !(await pg.$("#fr-magic")); i++) {
       const step = await pg.getAttribute(".fr", "data-step").catch(() => null);
       if (step === "confira") await pg.click("#fr-ok");
-      else if (step === "q") { const q = await pg.getAttribute(".frq", "data-q"); const pre = await pg.$(".frq button.fro.pre"); if (pre) await pre.click(); else if (/^consent|declarations/.test(q)) await pg.click('.frq button.fro[data-v="true"]'); else if (await pg.$("#fr-skip")) await pg.click("#fr-skip"); else await pg.click(".frq button.fro"); }
+      else if (step === "q") { const q = await pg.getAttribute(".frq", "data-q"); const pre = await pg.$(".frq button.fro.pre"); if (pre) await pre.click(); else if (/^consent|declarations/.test(q)) await pg.click('.frq button.fro[data-v="true"]'); else if (await pg.$("#fr-skip")) await pg.click("#fr-skip"); else { await pg.click(".frq button.fro"); if (await pg.$("#fr-multi:not([disabled])")) await pg.click("#fr-multi"); } }
       else if (step === "diff") await pg.click("#fr-merge");
       await pg.waitForTimeout(400);
     }

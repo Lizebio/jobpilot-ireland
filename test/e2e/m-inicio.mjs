@@ -122,7 +122,7 @@ try {
       const st = await pg.getAttribute(".fr", "data-step");
       const sig = await pg.evaluate(() => `${document.querySelector(".fr")?.dataset.step}|${document.querySelector(".frq")?.dataset.q || ""}`);
       if (st === "confira") await pg.click("#fr-ok");
-      else { const pre = await pg.$(".frq button.fro.pre"); if (pre) await pre.click(); else if (await pg.$('.frq button.fro[data-v="true"]')) await pg.click('.frq button.fro[data-v="true"]'); else if (await pg.$("#fr-skip")) await pg.click("#fr-skip"); else await pg.click(".frq button.fro"); }
+      else { const pre = await pg.$(".frq button.fro.pre"); if (pre) await pre.click(); else if (await pg.$('.frq button.fro[data-v="true"]')) await pg.click('.frq button.fro[data-v="true"]'); else if (await pg.$("#fr-skip")) await pg.click("#fr-skip"); else { await pg.click(".frq button.fro"); if (await pg.$("#fr-multi:not([disabled])")) await pg.click("#fr-multi"); } }
       await pg.waitForFunction((sig) => document.querySelector("#fr-magic") || `${document.querySelector(".fr")?.dataset.step}|${document.querySelector(".frq")?.dataset.q || ""}` !== sig, sig, { timeout: 30000 }).catch(() => {});
     }
     const err = await pg.$(".fr-err");
@@ -269,7 +269,7 @@ try {
         else if (await pg.$("#fr-skip")) await pg.click("#fr-skip");
         else if (await pg.$(".frq button.fro.pre")) await pg.click(".frq button.fro.pre");
         else if (await pg.$('.frq button.fro[data-v="true"]')) await pg.click('.frq button.fro[data-v="true"]');
-        else if (await pg.$(".frq button.fro")) await pg.click(".frq button.fro");
+        else if (await pg.$(".frq button.fro")) { await pg.click(".frq button.fro"); if (await pg.$("#fr-multi:not([disabled])")) await pg.click("#fr-multi"); }
         await pg.waitForFunction((st) => document.querySelector("#fr-magic") || `${document.querySelector(".fr")?.dataset.step || ""}|${document.querySelector(".frq")?.dataset.q || ""}` !== st, st, { timeout: 15000 }).catch(() => {});
       }
       R.check(Boolean(await pg.$("#fr-magic")), "chega à tela Pronto", "inicio");

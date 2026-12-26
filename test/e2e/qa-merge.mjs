@@ -20,7 +20,7 @@ async function dropAndMerge(pg, file) {
   for (let i = 0; i < 15 && !(await pg.$("#fr-magic")); i++) {
     const step = await pg.getAttribute(".fr", "data-step").catch(() => null);
     if (step === "confira") await pg.click("#fr-ok");
-    else if (step === "q") { const pre = await pg.$(".frq button.fro.pre"); if (pre) await pre.click(); else if (await pg.$("#fr-skip")) await pg.click("#fr-skip"); else await pg.click(".frq button.fro"); }
+    else if (step === "q") { const pre = await pg.$(".frq button.fro.pre"); if (pre) await pre.click(); else if (await pg.$("#fr-skip")) await pg.click("#fr-skip"); else { await pg.click(".frq button.fro"); if (await pg.$("#fr-multi:not([disabled])")) await pg.click("#fr-multi"); } }
     await pg.waitForTimeout(1200);
   }
   return diff;

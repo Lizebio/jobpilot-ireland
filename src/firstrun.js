@@ -329,10 +329,17 @@ export function firstRun(profile = {}, feedIndex = null, ctx = {}) {
   greedy([...needKeys].filter(isAuth), {});
   // Sem cargo nenhum no CV: pergunta o que a pessoa procura, com as áreas que mais têm vaga no lugar dela.
   if (!roles.length) {
-    const byFam = new Map();
-    for (const j of allJobs) { const f = familyOf(cleanTitle(j.title)); if (f && (!county || countiesOf(j.location).has(county))) byFam.set(f, (byFam.get(f) || 0) + 1); }
-    const options = [...byFam].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([f, n]) => ({ value: f, label: FAMILY_NOUN[f] || f, hint: `${n} vagas` }));
-    questions.splice(answers0.visa ? 0 : 1, 0, question("roles", { kind: "roles", label: "Que tipo de vaga você procura?", help: "Pode escolher mais de uma.", options, writes: ["targetRoles"] }));
+    const byFam = new Map(), titles = new Map();
+    for (const j of allJobs) {
+      const t = cleanTitle(j.title), f = familyOf(t);
+      if (!f || (county && !countiesOf(j.location).has(county))) continue;
+      byFam.set(f, (byFam.get(f) || 0) + 1);
+      const m = titles.get(f) || new Map(); titles.set(f, m); m.set(t, (m.get(t) || 0) + 1);
+    }
+    // Cada área vira um cargo de verdade do feed (o mais comum nela), que é o que vai para "Vagas que procuro" no perfil.
+    const topTitle = (f) => [...(titles.get(f) || [])].filter(([t]) => t.length <= 40).sort((a, b) => b[1] - a[1])[0]?.[0] || FAMILY_NOUN[f] || f;
+    const options = [...byFam].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([f, n]) => ({ value: f, label: FAMILY_NOUN[f] || f, hint: `${n} vagas`, role: topTitle(f) }));
+    questions.splice(answers0.visa ? 0 : 1, 0, question("roles", { kind: "roles", multi: true, label: "Que tipo de vaga você procura?", help: "Pode escolher mais de uma: toque em todas que servem e depois em Continuar.", options, writes: ["targetRoles"] }));
   }
 
   // Primeiro lote: encaixe × facilidade de envio × frescor × lugar.

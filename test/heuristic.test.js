@@ -105,3 +105,23 @@ test("anúncio sem competências: resumo útil, sem 0 de 0", async () => {
   assert.doesNotMatch(m.summary, /0 de 0/);
   assert.ok(m.summary.length > 10);
 });
+
+// iPhone (26/12): o título do CV saiu “• Analysis and system development”, um item de lista (o curso) logo abaixo do nome.
+test("título do CV: item de lista ou título de seção logo abaixo do nome não vira o título", () => {
+  const p = heuristicImport("Lucas Ferreira\n• Análise e Desenvolvimento de Sistemas\nlucas.f@example.com | +353 83 123 4567 | Dublin\n\nExperiência\nSuporte técnico, Empresa X\n2021 - 2024\n- Atendi chamados\n");
+  assert.ok(!/^[•\-*]/.test(p.personal.headline), `sem marcador: “${p.personal.headline}”`);
+  assert.ok(!/Análise e Desenvolvimento/.test(p.personal.headline), "o curso não vira o título");
+  assert.equal(heuristicImport("Lucas Ferreira\nIT Support Analyst\nlucas.f@example.com | Dublin\n\nExperience\nIT Support, X\n2021 - 2024\n").personal.headline, "IT Support Analyst", "título normal continua");
+  const cv = heuristicTailor({ personal: { name: "Lucas", headline: "• Project Coordinator" }, summary: "Project coordinator.", skills: [{ name: "Project management" }], experience: [{ role: "Project Coordinator", company: "X", start: "2021", end: "2024", bullets: ["Managed timelines"] }] }, { title: "Project Coordinator", description: "Requirements:\n- Project management" });
+  assert.ok(!/^[•\-*]/.test(cv.headline), `CV sem marcador no título: “${cv.headline}”`);
+});
+
+// "Eu tenho Excel" no CV da vaga: a competência no perfil vale para a próxima vaga que pedir, sem precisar de nada mais.
+test("competência adicionada ao perfil entra no CV da próxima vaga que pede", () => {
+  const job = { title: "Project Coordinator", company: "Acme", location: "Dublin", description: "Requirements:\n- Project management experience\n- Advanced Excel skills\nResponsibilities:\n- Coordinate projects" };
+  const base = { personal: { name: "Lucas Ferreira", headline: "Project Coordinator" }, summary: "Project coordinator with 4 years of experience.", skills: [{ name: "Project management" }], experience: [{ role: "Project Coordinator", company: "X", start: "2021", end: "2024", bullets: ["Managed project timelines for 5 teams"] }] };
+  assert.deepEqual(heuristicTailor(base, job).keywords_missing, ["Excel"]);
+  const after = heuristicTailor({ ...base, skills: [...base.skills, { name: "Excel" }] }, job);
+  assert.deepEqual(after.keywords_missing, []);
+  assert.ok(after.skills.includes("Excel"));
+});

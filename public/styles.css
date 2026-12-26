@@ -595,6 +595,8 @@ th { color: var(--ink-3); font-weight: 500; font-size: var(--t-xs); font-family:
   .card.hero h2 { font-size: var(--t-xl); }
   .modal { padding: 0; align-items: flex-end; }
   .modal-box { border-radius: 22px 22px 0 0; padding: 22px 16px calc(28px + env(safe-area-inset-bottom)); max-height: 92vh; max-height: 92dvh; overflow: auto; }
+  /* Safari/WebKit (todo navegador do iPhone): o conteúdo rolado da folha vazava acima da borda e cobria o topo. Recorte forçado. */
+  .modal-box { contain: paint; clip-path: inset(0 round 22px 22px 0 0); }
   .mhead h2 { font-size: var(--t-xl); }
   .howto { grid-template-columns: minmax(0, 1fr); }
   .strength, .pscore { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -842,6 +844,14 @@ body.app-enter .shell, body.app-enter #app > .wizard { animation: fade .3s; }
 .fro b { font-size: var(--t-base); }
 .fro span { font-size: var(--t-sm); color: var(--ink-3); }
 .fro.pre { border-color: var(--moss); background: var(--moss-soft); }
+/* Várias escolhas (tipo de vaga): marcada = borda e fundo verdes, com o ✓ */
+.fro[aria-pressed] b { display: flex; align-items: center; gap: 8px; }
+.fro-ck { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--line); flex: none; }
+.fro-ck .i { width: 14px; height: 14px; opacity: 0; }
+.fro[aria-pressed="true"] { border-color: var(--moss); background: var(--moss-soft); }
+.fro[aria-pressed="true"] .fro-ck { background: var(--moss); border-color: var(--moss); color: #fff; }
+.fro[aria-pressed="true"] .fro-ck .i { opacity: 1; }
+.fr-multi { width: 100%; margin-top: 14px; }
 .fr-yes.fro { flex-direction: row; align-items: center; background: var(--btn); color: var(--on-btn); border-color: var(--btn); }
 .fr-unlock { display: flex; gap: 6px; align-items: center; color: var(--moss); font-size: var(--t-sm); margin: 14px 0 0; }
 .fr-foot { margin-top: 24px; }
@@ -1395,3 +1405,10 @@ a, button, summary, label, .ts { -webkit-tap-highlight-color: transparent; }
   .dash-top { grid-template-columns: minmax(0, 1fr) 260px; grid-template-areas: "strip strip" "main side"; align-items: start; }
 }
 @media (prefers-reduced-motion: reduce) { .tabbar .on svg { animation: none; } }
+
+/* Competência que a vaga pede: tocar põe no perfil (screen-apps.js) */
+.addsks { gap: 8px; }
+.tag.addsk { cursor: pointer; font: inherit; font-size: var(--t-sm); min-height: 44px; padding: 6px 12px; border: 1.5px dashed currentColor; display: inline-flex; align-items: center; gap: 4px; }
+.tag.addsk .i { width: 14px; height: 14px; }
+.tag.addsk:disabled { opacity: .5; cursor: progress; }
+.sksug .chipbtn .i { width: 14px; height: 14px; }
