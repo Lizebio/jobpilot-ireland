@@ -47,7 +47,10 @@ try {
   await B.goto(url + "#/dashboard");
   const cc = await A.waitForFunction(() => window.__cc > 0, null, { timeout: 20000 }).then(() => true, () => false);
   R.check(cc, "a aba velha percebe que outra aba ativou a versão nova");
-  await B.waitForFunction(() => globalThis.__helpV === 2 || document.readyState === "complete", null, { timeout: 30000 });
+  // A aba nova só precisa terminar de carregar; o que se testa é a aba velha (A). No Chromium sem tela, cerca de 1 vez em
+  // 16 a aba nova some para o Playwright depois do recarregamento da troca de versão (sem erro, sem pedido pendente,
+  // sem "crash"/"close"): não trava o teste por isso.
+  await B.waitForFunction(() => globalThis.__helpV === 2 || document.readyState === "complete", null, { timeout: 30000 }).catch(() => {});
   const toasts = await A.evaluate(() => window.__toasts.map((t) => t.text));
   R.check(toasts.some((t) => /Nova versão/.test(t)), `a aba velha mostra "Nova versão" com Atualizar (${toasts.slice(-2).join(" | ")})`);
   const errsBefore = b.errs.length;
