@@ -85,3 +85,18 @@ test("celular brasileiro com DDD entre parênteses", () => {
   const p = heuristicImport("Thiago Melo\nthiago@example.com | (83) 98877-6655 | Galway");
   assert.equal(p.personal.phone.replace(/\D/g, ""), "83988776655");
 });
+
+test("títulos de seção comuns em CVs brasileiros e irlandeses", () => {
+  const exp = (h) => heuristicImport(`Ana Lima\nana@example.com\n${h}\nBarista at Café Sol\nJan 2020 - Dec 2022\n• Made coffee`).experience.length;
+  for (const h of ["Experiências Profissionais", "Experiência Profissional", "EXPERIÊNCIAS", "Trajetória Profissional", "Atuação Profissional", "Experiencia Laboral", "Professional Background", "Experience Summary", "Employment Record"]) assert.equal(exp(h), 1, h);
+  const edu = (h) => heuristicImport(`Ana Lima\nana@example.com\n${h}\nBSc Computing at DCU\n2016 - 2020`).education.length;
+  for (const h of ["Academic Qualifications", "Education & Qualifications", "Formação Académica", "Formação Escolar", "Educational Background"]) assert.equal(edu(h), 1, h);
+  const sk = (h) => heuristicImport(`Ana Lima\nana@example.com\n${h}\nTrello\nCanva`).skills.some((s) => s.name === "Trello");
+  for (const h of ["Habilidades e Competências", "Skills & Abilities", "Hard Skills", "Soft Skills", "Ferramentas", "Informática", "Areas of Expertise"]) assert.ok(sk(h), h);
+  const sum = (h) => heuristicImport(`Ana Lima\nana@example.com\n${h}\nFriendly barista with five years of experience.`).summary || "";
+  for (const h of ["Professional Profile", "Career Profile", "Objetivo Profissional", "Apresentação"]) assert.match(sum(h), /Friendly/, h);
+  // "Dados pessoais" é seção de contato: não vira o título do CV.
+  const p = heuristicImport("Ana Lima\nDados Pessoais\nana@example.com\n087 123 4567\nExperiência\nBarista at Café Sol\n2020 - 2022");
+  assert.equal(p.personal.email, "ana@example.com");
+  assert.notEqual(p.personal.headline, "Dados Pessoais");
+});

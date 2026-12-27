@@ -1051,11 +1051,11 @@ export function heuristicLetter(profile, job, ctx = {}) {
 // Lê um CV em texto (vindo de PDF ou colado) e monta o perfil mestre, sem IA:
 // contato no topo, seções por título (inglês e português), cargos com datas, bullets, formação, idiomas.
 const SECTION = [
-  ["contact", /^(contact|contacts|contato|contact (details|information))$/],
-  ["summary", /^(profile|personal profile|summary|professional summary|about( me| myself)?|personal statement|objective|career objective|resumo( profissional)?|perfil( profissional)?|sobre( mim)?|objetivo)$/],
-  ["skills", /^((key |core |technical |top )?skills|competencies|core competencies|skills (&|and) tools|tools|technologies|habilidades|competências|competencias|conhecimentos)$/],
-  ["experience", /^((professional |work |relevant )?experience|employment( history)?|work history|career history|experiência( profissional)?|experiencia( profissional)?|histórico profissional)$/],
-  ["education", /^(education|qualifications|academic background|education (&|and) training|formação( acadêmica)?|formacao( academica)?|educação|escolaridade)$/],
+  ["contact", /^(contact|contacts|contato|contatos|contacto|contact (details|information|info)|personal (details|info)|dados pessoais|informa[çc][õo]es pessoais|informa[çc][õo]es de contato)$/],
+  ["summary", /^(profile|personal profile|summary|professional summary|about( me| myself)?|personal statement|objective|career objective|resumo( profissional)?|perfil( profissional| pessoal)?|sobre( mim)?|objetivo( profissional)?|apresenta[çc][ãa]o|(career|professional|personal) profile|profile summary|(career|executive) summary|summary of qualifications)$/],
+  ["skills", /^((key |core |technical |top )?skills|competencies|core competencies|skills (&|and) (tools|abilities|expertise|competencies)|tools|technologies|tech stack|software|hard skills|soft skills|skills summary|key competencies|(areas of )?expertise|habilidades( técnicas| e competências)?|competências( técnicas)?|competencias( tecnicas)?|conhecimentos( técnicos)?|ferramentas|informática|informatica)$/],
+  ["experience", /^((professional |work |relevant )?experience|employment( history)?|work history|career history|professional history|employment record|experience summary|(professional|work) background|jobs|experiências?( profissiona(l|is)| de trabalho)?|experiencias?( profissiona(l|is)| laboral)?|histórico profissional|trajetória profissional|trajetoria profissional|atuação profissional|atuacao profissional)$/],
+  ["education", /^(education|qualifications|academic background|education (&|and) (training|qualifications)|academic qualifications|educational background|formação( acadêmica| académica| escolar)?|formacao( academica| escolar)?|educação|escolaridade)$/],
   ["certifications", /^(certifications?|certificates|courses|training|(licen[cs]es|tickets|certificates|certifications|courses)( (&|and) (certifications?|certificates|training|courses|licen[cs]es|tickets))?|training (&|and) (licen[cs]es|certificates|certifications|courses)|driving licen[cs]es?|driver'?s licen[cs]e|carteira de motorista|cnh|certificações|certificacoes|cursos)$/],
   ["languages", /^(languages?|language skills|idiomas|línguas)$/],
   ["projects", /^(projects|personal projects|portfolio|projetos)$/],
