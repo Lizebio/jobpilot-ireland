@@ -1,0 +1,13 @@
+{
+  "persona": "Camila, atendimento, Cork, modelo linha do tempo com as datas numa coluna à esquerda",
+  "source": "timeline.html", "file": "timeline.pdf",
+  "name": "Camila Rocha", "email": "camila.rocha@example.com", "phone": "0874445566",
+  "experience": [
+    { "role": "Customer Service Representative", "company": "Teleperformance", "bullets": ["Handle around 60 calls and chats a day for a European airline in three languages", "Keep a customer satisfaction score above 92%"] },
+    { "role": "Call Centre Agent", "company": "Atento Brasil", "bullets": ["Resolved billing questions for a mobile phone operator", "Trained six new agents on the CRM system"] }
+  ],
+  "skills": ["Zendesk", "Salesforce", "Complaint Handling", "Data Entry"],
+  "visaHint": null, "visaExplicit": false, "county": "Cork",
+  "mustNot": [],
+  "confirm": ["visa"]
+}

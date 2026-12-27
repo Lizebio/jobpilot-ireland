@@ -1,0 +1,13 @@
+{
+  "persona": "Larissa, recepção de hotel, Dublin, modelo moderno com ícones nos títulos e “Cargo at Empresa”",
+  "source": "icones.html", "file": "icones.pdf",
+  "name": "Larissa Mendes", "email": "larissa.mendes@example.com", "phone": "+353897651122",
+  "experience": [
+    { "role": "Front Desk Agent", "company": "The Westbury Hotel", "bullets": ["Check in and check out around 80 guests a day using Opera PMS", "Handle complaints and room moves during the night shift"] },
+    { "role": "Receptionist", "company": "Hotel Fasano", "bullets": ["Managed bookings and payments for a 90-room hotel"] }
+  ],
+  "skills": ["Opera PMS", "Cash Handling"],
+  "visaHint": null, "visaExplicit": false, "county": "Dublin",
+  "mustNot": [],
+  "confirm": ["visa"]
+}

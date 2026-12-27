@@ -1061,7 +1061,8 @@ const SECTION = [
   ["projects", /^(projects|personal projects|portfolio|projetos)$/],
   ["other", /^(interests|hobbies|references|volunteering|volunteer experience|achievements|awards|interesses|referências|voluntariado)$/],
 ];
-const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|fev|abr|mai|ago|set|out|dez)[a-zç]*\\.?";
+const SECTION_NS = SECTION.map(([k, re]) => [k, new RegExp(re.source.replace(/ /g, ""), re.flags)]); // títulos com as letras espaçadas
+const MONTH = "(?<![a-zà-ú])(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|fev|abr|mai|ago|set|out|dez)[a-zç]*\\.?";
 const DPART = `(?:${MONTH}[\\s/.-]*)?(?:\\d{1,2}[/.])?(?:\\d{1,2}[/.])?(?:19|20)\\d{2}`;
 const DEND = `${DPART}|present|current|currently|now|today|ongoing|atual|atualmente|presente|hoje|o momento|até o momento|o presente`;
 const DATE_RANGE = new RegExp(`[\\[(]?\\s*(${DPART})\\s*(?:–|-|—|to|até|a|ao)\\s*(${DEND})\\s*[\\])]?`, "i");
@@ -1069,7 +1070,7 @@ const DURATION = /\(\s*(less than a year|\d+\s*(years?|yrs?|months?|mos?|anos?|m
 const BULLET = /^[•·▪●◦■□➢►✓*\-–]\s*/;
 const PLACES_IE = /(dublin|cork|galway|limerick|waterford|kilkenny|wexford|sligo|athlone|drogheda|dundalk|bray|kildare|meath|wicklow|tralee|ennis|naas|swords|ireland|irlanda|remote|são paulo|sao paulo|rio de janeiro|belo horizonte|curitiba|porto alegre|brasília|salvador|recife|fortaleza|brazil|brasil|lisbon|lisboa|porto|portugal|spain|españa|london|uk\b|united kingdom)/i;
 // Palavras que indicam cargo (EN e PT): decidem quem é cargo e quem é empresa num cabeçalho.
-const ROLE_RE = /(?<![\p{L}\d])(manager|engineer|developer|programmer|assistant|associate|specialist|analyst|consultant|coordinator|officer|executive|representative|agent|advisor|adviser|lead|head|director|intern|trainee|apprentice|barista|chef|cook|porter|waiter|waitress|server|cashier|cleaner|housekeeper|operative|driver|courier|technician|administrator|receptionist|accountant|bookkeeper|designer|teacher|tutor|nurse|carer|supervisor|team member|crew|attendant|clerk|owner|founder|freelancer?|volunteer|scientist|architect|recruiter|planner|buyer|merchandiser|stylist|picker|packer|labourer|electrician|plumber|carpenter|security|steward|nanny|childminder|au pair|atendente|vendedor|vendedora|gerente|analista|assistente|auxiliar|estagi[áa]ri[oa]|coordenador|coordenadora|desenvolvedor|desenvolvedora|programador|engenheir[oa]|professor|professora|recepcionista|caixa|gar[çc]om|gar[çc]onete|cozinheir[oa]|repositor|repositora|motorista|entregador|estoquista|faxineir[oa]|cuidador|cuidadora|bab[áa]|t[ée]cnic[oa]|operador|operadora|supervisor[a]?|diretor[a]?|s[óo]ci[oa]|aut[ôo]nom[oa]|promotor[a]?|consultor[a]?)(?![\p{L}\d])/iu;
+const ROLE_RE = /(?<![\p{L}\d])(manager|engineer|developer|programmer|assistant|associate|specialist|analyst|consultant|coordinator|officer|executive|representative|agent|advisor|adviser|lead|head|director|intern|trainee|apprentice|barista|chef|cook|porter|waiter|waitress|server|cashier|cleaner|controller|stock controller|dispatcher|operator|mechanic|welder|fitter|installer|surveyor|foreman|bartender|barman|baker|butcher|host|hostess|instructor|trainer|coach|auditor|economist|solicitor|paralegal|pharmacist|physiotherapist|translator|interpreter|photographer|editor|writer|copywriter|marketer|housekeeper|operative|driver|courier|technician|administrator|receptionist|accountant|bookkeeper|designer|teacher|tutor|nurse|carer|supervisor|team member|crew|attendant|clerk|owner|founder|freelancer?|volunteer|scientist|architect|recruiter|planner|buyer|merchandiser|stylist|picker|packer|labourer|electrician|plumber|carpenter|security|steward|nanny|childminder|au pair|atendente|vendedor|vendedora|gerente|analista|assistente|auxiliar|estagi[áa]ri[oa]|coordenador|coordenadora|desenvolvedor|desenvolvedora|programador|engenheir[oa]|professor|professora|recepcionista|caixa|gar[çc]om|gar[çc]onete|cozinheir[oa]|repositor|repositora|motorista|entregador|estoquista|faxineir[oa]|cuidador|cuidadora|bab[áa]|t[ée]cnic[oa]|operador|operadora|supervisor[a]?|diretor[a]?|s[óo]ci[oa]|aut[ôo]nom[oa]|promotor[a]?|consultor[a]?)(?![\p{L}\d])/iu;
 const ORG_RE = /(?<![\p{L}\d])(ltd|limited|inc|plc|llc|group|bank|banco|gmbh|s\.?a\.?|ltda|me\b|eireli|caf[ée]|restaurant|restaurante|hotel|store|shop|loja|lojas|supermercado|pagamentos|technologies|technology|solutions|services|university|universidade|college|school|escola|hospital|clinic|cl[íi]nica|company|companhia|associa[çc][ãa]o)(?![\p{L}\d])/iu;
 const DEGREE_RE = /(?<![\p{L}\d])(msc|bsc|ba\b|ma\b|mba|phd|bachelor|master|degree|diploma|certificate|course|leaving cert|qqi|fetac|level \d|higher|postgrad|ensino|gradua[çc][ãa]o|bacharel|licenciatura|mestrado|doutorado|p[óo]s|t[ée]cnico|tecn[óo]logo|curso)(?![\p{L}\d])/iu;
 const MONTHS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1108,6 +1109,7 @@ const VERB_START = new Set(["built", "led", "managed", "developed", "created", "
   "introduced", "maintained", "mentored", "migrated", "worked", "helped", "supported", "served", "prepared", "organised", "organized", "ran", "set", "launched", "wrote", "responsible",
   "manage", "lead", "develop", "build", "handle", "support", "serve", "prepare", "maintain", "work", "help", "coordinated", "processed", "answered", "achieved", "cut", "saved",
   "repunha", "preparava", "atendia", "controlava", "entregas", "abertura", "atendimento", "bati", "vendas", "fazia", "trabalhei", "realizei", "atuei", "responsável"]);
+const SCHOOL_RE = /universit|universid|college|school|escola|institut|faculdade|col[ée]gio|academy|academia|senac|senai|fatec|etec/i;
 const ACRONYM = /^(QQI|FETAC|ACCA|CIMA|ACA|CPA|CFA|HACCP|IELTS|TOEFL|PMP|ITIL|MBA|MSC|BSC|BENG|MENG|PHD|LLB|LLM|CPR|BLS|PSA|HSE|SPSS|SQL)$/;
 // Parte com algo além de nomes de lugar ("DPD Ireland" tem "DPD"; "Dublin, Ireland" não tem).
 const nonPlace = (p) => p.split(/,\s*/).some((x) => x.replace(new RegExp(PLACES_IE.source, "gi"), "").replace(/\b(co|county|city|centre|center|state|estado)\b/gi, "").replace(/[^\p{L}]/gu, "").length > 1);
@@ -1206,6 +1208,8 @@ function parseBlocks(lines, { degree = false } = {}) {
       let g = 0;
       while (k < L.length && g < 2 && kind[k] === "text" && headerLike(L[k]) && !DATE_RANGE.test(L[k])) {
         if (isPlaceLine(L[k]) && g) break;
+        const up = (x) => /\p{L}/u.test(x) && x === x.toUpperCase();
+        if (degree && g && up(head.at(-1)) && up(L[k]) && SCHOOL_RE.test(head.at(-1)) && L[k].split(/\s+/).length <= 2 && !SCHOOL_RE.test(L[k])) { head[head.length - 1] += " " + L[k]; used.add(k); k++; continue; }
         head.push(L[k]); used.add(k); k++; g++;
       }
     }
@@ -1217,32 +1221,58 @@ function parseBlocks(lines, { degree = false } = {}) {
       used.add(k); k++;
     }
     headIdx.forEach((i) => used.add(i)); used.add(d);
-    let h = parseHead(head, { degree });
+    let h = parseHead(head, { degree }), order = null;
     if (locs.length && !h.location) h.location = locs.join(", ");
     // "Cargo ⇥ data" e a empresa (ou a escola) na linha de baixo: "Allied Irish Bank, Dublin".
     if ((degree ? h.role && !h.company : h.role && !h.company) && k < L.length && kind[k] === "text" && headerLike(L[k]) && titleLike(L[k]) && !DATE_RANGE.test(L[k]) && !LABEL.test(L[k])) {
-      const h2 = parseHead([head.filter((x) => !isPlaceLine(x)).join(" ") || h.role, L[k]], { degree });
-      if (h2.company) { h = { ...h2, location: h2.location || h.location }; used.add(k); k++; }
+      const first = head.filter((x) => !isPlaceLine(x)).join(" ") || h.role;
+      const h2 = parseHead([first, L[k]], { degree });
+      if (h2.company) {
+        h = { ...h2, location: h2.location || h.location };
+        order = { coFirst: lower(h2.company) === lower(first), tie: roleScore(first) === roleScore(L[k]) && !degree };
+        used.add(k); k++;
+      }
+    }
+    // "Empresa ⇥ data" e o cargo na linha de baixo (Canva): "Fennel Group ⇥ 2023 - PRESENT" / "Data Support Assistant".
+    if (!degree && h.company && !h.role && k < L.length && kind[k] === "text" && headerLike(L[k]) && titleLike(L[k]) && !DATE_RANGE.test(L[k]) && !LABEL.test(L[k]) && roleScore(L[k]) >= 0 && !isPlaceLine(L[k])) {
+      h = { ...h, role: L[k].trim() }; order = { coFirst: true, tie: false }; used.add(k); k++;
+    }
+    // Formação com só a escola no cabeçalho e o curso logo abaixo, às vezes com "•": "EMERALD UNIVERSITY" / "• Computer science".
+    if (degree && h.role && !h.company && SCHOOL_RE.test(h.role) && k < L.length && kind[k] !== "date" && !DATE_RANGE.test(L[k])) {
+      const c = L[k].replace(BULLET, "").trim();
+      if (c && c.length <= 90 && !SCHOOL_RE.test(c) && !/[.;!?]$/.test(c)) {
+        // Curso partido em 2 linhas ("Analysis and system" / "development"): junta a minúscula.
+        let deg = c; let k2 = k + 1;
+        while (k2 < L.length && /^[a-zà-ú]/.test(L[k2]) && kind[k2] === "text" && deg.length + L[k2].length <= 90) { deg += " " + L[k2].trim(); used.add(k2); k2++; }
+        h = { ...h, role: deg, company: h.role }; used.add(k); k = k2;
+      }
     }
     // Vários cargos na mesma empresa (PDF do LinkedIn): a empresa vem uma vez, com a duração total embaixo.
     if (grouped && h.company) group = h.company;
     else if (!h.company && group) h.company = group;
     else if (h.company) group = null;
-    jobs.push({ ...h, start: cleanDate(dm[1]), end: cleanDate(dm[2]), from: k, headStart: headIdx[0] ?? d });
+    jobs.push({ ...h, order, start: cleanDate(dm[1]), end: cleanDate(dm[2]), from: k, headStart: headIdx[0] ?? d });
   }
+  // "Atacadão ⇥ 2019 - 2021" / "Stock Controller": sem palavra que decida, vale a ordem que o CV usa nos outros empregos.
+  const sure = jobs.filter((j) => j.order && !j.order.tie), co = sure.filter((j) => j.order.coFirst).length;
+  if (sure.length) for (const j of jobs) if (j.order?.tie && j.order.coFirst !== (co * 2 > sure.length) && co * 2 !== sure.length) [j.role, j.company] = [j.company, j.role];
+  for (const j of jobs) delete j.order;
   // Itens: o que fica entre o fim de um cabeçalho e o começo do próximo.
   jobs.forEach((jb, n) => {
     const stop = n + 1 < jobs.length ? jobs[n + 1].headStart : L.length;
     const items = [];
+    let anyBullet = false; for (let i = jb.from; i < stop; i++) if (!used.has(i) && BULLET.test(L[i])) { anyBullet = true; break; }
     for (let i = jb.from; i < stop; i++) {
       if (used.has(i)) continue;
       const l = L[i], b = BULLET.test(l);
       const prev = items.at(-1);
       // Continuação: minúscula, ou linha sem marcador logo depois de um "•" que não fechou a frase ("…following" / "HACCP standards.").
-      if (!b && prev && !/[.;!?:]$/.test(prev) && (/^[a-zà-ú(]/.test(l) || /^\s*•/.test(L[i - 1] || ""))) items[items.length - 1] = `${prev} ${l}`;
+      // Parágrafo sem marcador nenhum (Canva): "…dashboard creation in Power" / "BI, improving…" é a mesma frase.
+      if (!b && prev && !/[.;!?:]$/.test(prev) && (/^[a-zà-ú(]/.test(l) || /^\s*•/.test(L[i - 1] || "") || (!anyBullet && prev.length > 50))) items[items.length - 1] = `${prev} ${l}`;
       else items.push(l.replace(BULLET, "").trim());
     }
-    jb.items = items.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x.length > 2);
+    jb.items = items.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x.length > 2)
+      .flatMap((x) => (x.length > 180 ? x.split(/(?<=[a-z0-9)%][.!?])\s+(?=[A-ZÀ-Ú])/u).map((y) => y.trim()).filter((y) => y.length > 2) : [x]));
   });
   return jobs;
 }
@@ -1271,9 +1301,14 @@ export function heuristicImport(text) {
     return text.match(new RegExp(`(?<![a-z0-9])${esc}(?![a-z0-9])`, "i"))?.[0] || t;
   };
   const headKey = (l) => {
-    const t = l.replace(/[:：]$/, "").trim().toLowerCase();
+    const t = l.replace(/[:：]$/, "").replace(/^[^\p{L}]{1,6}(?=\p{L})/u, "").trim().toLowerCase();
     if (t.length > 40) return null;
-    return SECTION.find(([, re]) => re.test(t))?.[0] || null;
+    const k = SECTION.find(([, re]) => re.test(t))?.[0];
+    if (k) return k;
+    // Canva e cia. espaçam as letras do título: "W O R K E X P E R I E N C E", "E D U C A T I O N" (o espaço entre as
+    // palavras some na extração). Só letras soltas: junta e compara sem espaços.
+    if (/^(?:\p{L} ){3,}\p{L}$/u.test(t)) { const j = t.replace(/ /g, ""); return SECTION_NS.find(([, re]) => re.test(j))?.[0] || null; }
+    return null;
   };
   const lines = String(text || "").replace(/\u00a0/g, " ").split(/\n+/).map((l) => l.replace(/[ \u2009\u200b]+/g, " ").replace(/\s*\t\s*/g, "\t").trim())
     .map(dropSensitive).filter(Boolean).filter((l) => !isNoise(l))
@@ -1303,7 +1338,7 @@ export function heuristicImport(text) {
   const nameLike = (l) => /^[\p{L}' .-]{3,50}$/u.test(l) && !DOC_TITLE.test(l) && l.split(" ").length >= 2 && l.split(" ").length <= 5 && !headKey(l) && !ROLE_RE.test(l) && !PLACES_IE.test(l) && !/\(/.test(l);
   // Contato.
   const email = text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/)?.[0] || "";
-  const phone = (text.match(/(\(?\+\d{1,3}\)?[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}/g) || []).find((x) => x.replace(/\D/g, "").length >= 9 && !/^(19|20)\d{2}\s*[–-]/.test(x))?.trim().replace(/^\(?\+353\)?[\s.-]*0?(\d{2})[\s.-]*(\d{3})[\s.-]*(\d{4})$/, "+353 $1 $2 $3") || "";
+  const phone = (text.match(/(\(?\+\d{1,3}\)?[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,5}[\s.-]?\d{3,4}/g) || []).find((x) => x.replace(/\D/g, "").length >= 9 && !/^(19|20)\d{2}\s*[–-]/.test(x))?.trim().replace(/^\(?\+353\)?[\s.-]*0?(\d{2})[\s.-]*(\d{3})[\s.-]*(\d{4})$/, "+353 $1 $2 $3") || "";
   const linkedin = text.match(/(https?:\/\/)?([\w]+\.)?linkedin\.com\/in\/[\w-]+\/?/i)?.[0] || "";
   const github = text.match(/(https?:\/\/)?github\.com\/[\w-]+/i)?.[0] || "";
   let name = top.find((l) => nameLike(l) && !isContact(l)) || "";

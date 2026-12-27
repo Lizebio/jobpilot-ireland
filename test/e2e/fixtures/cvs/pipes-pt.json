@@ -1,0 +1,13 @@
+{
+  "persona": "Thiago, garçom, Galway, CV em português do Word com cada emprego numa linha com barras",
+  "source": "pipes-pt.html", "file": "pipes-pt.pdf",
+  "name": "Thiago Martins", "email": "thiago.martins@example.com", "phone": "83988776655",
+  "experience": [
+    { "role": "Garçom", "company": "Restaurante Coco Bambu", "bullets": ["Atendia até 40 mesas por turno em um restaurante de 300 lugares", "Fechava o caixa do salão no fim da noite"] },
+    { "role": "Auxiliar de Cozinha", "company": "Outback Steakhouse", "bullets": ["Preparava as entradas e organizava a câmara fria"] }
+  ],
+  "skills": [],
+  "visaHint": null, "visaExplicit": false, "county": "Galway",
+  "mustNot": [],
+  "confirm": ["visa"]
+}

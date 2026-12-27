@@ -1,0 +1,14 @@
+{
+  "persona": "Bruno, operações, Dublin, Canva com barra lateral, títulos com letras espaçadas e experiências em parágrafo",
+  "source": "canva-espacado.html", "file": "canva-espacado.pdf",
+  "name": "Bruno Almeida", "email": "bruno.almeida@example.com", "phone": "+353852223344",
+  "experience": [
+    { "role": "Retail Operations Assistant", "company": "Primark", "bullets": ["I receive deliveries, check them against the paperwork", "prepare the weekly waste and shrinkage report"] },
+    { "role": "Logistics Analyst", "company": "Magazine Luiza", "bullets": ["planned daily routes for a fleet of 14 delivery vans", "reduced failed deliveries by 18% in one year"] },
+    { "role": "Stock Controller", "company": "Atacadão", "bullets": ["ran weekly cycle counts across 3,000 product lines"] }
+  ],
+  "skills": ["Excel", "Power BI", "Stock Control"],
+  "visaHint": null, "visaExplicit": false, "county": "Dublin",
+  "mustNot": [],
+  "confirm": ["visa"]
+}
