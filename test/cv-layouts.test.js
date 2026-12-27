@@ -100,3 +100,44 @@ test("títulos de seção comuns em CVs brasileiros e irlandeses", () => {
   assert.equal(p.personal.email, "ana@example.com");
   assert.notEqual(p.personal.headline, "Dados Pessoais");
 });
+
+test("foto (OCR): e-mail, pronome “I”, ícones e sujeira corrigidos; texto de PDF não muda", async () => {
+  const { cleanText } = await import("../src/cvread.js");
+  const raw = `(o ANA LIMA
+| DATA ANALYST
+Q Phibsborough, Dublin
+~ ana.limaO6&example.com
+FA
+25,
+—_—
+SKILLS
+o HTML, CSS
+• Power Bl
+• BI
+At Fennel, | support the team. | am curious and |'m tidy.
+Casa Nunes | Floor Staff | 2020 - 2022`;
+  const t = cleanText(raw, { ocr: true }).split("\n").filter(Boolean); // linha de sujeira removida pode deixar 1 linha vazia (a importação ignora)
+  assert.deepEqual(t, ["ANA LIMA", "DATA ANALYST", "Phibsborough, Dublin", "ana.lima06@example.com", "SKILLS", "• HTML, CSS", "• Power BI", "• BI",
+    "At Fennel, I support the team. I am curious and I'm tidy.", "Casa Nunes | Floor Staff | 2020 - 2022"]);
+  // Fora do OCR nada disso se aplica.
+  assert.match(cleanText(raw), /\| DATA ANALYST/);
+});
+
+test("foto (OCR): palavra com cara de dado fica mesmo com pouca certeza; lixo sai", async () => {
+  const { keepWord } = await import("../src/cvread.js");
+  const k = (text, confidence) => keepWord({ text, confidence });
+  for (const [t, c] of [["+353", 0], ["«+353", 0], ["851112233", 0], ["2022-2024", 31], ["2022", 18], ["-", 18], ["ana@example.com", 20], ["https://example.com/ana", 10]]) assert.ok(k(t, c), `${t} fica`);
+  for (const [t, c] of [["Ac", 0], ["eee", 21], ["eviedacc)ma", 38], ["ozaw]a]jr", 19], ["", 90]]) assert.ok(!k(t, c), `${t} sai`);
+  assert.ok(k("Leadership", 80));
+});
+
+test("idiomas: parágrafo que caiu na seção não vira idioma", () => {
+  const p = heuristicImport("Ana Lima\nana@example.com\nLANGUAGES\n• Portuguese (Native)\n• English (Advanced)\nI am proficient in HTML, CSS, JavaScript, Python, SQL Server.\nTagalog (Fluent)");
+  assert.deepEqual(p.languages.map((l) => l.name), ["Portuguese", "English", "Tagalog"]);
+});
+
+test("OCR pôs “•” na frente do cargo: “Empresa ⇥ datas” / “• Cargo” ainda é o cargo", () => {
+  const p = heuristicImport("EXPERIENCE\nFennel Group\t2023 - Present\n• Data Support Assistant\n• At Fennel Group, I keep the booking records up to date.\n• I also answer data questions.");
+  assert.deepEqual(rows(p), [["Data Support Assistant", "Fennel Group", "2023", "Present"]]);
+  assert.equal(p.experience[0].bullets.length, 2);
+});

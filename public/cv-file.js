@@ -3,7 +3,7 @@
 // Foto ou PDF escaneado: leitor de fotos (tesseract.js, hospedado no próprio site em vendor/ocr/), baixado só na 1ª vez que precisa.
 // Contrato: readCvFile(file, { onStep, ocr }) → { text, kind, pages, columns, ocr, confidence, confirm, warnings, name, size }.
 // Erros: CvReadError { code, pt }; mostre e.pt. Se code === "reader_unavailable", mande o arquivo para /api/profile/import-file.
-import { readCv, sniffCv, CvReadError, MESSAGES, WARNINGS, MAX_BYTES } from "./cvread.js";
+import { readCv, sniffCv, keepWord, CvReadError, MESSAGES, WARNINGS, MAX_BYTES } from "./cvread.js";
 
 export { CvReadError, MESSAGES, WARNINGS, sniffCv };
 
@@ -162,7 +162,7 @@ function wordsToItems(data) {
     const h = l.rowAttributes?.row_height || l.bbox.y1 - l.bbox.y0;
     let seg = null;
     for (const w of l.words || []) {
-      if (!(w.confidence > 35 && w.text.trim())) continue;
+      if (!keepWord(w)) continue;
       if (seg && w.bbox.x0 - seg.x1 > 1.5 * h) { items.push(seg); seg = null; }
       if (!seg) seg = { str: w.text, x: w.bbox.x0, x1: w.bbox.x1, y: l.bbox.y1, h };
       else { seg.str += " " + w.text; seg.x1 = w.bbox.x1; }

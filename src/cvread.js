@@ -82,8 +82,36 @@ export function cleanText(t, { ocr = false } = {}) {
   s = s.replace(/(^|[^\p{L}])(\p{L}+)-\n[ \t]*(\p{Ll})/gmu, (m, pre, a, b) => `${pre}${a}${KEEP_HYPHEN.test(a) ? "-" : ""}${b}`);
   // Marcadores: todos viram "• ".
   s = s.replace(/^[ \t]*[•·▪●◦■□➢►✓✔❖▸▹‣⁃○◆◇➤→][ \t]*/gmu, "• ");
-  if (ocr) s = s.replace(/^[ \t]*(?:[«»*+¢©®@]|e(?= [A-Z]))[ \t]+(?=\S)/gm, "• "); // o OCR troca o "•" por «, +, *, e
+  if (ocr) s = s.replace(/^[ \t]*(?:[«»*+¢©®@]{1,2}|e(?= [A-Z]))[ \t]+(?=\S)/gm, "• "); // o OCR troca o "•" por «, +, *, e
+  if (ocr) {
+    s = s
+      // Ícone colado antes do texto: "(o ANA LIMA" (borda da foto), "| DATA ANALYST", "Q Phibsborough" (alfinete), "~ ana@…".
+      .replace(/^[ \t]*(?:\(o\)?|\(e\)|[|Q~©®¢™])[ \t]+(?=\S)/gm, "")
+      .replace(/^[ \t]*o[ \t]+(?=\p{Lu})/gmu, "• ") // "o HTML, CSS": o "◦" lido como "o"
+      // "ana.lima&example.com", "ana.lima©example.com", "ana.lima @ example.com": o "@" lido errado.
+      .replace(/([\p{L}\d._%+-]*\p{L}[\p{L}\d._%+-]*)\s?(?:[&©®]|\(@\)?|\s@\s)\s?((?:[a-z\d-]+\.)+[a-z]{2,})\b/giu, "$1@$2")
+      // "| support the stockroom", "| am looking": o pronome "I" lido como barra.
+      .replace(/(^|[\s.,;:(])\|(?=\s+[a-z])/gm, "$1I").replace(/(^|\s)\|(?='(?:m|ve|d|ll)\b)/gm, "$1I")
+      .replace(/\bPower Bl\b/g, "Power BI")
+      // E-mail: o OCR troca 0 por O ("lima06" → "limaO6"); e-mail é minúsculo, então "O" encostado em número é zero.
+      .replace(/[\p{L}\d._%+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu, (m) => m.replace(/O(?=\d)|(?<=\d)O/g, "0").toLowerCase())
+      // Linha só com 1 ou 2 sinais soltos ("9", "•", "|"): sujeira da foto, não texto.
+      .replace(/^[ \t]*[^\p{L}\n]{1,2}[ \t]*$/gmu, "")
+      // Linha com 3 sinais ou menos ("FA", "25,", "El", "—_—"): pedaço da foto ou de um ícone. Sigla conhecida fica.
+      .replace(/^[ \t]*(?:• )?([^\n]*)$/gm, (m, t) => (t.replace(/\s/g, "").length <= 3 && !/^(c|r|go|ai|bi|ux|ui|qa|it|pr|hr|seo|sql|aws|gcp|php|css|vba|etl|crm|erp|sap|cnh|ppsn)$/i.test(t.replace(/[\s,.;]/g, "")) ? "" : m));
+  }
   return s.split("\n").map((l) => l.replace(/[ ]{2,}/g, " ").replace(/[ \t]+$/g, "").replace(/^ +/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// OCR: palavra com cara de dado (e-mail, telefone, link, ano, o traço entre 2 anos) fica mesmo com pouca certeza: sem ela o
+// perfil perde o contato ou a data do emprego, e tudo que vem de foto já vai para "Confira". Lixo com sinal no meio
+// da palavra ("eviedacc)ma") sai.
+const DATA_WORD = /@|https?:|www\.|\.(com|ie|br|net|org)\b|^[«(]?\+?\(?\d[\d().-]{5,}$|^[«(]?\+\d{2,3}\)?$|^\(?(19|20)\d{2}\)?[-–]?((19|20)\d{2})?$|^[-–—]$/i;
+export function keepWord(w) {
+  const t = String(w.text || "").trim();
+  if (!t) return false;
+  if (w.confidence < 60 && /\p{L}[()[\]<>=«»"“”]+\p{L}|[[\]<>=]/u.test(t)) return false;
+  return w.confidence > 35 || DATA_WORD.test(t);
 }
 
 // ---------- PDF: ordem de leitura pela posição ----------

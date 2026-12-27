@@ -1234,8 +1234,11 @@ function parseBlocks(lines, { degree = false } = {}) {
       }
     }
     // "Empresa ⇥ data" e o cargo na linha de baixo (Canva): "Fennel Group ⇥ 2023 - PRESENT" / "Data Support Assistant".
-    if (!degree && h.company && !h.role && k < L.length && kind[k] === "text" && headerLike(L[k]) && titleLike(L[k]) && !DATE_RANGE.test(L[k]) && !LABEL.test(L[k]) && roleScore(L[k]) >= 0 && !isPlaceLine(L[k])) {
-      h = { ...h, role: L[k].trim() }; order = { coFirst: true, tie: false }; used.add(k); k++;
+    // O OCR às vezes põe um "•" na frente do cargo: vale se for curto, com palavra de cargo e sem ponto final.
+    const roleBelow = (l) => (kind[k] === "text" ? headerLike(l) && titleLike(l) && roleScore(l) >= 0
+      : kind[k] === "bullet" && roleScore(l.replace(BULLET, "")) > 0 && l.replace(BULLET, "").split(/\s+/).length <= 7 && !/[.;!:]$/.test(l) && !VERB_START.has(lower(l.replace(BULLET, "").match(/^[A-Za-zÀ-ú]+/)?.[0] || "")));
+    if (!degree && h.company && !h.role && k < L.length && roleBelow(L[k]) && !DATE_RANGE.test(L[k]) && !LABEL.test(L[k]) && !isPlaceLine(L[k])) {
+      h = { ...h, role: L[k].replace(BULLET, "").trim() }; order = { coFirst: true, tie: false }; used.add(k); k++;
     }
     // Formação com só a escola no cabeçalho e o curso logo abaixo, às vezes com "•": "EMERALD UNIVERSITY" / "• Computer science".
     if (degree && h.role && !h.company && SCHOOL_RE.test(h.role) && k < L.length && kind[k] !== "date" && !DATE_RANGE.test(L[k])) {
@@ -1411,7 +1414,7 @@ export function heuristicImport(text) {
   education = education.filter((e) => e.degree).slice(0, 6);
 
   const certifications = (sections.certifications || []).map((l) => l.replace(BULLET, "").trim()).filter((l) => l.length > 2).slice(0, 12);
-  const LANG_WORD = /^(english|portuguese|spanish|french|german|italian|dutch|polish|irish|mandarin|chinese|arabic|russian|japanese|ingl[êe]s|portugu[êe]s|espanhol|franc[êe]s|alem[ãa]o|italiano|holand[êe]s|japon[êe]s|mandarim|russo)\b/i;
+  const LANG_WORD = /^(english|portuguese|spanish|french|german|italian|dutch|polish|irish|mandarin|chinese|arabic|russian|japanese|ingl[êe]s|portugu[êe]s|espanhol|franc[êe]s|alem[ãa]o|italiano|holand[êe]s|japon[êe]s|mandarim|russo|hindi|urdu|turkish|ukrainian|romanian|lithuanian|latvian|czech|slovak|hungarian|greek|swedish|norwegian|danish|finnish|korean|vietnamese|thai|tagalog|filipino|bengali|punjabi|malay|indonesian|hebrew|persian|farsi|catalan|croatian|serbian|bulgarian|albanian|gaeilge|libras|árabe|arabe|coreano|turco|ucraniano|romeno|polonês|polones|grego|sueco|hebraico)\b/i;
   // Grade do Europass numa linha ("English: Listening B2, Reading B2, Writing B1") vira "English (B1–B2)".
   const euGrid = (t) => t.replace(/(?:other language\(?s?\)?\s*:\s*)?([\p{L} ]+?)\s*:\s*((?:(?:listening|reading|spoken (?:production|interaction)|writing)\s*[ABC][12]\s*,?\s*)+)/giu, (_, n, g) => {
     const lv = [...new Set(g.match(/[ABC][12]/g))].sort();
@@ -1423,7 +1426,10 @@ export function heuristicImport(text) {
     const w = name.match(LANG_WORD);
     if (w && name.length > w[0].length) { level = `${name.slice(w[0].length).trim()}${level ? ` (${level})` : ""}`; name = w[0]; }
     return { name, level };
-  }).filter((l) => l.name && l.name.length < 30 && (LANG_WORD.test(l.name) || l.name.split(" ").length <= 2)).slice(0, 6);
+  }).filter((l) => l.name && l.name.length < 30 && (LANG_WORD.test(l.name) || l.name.split(" ").length <= 2))
+    // Com idioma conhecido na seção, o resto só fica com nível ("Tagalog (Fluent)"): "CSS", "Python" de um parágrafo que
+    // caiu aqui (foto de Canva com o perfil fora do lugar) não são idiomas.
+    .filter((l, _, all) => !all.some((x) => LANG_WORD.test(x.name)) || LANG_WORD.test(l.name) || l.level).slice(0, 6);
   const projects = (sections.projects || []).filter((l) => !BULLET.test(l)).slice(0, 4).map((l) => ({ name: l.split(/[—–:-]/)[0].trim(), description: l, link: "", tech: [] }));
 
   // Condado de quem mora na Irlanda (a busca começa por ele, não por Dublin).
