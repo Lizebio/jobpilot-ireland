@@ -240,7 +240,7 @@ test("Europass em uma linha mantém o idioma; KEY SKILLS nunca com 1 item; 'rece
   assert.doesNotMatch(cv.summary, /Recent work at Fasano/);
 });
 
-test("rascunho em inglês dos bullets em português: só tradução, nada novo, nada entra sem aceitar", () => {
+test("rascunho em inglês dos bullets em português: só tradução, nada novo; tradução certeira entra sozinha no CV", () => {
   const cases = [["Preparava cerca de 250 bebidas por turno", "Prepared around 250 drinks per shift"], ["Abertura e fechamento de caixa", "Opened and closed the till"],
     ["Atendia clientes e organizava a vitrine", "Served customers and organised the window display"], ["Batia a meta de vendas todo mês", "Hit the sales target every month"],
     ["Reduzi o tempo de espera em 20%", "Reduced waiting time by 20%"], ["Gerenciei redes sociais da empresa com 10 mil seguidores", "Managed social media of the company with 10,000 followers"]];
@@ -254,7 +254,12 @@ test("rascunho em inglês dos bullets em português: só tradução, nada novo, 
   const ana = { personal: { name: "Ana" }, experience: [{ role: "Barista", company: "Starbucks", start: "2021", end: "2023", bullets: ["Preparava cerca de 250 bebidas por turno", "Served 50 tables"] }] };
   const d = draftEnglishBullets(ana);
   assert.equal(d.length, 1); assert.equal(d[0].path, "experience.0.bullets.0");
-  assert.equal(heuristicTailor(ana, null).experience[0].bullets.some((b) => /250/.test(b)), false, "sem aceitar, não entra");
+  // Todas as palavras conhecidas: entra no CV já em inglês, sem a pessoa precisar aceitar; o perfil não muda.
+  assert.ok(heuristicTailor(ana, null).experience[0].bullets.includes("Prepared around 250 drinks per shift"), "tradução certeira entra sozinha");
+  assert.equal(ana.experience[0].bullets[0], "Preparava cerca de 250 bebidas por turno");
+  // Com palavra sem tradução, fica fora (nada de chute no CV).
+  const odd2 = { ...ana, experience: [{ ...ana.experience[0], bullets: ["Fiz um vitrinismo maravilhoso na Zara", "Served 50 tables"] }] };
+  assert.ok(!heuristicTailor(odd2, null).experience[0].bullets.some((b) => /vitrinismo|Zara/.test(b)));
   const ok = applyDrafts(ana, [{ path: d[0].path, en: d[0].en }, { path: "experience.0.bullets.1", en: "Atendia mesas" }, { path: "experience.0.bullets.0", en: "[x]" }]);
   assert.equal(ok.experience[0].bullets[0], "Prepared around 250 drinks per shift");
   assert.equal(ok.experience[0].bullets[1], "Served 50 tables");

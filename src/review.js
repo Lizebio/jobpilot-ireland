@@ -436,7 +436,8 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
     // Bloqueia o que está no CV de fato; português que ficou fora do CV é só aviso.
     if (review.findings.some((f) => f.id === "ats.roles" && f.severity === "blocker")) B("cv_structure", review.findings.find((f) => f.id === "ats.roles" && f.severity === "blocker").title_pt + ". Corrija o perfil antes de enviar.");
     if (review.findings.some((f) => f.id === "eng.pt" || f.id === "ats.titles_en")) B("pt_text", "Há texto em português no CV.");
-    else if (cv.pt_bullets > 0) B("pt_text", `${cv.pt_bullets} ${cv.pt_bullets > 1 ? "itens de experiência estão" : "item de experiência está"} em português e ${cv.pt_bullets > 1 ? "ficaram" : "ficou"} fora do CV. Traduza no perfil antes de enviar.`);
+    // Item em português que ficou fora do CV não trava o envio: o CV que sai está todo em inglês. Só avisa.
+    else if (cv.pt_bullets > 0) W("pt_profile", `${cv.pt_bullets} ${cv.pt_bullets > 1 ? "itens de experiência em português ficaram" : "item de experiência em português ficou"} fora deste CV. Traduza no perfil para ${cv.pt_bullets > 1 ? "eles entrarem" : "ele entrar"}.`);
     else if ((cv.blockers || []).includes("pt_text")) W("pt_profile", "Parte do seu perfil está em português e ficou fora deste CV.");
     if ((cv.experience || []).length && !(cv.experience || []).some((e) => (e.bullets || []).length)) B("cv_structure", "O CV ficou sem nenhum item de experiência.");
     // CV só com nome e resumo não sai: a empresa receberia uma folha quase em branco.

@@ -4,7 +4,7 @@
 import { TERM, FAMILY_NOUN, IMPLIES, PT_TITLES, PT_DEGREES, PT_FIELDS, PT_SKILLS, LANG_PT, LEVEL_PT, VERBS, PAST_TO_PRESENT, isPortuguese } from "./lexicon.js";
 import {
   analyzeJob, indexProfile, evidenceOf, findTerms, familyOf, titleSim, yearsIn, normaliseBullet, startsWithVerb, hasNumber, hasResult,
-  fixDateText, roleSpan, estimatePages, lintText, verifyClaims, missingLicences, hashStr, lower, words, detectVisa, enRole, fixWords, normaliseText, careerYears, aiStyle,
+  fixDateText, roleSpan, estimatePages, lintText, verifyClaims, missingLicences, hashStr, lower, words, detectVisa, enRole, composeRole, draftEnglish, fixWords, normaliseText, careerYears, aiStyle,
 } from "./jobtext.js";
 export { detectVisa } from "./jobtext.js";
 import { unpackJob } from "./jobpack.js";
@@ -39,7 +39,8 @@ const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\/#]/g, "\\$&");
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const lowerFirst = (s) => (s && !/^([A-Z]{2}|I\b|I')/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 const list = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
-const article = (w) => (/^(hour|honest|heir|mba|msc|sql|seo|faq|nhs)/i.test(w) ? "an" : /^(uni|use|eu|one)/i.test(w) ? "a" : /^[aeio]/i.test(w) ? "an" : "a");
+// Sigla lida letra por letra: "an MIS Assistant", "an HR Officer", "an SEO Specialist"; "a BI Analyst".
+const article = (w) => (/^[FHLMNRSX][A-Z]{1,4}\b/.test(w) || /^(hour|honest|heir|mba|msc|sql|seo|faq|nhs)/i.test(w) ? "an" : /^(uni|use|eu|one)/i.test(w) ? "a" : /^[aeio]/i.test(w) ? "an" : "a");
 const coName = (c) => String(c || "").replace(/\s*\(([^)]*)\)\s*$/, "").trim();
 // "3fe Coffee, Grand Canal Dock" → "3fe Coffee in Grand Canal Dock" (dentro de uma frase; no cabeçalho do emprego fica como a pessoa escreveu).
 const coIn = (c) => { const [n, ...r] = coName(c).split(/,\s*/); return r.length && !/\d/.test(r.join("")) ? `${n} in ${r.join(", ")}` : coName(c); };
@@ -181,7 +182,7 @@ const langLine = (l) => (l.level ? `${l.name} (${l.level.replace(/\s*\(\s*/g, ",
 // Cargo em português: tradução conhecida; "Atendente / Barista" usa a parte em inglês.
 function roleEn(role, fam) {
   const r = String(role || "").trim();
-  if (!r || !isPortuguese(r)) return null;
+  if (!r || (!isPortuguese(r) && !composeRole(r))) return null;
   const parts = r.split(/\s*[/|,&]\s*|\s+e\s+/).map((x) => x.trim()).filter(Boolean);
   const enPart = parts.length > 1 && parts.find((x) => !isPortuguese(x) && familyOf(x));
   if (enPart) return enPart;
@@ -272,9 +273,17 @@ export function heuristicTailor(profile, job, ctx = {}) {
     const current = span.current;
     const pool = [];
     const take = (b, kind, k) => {
-      const n = normaliseBullet(normaliseText(b), { current });
+      let n = normaliseBullet(normaliseText(b), { current });
       if (!n.text) return;
-      if (isPortuguese(n.text)) { ptFound.push(`experience.${i}.${kind}.${k}`); return; }
+      if (isPortuguese(n.text)) {
+        // Item em português: entra traduzido se o tradutor conhece TODAS as palavras (sem chute, sem fato novo).
+        // Se não, fica fora deste CV, sem travar nada: o CV sai todo em inglês do mesmo jeito.
+        const d = draftEnglish(typeof b === "string" ? b : b?.text || "");
+        const n2 = d.en && d.confidence >= 1 && !d.unknown.length && !/\[/.test(d.en) ? normaliseBullet(normaliseText(d.en), { current }) : null;
+        if (!n2?.text || isPortuguese(n2.text)) { ptFound.push(`experience.${i}.${kind}.${k}`); return; }
+        changes.push({ kind: "auto_translated", from: n.text, to: n2.text, path: `experience.${i}.${kind}.${k}` });
+        n = n2;
+      }
       if (n.changed.length) changes.push({ path: `experience.${i}.${kind}.${k}`, kinds: n.changed });
       const ids = [...findTerms(n.text).keys()].filter((id) => weight.has(id));
       const frees = free.filter((f) => lower(n.text).includes(lower(f.label))).map((f) => f.id);
@@ -561,9 +570,9 @@ export function heuristicTailor(profile, job, ctx = {}) {
   return {
     ...cv,
     pt_bullets: ptFound.filter((x) => /^experience\.\d+\.bullets\./.test(x)).length,
-    // O mesmo que trava o PDF no portão (src/review.js): pontos de experiência em português (ficaram fora) ou cargo
-    // em português impresso no CV. Até a pessoa passar para inglês, a candidatura não fica "pronta" (QA-12).
-    needs_fix: ptFound.some((x) => /^experience\.\d+\.(bullets\.\d+|role)$/.test(x)),
+    // Só o que ainda sairia em português no CV: cargo sem tradução segura. Ponto em português sem tradução fica fora e
+    // não trava nada (o CV sai todo em inglês); o que dá para traduzir com certeza já entra traduzido.
+    needs_fix: ptFound.some((x) => /^experience\.\d+\.role$/.test(x)),
     // CV quase vazio (mesma regra do "cv_structure" de src/review.js): sem trabalho, curso, extras, certificados nem
     // projetos, ou empregos sem nenhum item. Também não fica "pronta" até a pessoa completar o perfil (QA-29).
     cv_empty: !["experience", "education", "additional", "certifications", "projects"].some((k) => (cv[k] || []).length)
@@ -713,7 +722,7 @@ export function letterParts(profile, job, ctx = {}) {
   const spans = exp.map((e) => roleSpan(e));
   const latestIdx = exp.length ? spans.map((s, i) => [s, i]).sort((a, b) => (b[0].b ?? -1) - (a[0].b ?? -1))[0][1] : -1;
   const roleTxt = (r) => (/[A-Z]{2}/.test(r) ? r : lower(r));
-  const roleOf = (i) => { const e = exp[i] || {}; return (isPortuguese(e.role || "") ? roleEn(e.role, A.family) : e.role) || ""; };
+  const roleOf = (i) => { const e = exp[i] || {}; return roleEn(e.role, A.family) || (isPortuguese(e.role || "") ? "" : e.role) || ""; };
   const where = `${D.team ? ` on the ${D.team} team` : ""}${co ? ` at ${co}` : ""}${D.site && !lower(co).includes(lower(D.site)) ? ` ${/\b(street|road|st)$/i.test(D.site) ? "on" : "in"} ${D.site.replace(/^avoca\s+/i, "")}` : ""}`;
   const opener = pickV([
     `I'd like to apply for the ${core} role${where}.`,
@@ -1000,6 +1009,11 @@ export function letterParts(profile, job, ctx = {}) {
 
 const wc = (s) => String(s || "").split(/\s+/).filter(Boolean).length;
 const isAre = (t) => (/s$/.test(t) && !/(ss|us|is)$/.test(t) ? "are" : "is");
+// Tira as frases em português de um trecho (mesma regra do portão: 4 palavras ou mais, ou mais de 20 letras).
+export function noPt(text) {
+  if (!text) return text;
+  return String(text).split(/(?<=[.!?])\s+/).filter((x) => !((x.length > 20 || wc(x) >= 4) && isPortuguese(x))).join(" ").trim();
+}
 export function heuristicLetter(profile, job, ctx = {}) {
   const name = profile?.personal?.name || "";
   const P = ctx.P || indexProfile(profile || {}), A = ctx.A || analyzeJob(job);
@@ -1015,8 +1029,12 @@ export function heuristicLetter(profile, job, ctx = {}) {
       p1 = [L.opener, L.intro, L.reason];
       p2 = L.detail ? [L.detail, ...L.bridge] : [...L.bridge];
     }
-    p1 = p1.filter(Boolean); p2 = p2.filter(Boolean);
-    const p3 = [], p4 = [...L.logistics];
+    // A carta vai em inglês: frase em português (cargo, item ou resposta do perfil escritos em português) fica de fora
+    // aqui mesmo, sem ninguém precisar revisar. O que sobra é só o que já está em inglês no perfil.
+    const en = (x) => noPt(x);
+    p1 = p1.map(en).filter(Boolean); p2 = p2.map(en).filter(Boolean);
+    const p3 = [], p4 = L.logistics.map(en).filter(Boolean);
+    L.close = en(L.close); L.extra = L.extra.map(en).filter(Boolean); L.langAny = en(L.langAny);
     const body = () => {
       const paras = [p1.join(" "), p2.join(" "), p3.join(" "), [p4.join(" "), L.close].filter(Boolean).join(" ")].filter(Boolean);
       return `Dear Hiring Manager,\n\n${paras.join("\n\n")}\n\nKind regards,\n${name}`;

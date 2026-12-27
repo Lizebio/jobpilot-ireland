@@ -1,7 +1,7 @@
 // Tela do StampWise: vagas salvas, candidaturas e detalhe da candidatura. Carregada sob demanda pelo app.js (screen("apps")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
+  autoFixPt, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
 } from "./app.js";
 
 // O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
@@ -122,6 +122,8 @@ async function openApplication(id) {
     const g = E.qualityGate({ profile: state.profile || {}, job: j, cv: draft.cv, letter: draft.letter?.body ? draft.letter : null });
     const b = g.blockers.filter((x) => PDF_STOP.includes(x.code));
     if (!b.some((x) => x.code === "pt_text") && hasPortuguese(cvPrinted(draft.cv))) b.unshift({ code: "pt_text", pt: "Há texto em português no CV." });
+    // Português no CV ou na carta: refaz os dois sozinho (já em inglês), sem pedir revisão.
+    if (await autoFixPt(id, j.id, b)) { toast("Tinha português no CV ou na carta: refizemos tudo em inglês, sozinhos."); openApplication(id); return []; }
     const notes = [...g.blockers, ...g.warnings].filter((x) => GATE_NOTE.includes(x.code));
     const box = $("#pdfblock"), btn = $("#cvpdf"), nb = $("#gatenote");
     if (box) box.innerHTML = b.length ? pdfBlockHtml(b) : "";

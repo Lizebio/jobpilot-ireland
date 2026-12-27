@@ -395,7 +395,7 @@ export const FAMILIES = [
   ["cs", /customer success|client success|account manag|relationship manag|technical account|outcomes architect|implementation (specialist|manager|consultant)|onboarding (specialist|manager)/i, ["support", "sales", "ops"]],
   ["support", /customer (support|service|care|experience)|support (specialist|agent|associate|representative|engineer|analyst)|contact cent|call cent|help ?desk|service desk|it support|atendimento|atendente|\bsac\b/i, ["cs", "retail", "office", "hosp_front"]],
   ["ops", /operations? (analyst|associate|specialist|coordinator|manager)|business analyst|\bprocess (improvement|analyst|excellence|owner|specialist|lead|manager)|enablement|strategy (&|and) operations/i, ["cs", "data", "office"]],
-  ["data", /data (analyst|scientist|engineer)|analytics|\bbi (analyst|developer)|reporting analyst/i, ["ops", "tech"]],
+  ["data", /data (analyst|scientist|engineer|support|specialist|officer|coordinator)|analytics|\bbi (analyst|developer|specialist)|reporting (analyst|specialist)|\bmis (analyst|assistant|specialist|executive|developer|officer|coordinator)|management information|database (analyst|administrator|developer)|analista de (dados|mis|bi)/i, ["ops", "tech"]],
   ["tech", /^(?!(?!.*\b(software|developer|devops|platform|cloud|backend|frontend|full ?stack|sre|ml|ai|data|web|mobile|security engineer|test automation|qa)\b).*\b(mechanical|electrical|civil|structural|geotechnical|hardware|fpga|asic|cpu|commissioning|field service|fire|validation|manufacturing|building services|roads|wastewater|transmission|rail|process|chemical|biomedical|hvac|mep|piping|instrumentation)\b).*(software|developer|engineer(?!.*(sales|solutions))|devops|\bsre\b|\bqa\b|tester|testing|frontend|backend|full ?stack|programador|desenvolvedor)/i, ["data"]],
   ["sales", /sales(?! assistant| advisor| associate| colleague)|account executive|business development|\bsdr\b|\bbdr\b|partnerships|solutions consultant/i, ["cs", "retail"]],
   ["retail", /sales (assistant|advisor|associate|colleague)|retail|\bstores?\b|\bshop\b|cashier|customer assistant|visual merch|stock|replenish|vendedor|caixa|loja|team member/i, ["hosp_front", "support", "logistics", "sales"]],
@@ -440,6 +440,15 @@ export const MARKET_SEED = {"updated_at":"2026-12-23","families":{"hr":{"n":23,"
 // [português (regex, sem acento obrigatório), inglês]. As frases maiores vêm antes das palavras soltas.
 export const PT_EN = [
   // Frases prontas
+  // Escritório e dados (perfil de analista escrito em português).
+  ["consultas sql avan[cç]adas", "advanced SQL queries"], ["consultas (sql|em sql|no sql)", "SQL queries"], ["consultas (no |ao |em )?banco de dados", "database queries"],
+  ["pacotes (de )?etl", "ETL packages"], ["processos (de )?etl", "ETL processes"], ["(no|em) power bi", "in Power BI"], ["(no|em) excel", "in Excel"], ["(no|em) sql server", "in SQL Server"],
+  ["(montei|montava|criei|criava|desenvolvi|desenvolvia|constru[ií]) (os |as |v[aá]rios |novos )?(dashboards|pain[eé]is)", "built dashboards"], ["dashboards|pain[eé]is", "dashboards"],
+  ["(apoiei|apoiava|ajudei|ajudava) (a|na) cria[cç][aã]o de", "helped create"], ["(apoiei|apoiava)", "supported"],
+  ["relat[oó]rios semanais", "weekly reports"], ["relat[oó]rios mensais", "monthly reports"], ["relat[oó]rios di[aá]rios", "daily reports"], ["relat[oó]rios gerenciais", "management reports"],
+  ["para a diretoria", "for senior management"], ["diretoria", "senior management"], ["para a ger[eê]ncia", "for management"], ["ger[eê]ncia", "management"],
+  ["an[aá]lises? de dados", "data analysis"], ["banco de dados", "database"], ["bancos de dados", "databases"], ["qualidade dos dados", "data quality"],
+  ["registros de hospedagem", "accommodation records"], ["hospedagem", "accommodation"], ["(automatizei|automatizava)", "automated"], ["indicadores", "KPIs"], ["avan[cç]ad[oa]s?", "advanced"], ["integra[cç](ões|oes)", "integrations"],
   // Trabalhos de entrada (cozinha, cuidado, armazém, limpeza, loja): rodada 6, frases reais de quem começa do zero.
   ["lou[cç]as? e panelas", "dishes, pots and pans"], ["panelas", "pots and pans"], ["no fechamento", "at closing time"], ["na abertura", "at opening time"],
   ["no final do turno", "at the end of the shift"], ["no final do dia", "at the end of the day"], ["no (balc[aã]o|atendimento)", "at the counter"], ["balc[aã]o", "counter"],

@@ -556,6 +556,13 @@ export function ngramOverlap(a, b, n = 8) {
 const COMMON_CAPS = new Set(("i dear kind regards hiring manager thank thanks the a an at in on of for and to with my our your as from by stamp ireland irish eu eea english portuguese " +
   "spanish french german italian dutch present january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec " +
   "monday tuesday wednesday thursday friday saturday sunday cv it hr ceo uk dublin cork galway limerick").split(" "));
+// Cargos do perfil em português e as traduções que o app pode usar no lugar deles (não contam como cargo inventado).
+function roleTranslations(profile) {
+  return (profile?.experience || []).flatMap((e) => {
+    const r = String(e.role || "").trim();
+    return [...(isPortuguese(r) ? PT_TITLES.find(([re]) => re.test(r))?.[1] || [] : []), enRole(r) || ""];
+  }).filter(Boolean).map(lower);
+}
 export function verifyClaims(output, profile, { job = null, allowNumbers = [], P = null } = {}) {
   P = P || indexProfile(profile);
   const issues = [];
@@ -593,7 +600,7 @@ export function verifyClaims(output, profile, { job = null, allowNumbers = [], P
     }
     const caps = s.match(/(?<=\S\s+)[A-Z][\w&.'-]*(\s+[A-Z][\w&.'-]*)*/g) || [];
     // Cargo em português traduzido ("Auxiliar de cozinha" → "Kitchen Assistant") e nomes do anúncio sem vírgula ("Brown Thomas, Cork" → "Brown Thomas Cork").
-    const ptRoles = (profile?.experience || []).filter((e) => isPortuguese(String(e.role || "").trim())).flatMap((e) => PT_TITLES.find(([re]) => re.test(String(e.role).trim()))?.[1] || []).map(lower).join(" | ");
+    const ptRoles = roleTranslations(profile).join(" | ");
     const jobFlat = jobText.replace(/[,()]/g, " ").replace(/\s+/g, " ");
     for (const c of caps) {
       const k = lower(c).replace(/['’](m|s|d|ll|ve|re|t)$/, "").replace(/[.'’-]+$/, "").trim();
@@ -601,17 +608,60 @@ export function verifyClaims(output, profile, { job = null, allowNumbers = [], P
       issues.push({ kind: "org", token: c.replace(/[.'’-]+$/, ""), sentence: s });
     }
     const asRole = s.match(/\bwork(?:ed)? as (?:a |an )?([A-Za-z][\w &/-]+?)(?= at\b| in\b|[,.]|$)/i);
-    const okRole = (x) => P.corpus.includes(x) || (profile?.experience || []).some((e) => { const r = String(e.role || "").trim(); return isPortuguese(r) && (PT_TITLES.find(([re]) => re.test(r))?.[1] || []).some((o) => lower(o) === x); });
+    const okRole = (x) => P.corpus.includes(x) || roleTranslations(profile).includes(x);
     if (asRole && !okRole(lower(asRole[1]).trim())) issues.push({ kind: "title", token: asRole[1], sentence: s });
   }
   return { ok: issues.length === 0, issues };
 }
 
 // Cargo em português → equivalente irlandês (o mais próximo da família da vaga). null se não conhecemos.
+// Cargo em português montado por partes: "Analista de MIS Pleno" → "Mid-Level MIS Analyst", "Assistente Administrativo" →
+// "Administrative Assistant". Só devolve se TODAS as palavras tiverem tradução conhecida; senão, null (nada de chute).
+const ROLE_HEAD = { analista: "Analyst", assistente: "Assistant", auxiliar: "Assistant", coordenador: "Coordinator", coordenadora: "Coordinator", gerente: "Manager",
+  supervisor: "Supervisor", supervisora: "Supervisor", desenvolvedor: "Developer", desenvolvedora: "Developer", programador: "Developer", programadora: "Developer",
+  engenheiro: "Engineer", engenheira: "Engineer", "técnico": "Technician", "técnica": "Technician", tecnico: "Technician", tecnica: "Technician", operador: "Operator", operadora: "Operator",
+  consultor: "Consultant", consultora: "Consultant", especialista: "Specialist", diretor: "Director", diretora: "Director", "estagiário": "Intern", "estagiária": "Intern", estagiario: "Intern", estagiaria: "Intern",
+  "líder": "Lead", lider: "Lead", agente: "Agent", representante: "Representative", designer: "Designer", cientista: "Scientist", arquiteto: "Architect", arquiteta: "Architect", professor: "Teacher", professora: "Teacher" };
+const ROLE_LEVEL = { "júnior": "Junior", junior: "Junior", jr: "Junior", pleno: "Mid-Level", "sênior": "Senior", senior: "Senior", sr: "Senior", trainee: "Trainee", chefe: "Head" };
+const ROLE_FIELD = { dados: "Data", mis: "MIS", bi: "BI", sistemas: "Systems", sistema: "Systems", ti: "IT", "informática": "IT", informatica: "IT", software: "Software", suporte: "Support",
+  "suporte técnico": "Technical Support", marketing: "Marketing", vendas: "Sales", comercial: "Sales", rh: "HR", "recursos humanos": "HR", financeiro: "Finance", "finanças": "Finance", financas: "Finance",
+  "contábil": "Accounting", contabil: "Accounting", "logística": "Logistics", logistica: "Logistics", qualidade: "Quality", projetos: "Project", projeto: "Project", compras: "Purchasing",
+  "operações": "Operations", operacoes: "Operations", atendimento: "Customer Service", "atendimento ao cliente": "Customer Service", "negócios": "Business", negocios: "Business",
+  produto: "Product", produtos: "Product", processos: "Process", "banco de dados": "Database", redes: "Network", infraestrutura: "Infrastructure", testes: "Test", qa: "QA",
+  "front-end": "Front-End", frontend: "Front-End", "back-end": "Back-End", backend: "Back-End", "full stack": "Full Stack", "full-stack": "Full Stack", web: "Web", mobile: "Mobile", dev: "Developer",
+  "relatórios": "Reporting", relatorios: "Reporting", planejamento: "Planning", estoque: "Stock", "manutenção": "Maintenance", manutencao: "Maintenance", "produção": "Production", producao: "Production",
+  "segurança": "Security", seguranca: "Security", "segurança da informação": "Information Security", "conteúdo": "Content", conteudo: "Content", "mídias sociais": "Social Media", "e-commerce": "E-commerce", ecommerce: "E-commerce" };
+const ROLE_ADJ = { administrativo: "Administrative", administrativa: "Administrative", financeiro: "Finance", financeira: "Finance", comercial: "Sales", "contábil": "Accounting", contabil: "Accounting",
+  "técnico": "Technical", "técnica": "Technical", "jurídico": "Legal", juridico: "Legal", "logístico": "Logistics", operacional: "Operations", "de dados": "Data" };
+export function composeRole(role) {
+  const r = String(role || "").trim().replace(/\s+/g, " ");
+  const lw = lower(r);
+  const head = lw.split(" ")[0];
+  if (!ROLE_HEAD[head]) return null;
+  let rest = lw.slice(head.length).trim(), level = "", adj = "", field = "";
+  // Nível no fim ou logo depois do cargo: "Analista Pleno de Dados", "Analista de Dados Sênior", "Analista Jr."
+  const lv = (t) => { const m = t.match(/(?:^|\s)(júnior|junior|jr\.?|pleno|sênior|senior|sr\.?|trainee)(?=\s|$)/); return m; };
+  const m1 = lv(rest);
+  if (m1) { level = ROLE_LEVEL[m1[1].replace(/\.$/, "")]; rest = (rest.slice(0, m1.index) + " " + rest.slice(m1.index + m1[0].length)).replace(/\s+/g, " ").trim(); }
+  const a = rest.split(" ")[0];
+  if (ROLE_ADJ[a]) { adj = ROLE_ADJ[a]; rest = rest.slice(a.length).trim(); }
+  if (rest) {
+    const f = rest.replace(/^(de|em|do|da|dos|das|no|na)\s+/, "").replace(/^(de|em|do|da|dos|das)\s+/, "").trim();
+    const parts = f.split(/\s+(?:e|&)\s+/);
+    const tr = parts.map((x) => ROLE_FIELD[x] || x.split(" ").map((w) => ROLE_FIELD[w] || (/^[A-Z0-9]{2,5}$/.test(role.split(/\s+/).find((o) => lower(o) === w) || "") ? w.toUpperCase() : null)).reduce((acc, w) => (acc === null || w === null ? null : `${acc} ${w}`.trim()), ""));
+    if (tr.some((x) => !x)) return null;
+    field = tr.join(" & ");
+  }
+  return [level, adj, field, ROLE_HEAD[head]].filter(Boolean).join(" ").replace(/\b(\w+) \1\b/g, "$1");
+}
 export function enRole(role, fam = null) {
   const r = String(role || "").trim();
-  if (!r || !isPortuguese(r)) return null;
+  if (!r) return null;
+  if (!isPortuguese(r) && !ROLE_HEAD[lower(r).split(/\s+/)[0]]) return null;
+  const composed = composeRole(r);
   const opts = PT_TITLES.find(([re]) => re.test(r))?.[1];
+  // Tradução por partes guarda a área ("Analista de Dados" → "Data Analyst"); a lista só ganha quando sabe mais ("Auxiliar de Cozinha").
+  if (composed && (!opts || composed.split(" ").length > Math.min(...opts.map((o) => o.split(" ").length)))) return composed;
   if (!opts) return null;
   return fam ? [...opts].sort((a, b) => titleSim(fam, familyOf(b)) - titleSim(fam, familyOf(a)))[0] : opts[0];
 }
@@ -655,7 +705,7 @@ export function buildMarket(jobs, { top = 30 } = {}) {
 // Puro e determinístico: troca palavra por palavra pelo PT_EN. Números, nomes próprios e termos já em inglês ficam como estão.
 // O que não conhece volta entre colchetes ("[vitrinista]") para a pessoa completar. Nunca entra no CV sem a pessoa aceitar.
 const PT_EN_RE = PT_EN.map(([pt, en]) => [new RegExp(`^(?:${pt})(?=$|[\\s,.;:!?)])`, "i"), en]);
-const KEEP_EN = new Set(["espresso", "cappuccino", "latte", "art", "delivery", "check-in", "check-out", "online", "software", "marketing", "design", "e-commerce", "pizza", "sushi",
+const KEEP_EN = new Set(["dashboard", "dashboards", "kpi", "kpis", "etl", "power", "bi", "excel", "sql", "python", "crm", "erp", "sap", "espresso", "cappuccino", "latte", "art", "delivery", "check-in", "check-out", "online", "software", "marketing", "design", "e-commerce", "pizza", "sushi",
   "pub", "bar", "hotel", "hostel", "menu", "barista", "chef", "sous", "self-service", "drive-thru", "fast-food", "food", "service", "kpi", "kpis", "crm", "erp", "sap", "excel", "word", "office"]);
 const plural = (w) => (/(s|sh|ch|x)$/.test(w) ? `${w}es` : /[^aeiou]y$/.test(w) ? `${w.slice(0, -1)}ies` : /f$/.test(w) ? `${w.slice(0, -1)}ves` : w === "child" ? "children" : `${w}s`);
 export function draftEnglish(pt) {

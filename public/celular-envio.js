@@ -6,7 +6,7 @@
 //  4. quando a pessoa volta, pergunta se conseguiu enviar. "Enviada" só depois que ela confirma.
 // O progresso fica salvo (o Android às vezes fecha a aba enquanto a pessoa está no site da empresa).
 import {
-  $, LOCAL, OC, PDF_STOP, answersOf, api, applicationFiles, busy, closeModal, confetti, cvEngine, cvPrinted, empty, esc, extProfile, fail,
+  autoFixPt, $, LOCAL, OC, PDF_STOP, answersOf, api, applicationFiles, busy, closeModal, confetti, cvEngine, cvPrinted, empty, esc, extProfile, fail,
   hasPortuguese, icon, layout, local, openModal, pl, ring, safeUrl, shareP, state, termsGate, toast,
 } from "./app.js";
 
@@ -162,7 +162,10 @@ async function showOne(id) {
   const build = () => (pdfs ||= applicationFiles(a, a.cv_data, a.cover_letter || { subject: "", body: "" }).then((f) => ({
     cv: new File([fromB64(f.cv)], f.cvName, { type: "application/pdf" }), letter: new File([fromB64(f.coverPdf)], f.coverName, { type: "application/pdf" }) })));
   const ready = { cv: null, letter: null };
-  if (a.cv_data) blockers().then((b) => { showBlock(b); okCv = !b.length; return okCv ? build().then((x) => Object.assign(ready, x)) : null; }).catch(() => {});
+  if (a.cv_data) blockers().then(async (b) => {
+    // Português no CV ou na carta: refaz sozinho em inglês e abre esta vaga de novo, sem pedir revisão.
+    if (await autoFixPt(a.id, j.id, b)) { toast("Tinha português no CV ou na carta: refizemos tudo em inglês, sozinhos."); return showOne(id); }
+    showBlock(b); okCv = !b.length; return okCv ? build().then((x) => Object.assign(ready, x)) : null; }).catch(() => {});
   else if ($("#ce-cv")) $("#ce-cv").disabled = true;
   const save = async (btn, which) => {
     if (!termsGate(btn)) return;

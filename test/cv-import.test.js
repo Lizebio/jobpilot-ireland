@@ -72,7 +72,7 @@ test("CV em português com rótulos (Empresa:/Cargo:/Período:) e datas mm/aaaa"
   assert.equal(p.personal.location, "Galway");
 });
 
-test("CV gerado de um perfil em português: nada em português no CV e o portão explica o que falta", () => {
+test("CV gerado de um perfil em português: sai todo em inglês, com os itens traduzidos sozinhos, e o envio não trava", () => {
   const p = { ...heuristicImport(fx("portugues.txt")), personal: { ...heuristicImport(fx("portugues.txt")).personal, email: "ana@example.com" } };
   const job = { title: "Barista", company: "Insomnia", location: "Cork, Ireland", description: "Barista in Cork. Espresso, latte art, cash handling, customer service. Part-time." };
   const cv = heuristicTailor(p, job);
@@ -83,8 +83,12 @@ test("CV gerado de um perfil em português: nada em português no CV e o portão
   assert.ok(cv.languages.every((l) => /^(Portuguese|English|Spanish) \(/.test(l)), cv.languages.join());
   assert.ok(!/\(\s*\d{4}\s*\)\s*\(\s*\d{4}/.test(JSON.stringify(cv.education)), "ano repetido");
   const g = qualityGate({ profile: p, job, cv, letter: { body: "Dear Hiring Manager,\n\nI would like to apply.\n\nKind regards,\nAna Souza" } });
-  assert.equal(g.ok, false);
-  assert.ok(g.blockers.some((b) => b.code === "pt_text" && /itens de experiência/.test(b.pt)), JSON.stringify(g.blockers));
+  // Itens com tradução certeira entram já em inglês; o perfil continua como a pessoa escreveu.
+  assert.ok(cv.experience[0].bullets.includes("Served up to 200 customers a day at the till"), JSON.stringify(cv.experience));
+  assert.ok(cv.changes.some((c) => c.kind === "auto_translated"));
+  assert.match(p.experience[0].bullets.join(" "), /Atendia até 200 clientes/);
+  // Português no CV não trava o envio: nada sobra em português, só um aviso.
+  assert.ok(!g.blockers.some((b) => b.code === "pt_text"), JSON.stringify(g.blockers));
 });
 
 test("revisão e portão bloqueiam emprego sem cargo/empresa e item com cabeçalho colado", () => {
