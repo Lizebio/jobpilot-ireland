@@ -6,6 +6,7 @@ import {
   fixDateText, estimatePages, yearsIn, lintText, verifyClaims, findTerms, lower, words, aiStyle, humanise,
 } from "./jobtext.js";
 import { heuristicTailor, heuristicMatch, heuristicImport } from "./heuristic.js";
+export { letterEnglishOnly, cvEnglishOnly } from "./heuristic.js";
 export { lintText, verifyClaims, estimatePages, draftEnglish, draftEnglishBullets, applyDrafts } from "./jobtext.js";
 
 export const CATEGORIES = [

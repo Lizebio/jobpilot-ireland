@@ -34,6 +34,11 @@ try {
   R.check(Boolean(await pg.$("#ocsend")), "a candidatura mostra “Enviar em 1 clique”", "envio");
   if (process.env.M_SHOTS) await pg.waitForTimeout(1200), await pg.screenshot({ path: `${process.env.M_SHOTS}/envio-direto.png` });
   await pg.fill('[data-cv="summary"]', "Customer care specialist edited by me just before sending."); await pg.dispatchEvent('[data-cv="summary"]', "input");
+  // O caso do print (28/12): a carta tem português. O mesmo toque corrige e envia, sem pedir revisão.
+  await pg.click('#modal-body .tabs button[data-t="letter"]'); await pg.waitForSelector('[data-l="body"]');
+  const lb = await pg.inputValue('[data-l="body"]');
+  await pg.fill('[data-l="body"]', lb.replace("\n\nKind regards,", " Tenho muita experiência com atendimento ao cliente e gosto de trabalhar em equipe.\n\nKind regards,"));
+  await pg.dispatchEvent('[data-l="body"]', "input");
   await pg.click("#ocsend");
   await pg.waitForFunction(() => window.__toasts.some((t) => /Na fila de envio/.test(t.text)), null, { timeout: 20000 }).catch(() => {});
   const toasts = await pg.evaluate(() => window.__toasts.map((t) => t.text));
@@ -43,6 +48,7 @@ try {
   R.check(Boolean(item) && /^gh:toast:8464994$/.test(item.key), `a extensão recebeu a vaga certa (${item?.key || "nada"})`, "envio");
   const a = await call(pg, `/api/applications/${id}`);
   R.check(/edited by me just before sending/.test(a.cv_data.summary), "o que foi editado na tela foi guardado antes de enviar", "envio");
+  R.check(!/Tenho muita|atendimento/.test(a.cover_letter.body) && /^Dear Hiring Manager/.test(a.cover_letter.body) && /Kind regards,/.test(a.cover_letter.body), "a frase em português saiu da carta sozinha; o resto ficou", "envio");
   R.check(!B.errs.length, `sem erro na página${B.errs.length ? ": " + B.errs.join(" | ") : ""}`, "envio");
 } catch (e) {
   R.check(false, `falhou: ${e.stack || e}`, "envio");
@@ -51,10 +57,32 @@ try {
 const C = await openBrowser({});
 try {
   const pg = await C.page();
-  await setup(pg);
+  const cid = await setup(pg);
   R.section("B. Sem a extensão");
   const box = (await pg.textContent(".ocbox").catch(() => "")) || "";
   R.check(/sai em 1 clique/.test(box) && Boolean(await pg.$('.ocbox a[href="#/help"]')) && !(await pg.$("#ocsend")), "diz que a vaga sai em 1 clique e leva para instalar a extensão", "envio");
+  R.section("C. Português na carta: um botão corrige tudo");
+  const addPt = async () => {
+    await pg.click('#modal-body .tabs button[data-t="letter"]'); await pg.waitForSelector('[data-l="body"]');
+    const v = await pg.inputValue('[data-l="body"]');
+    await pg.fill('[data-l="body"]', v.replace("\n\nKind regards,", " Tenho muita experiência com atendimento ao cliente e gosto de trabalhar em equipe.\n\nKind regards,"));
+    await pg.dispatchEvent('[data-l="body"]', "input"); await pg.click("#saveapp");
+  };
+  await addPt(); // 1ª vez: corrige sozinho ao conferir
+  await pg.waitForFunction(() => window.__toasts.some((t) => /refizemos|corrig/i.test(t.text)), null, { timeout: 15000 }).catch(() => {});
+  await pg.waitForSelector("#modal-body .tabs", { timeout: 10000 });
+  const auto = await call(pg, `/api/applications/${cid}`);
+  R.check(!/Tenho muita/.test(auto.cover_letter.body), "ao salvar com português, a carta é corrigida sozinha", "envio");
+  await pg.waitForTimeout(500); await addPt(); // 2ª vez na mesma sessão: aparece o botão único
+  await pg.waitForSelector("#pdfblock [data-fixall]", { timeout: 10000 }).catch(() => {});
+  const blk = (await pg.textContent("#pdfblock").catch(() => "")) || "";
+  R.check(Boolean(await pg.$("#pdfblock [data-fixall]")) && !(await pg.$("#pdfblock [data-ptdraft]")) && /Corrigir tudo/.test(blk), `um botão só: “Corrigir tudo” (${blk.trim().slice(0, 80)})`, "envio");
+  await pg.click("#pdfblock [data-fixall]");
+  await pg.waitForFunction(() => window.__toasts.some((t) => /Pronto: CV e carta em inglês/.test(t.text)), null, { timeout: 15000 }).catch(() => {});
+  const fixed = await call(pg, `/api/applications/${cid}`);
+  R.check(!/Tenho muita|atendimento/.test(fixed.cover_letter.body) && /Kind regards,/.test(fixed.cover_letter.body), "um toque e a carta fica toda em inglês", "envio");
+  await pg.waitForSelector("#modal-body .tabs", { timeout: 10000 }); await pg.waitForTimeout(800);
+  R.check(!(await pg.$("#pdfblock [data-fixall]")) && !(await pg.isDisabled("#cvpdf")), "sem aviso e com o PDF liberado", "envio");
   R.check(!C.errs.length, `sem erro na página${C.errs.length ? ": " + C.errs.join(" | ") : ""}`, "envio");
 } catch (e) {
   R.check(false, `falhou: ${e.stack || e}`, "envio");

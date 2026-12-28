@@ -568,7 +568,7 @@ export function heuristicTailor(profile, job, ctx = {}) {
   const check = verifyClaims(cv, p, { job, allowNumbers: allow, P });
   if (!check.ok) blockers.add("claims");
   return {
-    ...cv,
+    ...cvEnglishOnly(cv),
     pt_bullets: ptFound.filter((x) => /^experience\.\d+\.bullets\./.test(x)).length,
     // Só o que ainda sairia em português no CV: cargo sem tradução segura. Ponto em português sem tradução fica fora e
     // não trava nada (o CV sai todo em inglês); o que dá para traduzir com certeza já entra traduzido.
@@ -1010,6 +1010,35 @@ export function letterParts(profile, job, ctx = {}) {
 const wc = (s) => String(s || "").split(/\s+/).filter(Boolean).length;
 const isAre = (t) => (/s$/.test(t) && !/(ss|us|is)$/.test(t) ? "are" : "is");
 // Tira as frases em português de um trecho (mesma regra do portão: 4 palavras ou mais, ou mais de 20 letras).
+// Palavras que nunca aparecem em uma carta ou CV em inglês (as mesmas do aviso do app, public/app.js › PT_WORDS).
+const PT_HINT = /(^|[^\p{L}])(não|você|experiência|trabalho|atendimento|empresa|equipe|também|clientes|vendas|responsável|através|além)(?![\p{L}])/iu;
+// Frase que a checagem (src/review.js › qualityGate e src/jobtext.js › lintText) marcaria como português.
+const ptSentence = (x) => ((x.length > 20 || wc(x) >= 4) && isPortuguese(x)) || PT_HINT.test(x);
+// Última passada na carta pronta: tira toda frase em português com a mesma regra da checagem, para a carta gerada
+// nunca travar o envio. Saudação, despedida e nome ficam como estão.
+export function letterEnglishOnly(body) {
+  const lines = String(body || "").split("\n");
+  return lines.map((ln, i) => {
+    if (!ln.trim() || i === 0 || /^(kind regards|best regards|yours sincerely|regards),?$/i.test(ln.trim()) || i === lines.length - 1) return ln;
+    return ln.split(/(?<=[.!?])\s+/).filter((x) => !ptSentence(x)).join(" ");
+  }).join("\n").replace(/\n{3,}/g, "\n\n");
+}
+// O mesmo no CV de uma vaga: cargo traduzido quando dá, e o que continua em português sai do CV (o perfil não muda).
+export function cvEnglishOnly(cv) {
+  if (!cv) return cv;
+  const c = structuredClone(cv);
+  const pt = (x) => Boolean(x) && (isPortuguese(String(x)) || PT_HINT.test(String(x)));
+  const keep = (arr) => (arr || []).filter((x) => !pt(typeof x === "string" ? x : x?.text ?? x?.name ?? ""));
+  if (c.summary) c.summary = String(c.summary).split(/(?<=[.!?])\s+/).filter((x) => !ptSentence(x)).join(" ").trim();
+  if (pt(c.headline)) c.headline = "";
+  c.experience = (c.experience || []).map((e) => ({ ...e, role: pt(e.role) ? roleEn(e.role) || e.role : e.role, bullets: keep(e.bullets) }));
+  if (c.skills) c.skills = keep(c.skills);
+  if (c.certifications) c.certifications = keep(c.certifications);
+  if (c.additional) c.additional = keep(c.additional);
+  if (c.projects) c.projects = c.projects.map((x) => (pt(x?.description) ? { ...x, description: "" } : x));
+  if (c.education) c.education = c.education.map((e) => (pt(e?.degree) ? { ...e, degree: degreeEn(e.degree) || "" } : e));
+  return c;
+}
 export function noPt(text) {
   if (!text) return text;
   return String(text).split(/(?<=[.!?])\s+/).filter((x) => !((x.length > 20 || wc(x) >= 4) && isPortuguese(x))).join(" ").trim();
@@ -1037,7 +1066,7 @@ export function heuristicLetter(profile, job, ctx = {}) {
     L.close = en(L.close); L.extra = L.extra.map(en).filter(Boolean); L.langAny = en(L.langAny);
     const body = () => {
       const paras = [p1.join(" "), p2.join(" "), p3.join(" "), [p4.join(" "), L.close].filter(Boolean).join(" ")].filter(Boolean);
-      return `Dear Hiring Manager,\n\n${paras.join("\n\n")}\n\nKind regards,\n${name}`;
+      return letterEnglishOnly(`Dear Hiring Manager,\n\n${paras.join("\n\n")}\n\nKind regards,\n${name}`);
     };
     // Entre 150 e 220 palavras: acrescenta contexto real se faltar; corta o que é opcional se sobrar.
     for (const x of L.extra) if (wc(body()) < 160) p3.push(x);

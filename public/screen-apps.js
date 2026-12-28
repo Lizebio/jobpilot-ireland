@@ -1,7 +1,7 @@
 // Tela do StampWise: vagas salvas, candidaturas e detalhe da candidatura. Carregada sob demanda pelo app.js (screen("apps")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  autoFixPt, oneClick, sendApp, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
+  autoFixPt, fixAllPt, oneClick, sendApp, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
 } from "./app.js";
 
 // O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
@@ -13,8 +13,9 @@ const BOARD = [
 ];
 const fmtDate = (d) => (d ? toDate(d).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const GATE_NOTE = ["off_field", "seniority", "english_level", "letter_short", "years", "pt_profile"];
-const pdfBlockHtml = (b) => `<div class="callout warn" role="alert">${icon("alert")}<div><b>O PDF fica bloqueado até corrigir o CV.</b> ${b.map((x) => esc(x.pt)).join(" ")}${b.some((x) => x.code === "pt_text") ? " A vaga é em inglês: o CV precisa estar todo em inglês e só com o que está no seu perfil." : ""}
-  <div class="mt-8">${b.some((x) => x.code === "pt_text") ? `<button type="button" class="btn sm primary" data-ptdraft>${icon("edit")} Ver rascunho em inglês</button> ` : ""}<button type="button" class="btn sm" data-fixcv>${icon("edit")} Corrigir no CV desta vaga</button> <a class="btn sm ghost" href="#/profile">Ajustar o perfil</a></div></div></div>`;
+// Português: um botão só, que corrige tudo (e envia, quando a vaga sai em 1 clique). Fora isso, CV quase vazio: perfil.
+const pdfBlockHtml = (b, send = false) => { const pt = b.some((x) => x.code === "pt_text"); return `<div class="callout warn" role="alert">${icon("alert")}<div><b>${pt ? "Tem português no CV ou na carta." : "O PDF fica bloqueado até corrigir o CV."}</b> ${pt ? "A gente corrige sozinho: traduz o que dá com certeza e tira o resto. Seu perfil não muda." : b.map((x) => esc(x.pt)).join(" ")}
+  <div class="mt-8">${pt ? `<button type="button" class="btn primary" data-fixall>${icon("sparkle")} ${send ? "Corrigir tudo e enviar" : "Corrigir tudo"}</button>` : `<button type="button" class="btn sm" data-fixcv>${icon("edit")} Corrigir no CV desta vaga</button>`} <a class="btn sm ghost" href="#/profile">Ajustar o perfil</a></div></div></div>`; };
 async function viewJobs(kind = "job") {
   markSeen();
   const [jobs] = await Promise.all([api(`/api/jobs?kind=${kind}`), rankReady()]);
@@ -96,6 +97,7 @@ async function openApplication(id) {
   // Vaga de envio em 1 clique, ainda não enviada: o botão fica aqui mesmo, sem voltar ao Turbo nem à lista.
   // No computador com a extensão, envia; sem a extensão, leva para instalar. No celular vale o "Candidatar pelo celular".
   const oc = !isF && L && !a.applied_at && ["draft", "ready"].includes(a.status) && oneClick(j) && !MOBILE;
+  const canSend = Boolean(oc && EXT.on && EXT.queue);
   const ocBox = !oc || emailed || a.send?.ok ? "" : EXT.on && EXT.queue
     ? `<div class="callout gold sendbox ocbox">${icon("bolt")}<div><b>Esta vaga sai em 1 clique.</b> O StampWise preenche o formulário da ${esc(j.company || "empresa")} com o seu perfil, anexa este CV e esta carta e envia. Você acompanha em Envios.
         <div class="mt-10"><button class="btn gold lg" id="ocsend">${icon("bolt")} Enviar em 1 clique</button></div></div></div>`
@@ -106,7 +108,7 @@ async function openApplication(id) {
       ${a.applied_at ? `<span class="tag ok">${icon("check")} enviada ${ago(a.applied_at)}</span>` : ""}</div>
     ${a.applied_at && !["hired", "withdrawn"].includes(a.status) ? `<div class="resp-quick"><span class="tiny muted">A empresa respondeu?</span>${[["rejected", "Não passei", "x"], ["screening", "Entraram em contato", "mail"], ["interview", "Entrevista", "calendar"], ["offer", "Oferta", "star"], ["hired", "Contratado!", "check"]].filter(([k]) => k !== a.status).map(([k, l, ic]) => `<button class="btn sm ${k === "hired" ? "gold" : "ghost"}" data-resp="${k}">${icon(ic)} ${l}</button>`).join("")}</div>` : ""}
   ${sendBox}${ocBox}
-  <div id="pdfblock">${ptCv ? pdfBlockHtml([{ code: "pt_text", pt: "Há texto em português no CV." }]) : ""}</div><div id="gatenote"></div>
+  <div id="pdfblock">${ptCv ? pdfBlockHtml([{ code: "pt_text", pt: "Há texto em português no CV." }], canSend) : ""}</div><div id="gatenote"></div>
   ${tracked ? `<div class="callout mt-16">${icon("bulb")}<div>Candidatura registrada para acompanhar. Quer um CV e uma carta sob medida para ela também?<div class="mt-10"><button class="btn primary sm" id="prepnow">${icon("sparkle")} Criar CV + carta</button></div></div></div>`
     : `<div class="howto">
       ${isF ? step(1, "Copie a proposta", `<button class="btn sm" id="copyl">${icon("copy")} Copiar</button>`)
@@ -134,7 +136,7 @@ async function openApplication(id) {
     if (await autoFixPt(id, j.id, b)) { toast("Tinha português no CV ou na carta: refizemos tudo em inglês, sozinhos."); openApplication(id); return []; }
     const notes = [...g.blockers, ...g.warnings].filter((x) => GATE_NOTE.includes(x.code));
     const box = $("#pdfblock"), btn = $("#cvpdf"), nb = $("#gatenote");
-    if (box) box.innerHTML = b.length ? pdfBlockHtml(b) : "";
+    if (box) box.innerHTML = b.length ? pdfBlockHtml(b, canSend) : "";
     if (nb) nb.innerHTML = notes.length ? `<div class="callout gold">${icon("bulb")}<div><b>Antes de enviar, saiba:</b> ${notes.map((x) => esc(x.pt)).join(" ")}${notes.some((x) => x.code === "off_field") ? " Por isso esta vaga não entra no envio automático, a não ser que você marque “Enviar mesmo assim” no Turbo." : ""}</div></div>` : "";
     if (btn && b.length && btn.tagName === "A") btn.outerHTML = `<button class="btn sm" id="cvpdf" disabled>${icon("file")} Baixar PDF</button>`;
     else if (btn) btn.disabled = b.length > 0;
@@ -221,11 +223,16 @@ async function openApplication(id) {
     if (t.id === "notes") draft.notes = t.value;
   });
   const save = (extra = {}) => api(`/api/applications/${id}`, { method: "PATCH", body: { notes: draft.notes, ...(L ? { cover_letter: draft.letter } : {}), ...(draft.cv ? { cv_data: draft.cv } : {}), ...extra } });
-  // 1 clique daqui: guarda o que foi editado, confere (português, perfil, formulário) e põe na fila da extensão.
-  if ($("#ocsend")) $("#ocsend").onclick = (e) => termsGate(e.currentTarget) && busy(e.currentTarget, async () => {
+  // 1 clique daqui: guarda o que foi editado, corrige o português sozinho se tiver, confere e põe na fila da extensão.
+  const fixAndSend = (el) => termsGate(el) && busy(el, async () => {
     await save();
+    const ok = await fixAllPt(id);
+    if (!ok) { toast("Não deu para tirar todo o português sozinho. Veja o CV desta vaga.", true); return openApplication(id); }
+    if (!canSend) { toast("Pronto: CV e carta em inglês."); return openApplication(id); }
     await sendApp(await api(`/api/applications/${id}`), { allowOff: true });
   });
+  if ($("#ocsend")) $("#ocsend").onclick = (e) => fixAndSend(e.currentTarget);
+  $("#pdfblock").onclick = (e) => { const b = e.target.closest("[data-fixall]"); if (b) fixAndSend(b); };
   $("#saveapp").onclick = (e) => busy(e.target, async () => { await save(); toast("Salvo."); pdfCheck().catch(() => {}); });
   const setStatus = async (st) => {
     try {
