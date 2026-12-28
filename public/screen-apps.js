@@ -1,7 +1,7 @@
 // Tela do StampWise: vagas salvas, candidaturas e detalhe da candidatura. Carregada sob demanda pelo app.js (screen("apps")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  autoFixPt, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
+  autoFixPt, oneClick, sendApp, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
 } from "./app.js";
 
 // O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
@@ -93,11 +93,19 @@ async function openApplication(id) {
     : a.send?.ok ? `<div class="callout gold sendbox">${icon("mail")}<div><b>Esta vaga aceita candidatura por e-mail.</b> A gente envia por você para <b>${esc(a.send.to)}</b>: carta no corpo e CV em PDF anexado, com respostas direto no seu e-mail.
         <div class="mt-10"><button class="btn primary" id="sendnow">${icon("mail")} Enviar agora</button></div></div></div>`
     : a.send && ["profile", "cap", "dup", "bademail"].includes(a.send.code) && !a.applied_at ? `<div class="callout sendbox">${icon("bulb")}<div>${esc(a.send.reason)}${a.send.code === "profile" ? ` <a href="#/profile">Abrir perfil</a>` : ""}</div></div>` : "";
+  // Vaga de envio em 1 clique, ainda não enviada: o botão fica aqui mesmo, sem voltar ao Turbo nem à lista.
+  // No computador com a extensão, envia; sem a extensão, leva para instalar. No celular vale o "Candidatar pelo celular".
+  const oc = !isF && L && !a.applied_at && ["draft", "ready"].includes(a.status) && oneClick(j) && !MOBILE;
+  const ocBox = !oc || emailed || a.send?.ok ? "" : EXT.on && EXT.queue
+    ? `<div class="callout gold sendbox ocbox">${icon("bolt")}<div><b>Esta vaga sai em 1 clique.</b> O StampWise preenche o formulário da ${esc(j.company || "empresa")} com o seu perfil, anexa este CV e esta carta e envia. Você acompanha em Envios.
+        <div class="mt-10"><button class="btn gold lg" id="ocsend">${icon("bolt")} Enviar em 1 clique</button></div></div></div>`
+    : `<div class="callout gold sendbox ocbox">${icon("bolt")}<div><b>Esta vaga sai em 1 clique com a extensão do StampWise.</b> ${EXT.on ? "Atualize a extensão para a versão nova e o botão de enviar aparece aqui." : "Instale a extensão no Chrome (2 minutos) e o botão de enviar aparece aqui."}
+        <div class="mt-10"><a class="btn primary" href="#/help">${icon("download")} ${EXT.on ? "Atualizar a extensão" : "Instalar a extensão"}</a></div></div></div>`;
   openModal(`<div class="mhead">${ring(j.match_score, 58)}<div class="flex-1 minw-0"><h2>${esc(j.title)}</h2><p class="muted mx-0 mt-4 mb-0">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</p></div></div>
     <div class="row mt-14"><label class="check fw-600">Situação:</label><select id="st" class="w-auto px-12 py-7">${a.status === "draft" ? `<option value="draft" selected>${a.cv_data?.needs_fix || a.cv_data?.cv_empty ? "CV precisa de você" : STATUS.draft}</option>` : ""}${Object.entries(STATUS).filter(([k]) => k !== "draft").map(([k, l]) => `<option value="${k}" ${a.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       ${a.applied_at ? `<span class="tag ok">${icon("check")} enviada ${ago(a.applied_at)}</span>` : ""}</div>
     ${a.applied_at && !["hired", "withdrawn"].includes(a.status) ? `<div class="resp-quick"><span class="tiny muted">A empresa respondeu?</span>${[["rejected", "Não passei", "x"], ["screening", "Entraram em contato", "mail"], ["interview", "Entrevista", "calendar"], ["offer", "Oferta", "star"], ["hired", "Contratado!", "check"]].filter(([k]) => k !== a.status).map(([k, l, ic]) => `<button class="btn sm ${k === "hired" ? "gold" : "ghost"}" data-resp="${k}">${icon(ic)} ${l}</button>`).join("")}</div>` : ""}
-  ${sendBox}
+  ${sendBox}${ocBox}
   <div id="pdfblock">${ptCv ? pdfBlockHtml([{ code: "pt_text", pt: "Há texto em português no CV." }]) : ""}</div><div id="gatenote"></div>
   ${tracked ? `<div class="callout mt-16">${icon("bulb")}<div>Candidatura registrada para acompanhar. Quer um CV e uma carta sob medida para ela também?<div class="mt-10"><button class="btn primary sm" id="prepnow">${icon("sparkle")} Criar CV + carta</button></div></div></div>`
     : `<div class="howto">
@@ -105,7 +113,7 @@ async function openApplication(id) {
         : step(1, "Baixe o CV em PDF", `<div class="row gap-6">${ptCv ? `<button class="btn sm" id="cvpdf" disabled>${icon("file")} Baixar PDF</button>` : LOCAL ? `<button class="btn sm" id="cvpdf">${icon("file")} Baixar PDF</button>` : `<a class="btn sm" id="cvpdf" href="/cv/${a.id}.pdf?dl=1" download>${icon("file")} Baixar PDF</a>`}<a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank" aria-label="Ver o CV (abre em outra aba)">Ver CV</a></div>`)}
       ${isF ? step(2, "Abra o projeto", safeUrl(j.url) ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir</a>` : `<span class="tiny muted">Na plataforma onde você viu</span>`)
         : step(2, "Copie a carta", `<div class="row gap-6"><button class="btn sm" id="copyl">${icon("copy")} Copiar</button><a class="btn sm ghost" href="${docUrl(a.id, "letter")}" target="_blank" aria-label="Carta em PDF (abre em outra aba)">Carta em PDF</a></div>`)}
-      ${step(3, a.send?.ok || emailed ? "Ou envie você mesmo" : "Envie no site da vaga", MOBILE && !EXT.on && !isF && !a.applied_at && ["draft", "ready"].includes(a.status) && (safeUrl(j.url) || mailto) ? `<div class="row gap-6"><a class="btn sm primary" id="celgo" href="#/turbo/celular/${a.id}">${icon("send")} Candidatar pelo celular</a>${safeUrl(j.url) ? `<a class="btn sm ghost" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : ""}</div><span class="tiny muted">Respostas prontas para copiar e o CV para anexar.</span>` : EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${esc(mailto)}">${icon("mail")} Enviar por e-mail</a>` : safeUrl(j.url) && !isF ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
+      ${step(3, a.send?.ok || emailed || (oc && EXT.on && EXT.queue) ? "Ou envie você mesmo" : "Envie no site da vaga", MOBILE && !EXT.on && !isF && !a.applied_at && ["draft", "ready"].includes(a.status) && (safeUrl(j.url) || mailto) ? `<div class="row gap-6"><a class="btn sm primary" id="celgo" href="#/turbo/celular/${a.id}">${icon("send")} Candidatar pelo celular</a>${safeUrl(j.url) ? `<a class="btn sm ghost" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : ""}</div><span class="tiny muted">Respostas prontas para copiar e o CV para anexar.</span>` : EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${esc(mailto)}">${icon("mail")} Enviar por e-mail</a>` : safeUrl(j.url) && !isF ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
       ${step(4, "Marque como enviada", a.applied_at ? `<span class="tag ok">${icon("check")} Feito</span>` : `<button class="btn sm primary" id="markap">${icon("check")} Marquei como enviada</button>`, Boolean(a.applied_at))}
     </div>`}
   ${a.applied_at && !isF ? `<div class="card ${a.followup_due ? "gold" : "flat"} px-16 py-14"><div class="row"><div class="flex-1 minw-200"><b>${icon("mail")} Follow-up</b><div class="small muted">${a.followup_due ? "Já passou uma semana sem resposta: é a hora certa de mandar um e-mail curto." : "Se não responderem em uma semana, mande um e-mail curto. A gente escreve para você."}</div></div>
@@ -213,6 +221,11 @@ async function openApplication(id) {
     if (t.id === "notes") draft.notes = t.value;
   });
   const save = (extra = {}) => api(`/api/applications/${id}`, { method: "PATCH", body: { notes: draft.notes, ...(L ? { cover_letter: draft.letter } : {}), ...(draft.cv ? { cv_data: draft.cv } : {}), ...extra } });
+  // 1 clique daqui: guarda o que foi editado, confere (português, perfil, formulário) e põe na fila da extensão.
+  if ($("#ocsend")) $("#ocsend").onclick = (e) => termsGate(e.currentTarget) && busy(e.currentTarget, async () => {
+    await save();
+    await sendApp(await api(`/api/applications/${id}`), { allowOff: true });
+  });
   $("#saveapp").onclick = (e) => busy(e.target, async () => { await save(); toast("Salvo."); pdfCheck().catch(() => {}); });
   const setStatus = async (st) => {
     try {
