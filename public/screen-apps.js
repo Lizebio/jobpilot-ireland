@@ -1,7 +1,7 @@
 // Tela do StampWise: vagas salvas, candidaturas e detalhe da candidatura. Carregada sob demanda pelo app.js (screen("apps")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  autoFixPt, fixAllPt, oneClick, sendApp, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
+  autoHere, autoFixPt, fixAllPt, oneClick, sendApp, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
 } from "./app.js";
 
 // O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
@@ -96,7 +96,7 @@ async function openApplication(id) {
     : a.send && ["profile", "cap", "dup", "bademail"].includes(a.send.code) && !a.applied_at ? `<div class="callout sendbox">${icon("bulb")}<div>${esc(a.send.reason)}${a.send.code === "profile" ? ` <a href="#/profile">Abrir perfil</a>` : ""}</div></div>` : "";
   // Vaga de envio em 1 clique, ainda não enviada: o botão fica aqui mesmo, sem voltar ao Turbo nem à lista.
   // No computador com a extensão, envia; sem a extensão, leva para instalar. No celular vale o "Candidatar pelo celular".
-  const oc = !isF && L && !a.applied_at && ["draft", "ready"].includes(a.status) && oneClick(j) && !MOBILE;
+  const oc = !isF && L && !a.applied_at && ["draft", "ready"].includes(a.status) && oneClick(j) && autoHere();
   const canSend = Boolean(oc && EXT.on && EXT.queue);
   const ocBox = !oc || emailed || a.send?.ok ? "" : EXT.on && EXT.queue
     ? `<div class="callout gold sendbox ocbox">${icon("bolt")}<div><b>Esta vaga sai em 1 clique.</b> O StampWise preenche o formulário da ${esc(j.company || "empresa")} com o seu perfil, anexa este CV e esta carta e envia. Você acompanha em Envios.

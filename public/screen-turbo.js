@@ -1,7 +1,7 @@
 // Tela do StampWise: Modo Turbo (escolher, preparar e enviar em lote; fila da extensão). Carregada sob demanda pelo app.js (screen("turbo")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  fixAllPt, $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAppId, qAuto, qCap, qid, qItems, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
+  autoHere, fixAllPt, $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAppId, qAuto, qCap, qid, qItems, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
 } from "./app.js";
 
 // Necessidades que não são resposta: levam a pessoa ao lugar certo do perfil.
@@ -15,7 +15,7 @@ document.addEventListener("click", (e) => { if (e.target.closest?.("[data-topc]"
 async function viewTurbo(arg) {
   if (!state.profile) state.profile = await api("/api/profile");
   // Celular (sem extensão): candidatar com as respostas prontas para copiar (public/celular-envio.js).
-  if (arg === "fila" && MOBILE) { history.replaceState(null, "", "#/turbo/celular"); arg = "celular"; }
+  if (arg === "fila" && !autoHere()) { history.replaceState(null, "", "#/turbo/celular"); arg = "celular"; }
   if (arg === "celular") return (await import("./celular-envio.js")).viewCelular(location.hash.split("/")[3]);
   await rankReady();
   layout("turbo", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} Modo Turbo</span><h1 class="mt-6">${MOBILE ? "Prepare várias de uma vez." : "Enviar várias de uma vez."}</h1>
@@ -95,7 +95,7 @@ function turboSelectDefault() {
   turbo.sel = new Set();
   for (const j of turbo.jobs) {
     const ln = laneJob(j);
-    if (!(ln.lane === "ready" || (ln.lane === "assist" && !ln.noExt && !MOBILE)) || (j.match_score || 0) < turbo.min || offField(j)) continue;
+    if (!(ln.lane === "ready" || (ln.lane === "assist" && !ln.noExt && autoHere())) || (j.match_score || 0) < turbo.min || offField(j)) continue;
     const c = companyKey(j.company);
     if ((per[c] || 0) >= 2) continue;
     per[c] = (per[c] || 0) + 1; turbo.sel.add(j.id);
@@ -104,13 +104,13 @@ function turboSelectDefault() {
 function turboPick() {
   const J = turbo.jobs.map((j) => ({ j, l: laneJob(j) }));
   const ready = J.filter((x) => x.l.lane === "ready"), needs = J.filter((x) => x.l.lane === "needs"), ext = J.filter((x) => x.l.lane === "ext"), out = J.filter((x) => ["out", "done"].includes(x.l.lane));
-  const assist = J.filter((x) => x.l.lane === "assist"), assistOff = MOBILE || assist.some((x) => x.l.noExt);
+  const assist = J.filter((x) => x.l.lane === "assist"), assistOff = !autoHere() || assist.some((x) => x.l.noExt);
   const byNeed = {};
   needs.forEach((x) => x.l.needs.forEach((k) => (byNeed[k] = (byNeed[k] || 0) + 1)));
   const ansNeeds = Object.keys(byNeed).filter((k) => !NEED_PLACE[k]);
   const perSel = (j) => [...turbo.sel].map((id) => turbo.jobs.find((x) => x.id === id)).filter((x) => companyKey(x?.company) === companyKey(j.company)).length + (turbo.perCompany?.[companyKey(j.company)] || 0);
   const row = ({ j, l }) => {
-    const on = turbo.sel.has(j.id), capped = !on && perSel(j) >= 2, noExt = l.lane === "assist" && (l.noExt || MOBILE);
+    const on = turbo.sel.has(j.id), capped = !on && perSel(j) >= 2, noExt = l.lane === "assist" && (l.noExt || !autoHere());
     return `<label class="trow ${capped || noExt ? "dim" : ""}"><input type="checkbox" data-j="${j.id}" ${on ? "checked" : ""} ${capped || noExt ? "disabled" : ""}>${ring(j.match_score, 40)}
       <span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</small></span>
       ${capped ? `<span class="tag">2 por empresa/mês</span>` : offField(j) ? `<span class="tag warn" title="Vaga de outra área. Só vai se você marcar.">outra área: marque para enviar mesmo assim</span>` : l.via === "email" ? `<span class="tag ok">${icon("mail")} por e-mail</span>` : l.lane === "assist" ? `<span class="tag">${icon("eye")} você clica Enviar</span>` : `<span class="tag ok">${icon("bolt")} formulário</span>`}</label>`;

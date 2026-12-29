@@ -1,7 +1,7 @@
 // Tela do StampWise: Ajuda e Guia Irlanda. Carregada sob demanda pelo app.js (screen("help")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, EXT, LOCAL, MOBILE, SITE, api, bindShareApp, cfg, errlog, esc, icon, layout, offline, shareAppBtn, state, toast,
+  ANDROID, FIREFOX, $, $$, EXT, LOCAL, MOBILE, SITE, api, bindShareApp, cfg, errlog, esc, icon, layout, offline, shareAppBtn, state, toast,
 } from "./app.js";
 
 // ---------- guia Irlanda ----------
@@ -27,10 +27,11 @@ async function viewHelp() {
     ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Mostra interesse e lembra o recrutador de você. O StampWise avisa a hora e escreve o texto."],
   ];
   layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 class="mt-6">Como tirar o máximo do StampWise.</h1></div></div>
-  ${MOBILE ? installCard() : ""}
+  ${androidCard()}${MOBILE ? installCard() : ""}
   <div class="card" id="extensao"><div class="row"><h3 class="m-0">${icon("sparkle")} Extensão para Chrome e Edge</h3><span class="spacer"></span>${EXT.on ? `<span class="tag ok">${icon("check")} instalada</span>` : ""}</div>
     <p class="muted">Envia as candidaturas do Modo Turbo (formulários Greenhouse e Workable) numa janela separada, com as suas respostas prontas. Em outros sites, preenche o formulário para você conferir e enviar. E captura vagas do LinkedIn, Indeed e IrishJobs.</p>
-    ${MOBILE && !EXT.on ? `<p class="callout m-0">${icon("laptop")}<span>A extensão existe só no computador (Chrome ou Edge). Abra o StampWise lá para enviar pela extensão as vagas que aceitam. No celular você busca vagas e prepara os CVs.</span></p>` : EXT.on ? `<p class="small m-0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
+    ${ANDROID && SITE.firefoxAddonUrl && !EXT.on ? `<p class="callout m-0">${icon("phone")}<span>No Android, a extensão roda no Firefox: veja “Envio em 1 clique no Android”, acima.</span></p>`
+      : MOBILE && !EXT.on ? `<p class="callout m-0">${icon("laptop")}<span>A extensão existe só no computador (Chrome ou Edge). Abra o StampWise lá para enviar pela extensão as vagas que aceitam. No celular você busca vagas e prepara os CVs.</span></p>` : EXT.on ? `<p class="small m-0">Tudo certo. Abra uma candidatura e use <b>Abrir e preencher</b> no passo 3.</p>`
       : SITE.extensionStoreUrl ? `<a class="btn primary" href="${esc(SITE.extensionStoreUrl)}" target="_blank" rel="noopener">${icon("download")} Instalar da Chrome Web Store</a>`
       : extSteps()}</div>
   ${LOCAL ? `<div class="callout warn">${icon("bulb")}<div><b>Versão gratuita do navegador.</b> Tudo roda aqui e os dados ficam só neste navegador (use “Meus dados” para fazer backup). As vagas reais e o CV em PDF funcionam aqui. Importar vaga por link, alertas e envio automático por e-mail precisam da versão com servidor.</div></div>` : ""}
@@ -66,9 +67,24 @@ function extSteps() {
 }
 // Ajuda: o app no celular (instalar, aviso de vagas novas) e relatar problema (public/offline.js, public/errlog.js).
 // iPhone e Mac: o passo a passo vem de public/persist.js (o mesmo do aviso dos 7 dias). Só na versão do navegador.
-const ANDROID = /Android/.test(navigator.userAgent);
 const isInstalled = () => globalThis.matchMedia?.("(display-mode: standalone)")?.matches || navigator.standalone === true;
 let PV = null, OFF = null; // public/persist.js e public/offline.js, carregados em viewHelp (a Ajuda pode abrir antes do app ligar o offline)
+// Android: o envio em 1 clique roda no Firefox com a extensão (addons.mozilla.org). Só aparece com o link da loja
+// configurado (site-config.js › firefoxAddonUrl): nada de prometer o que ainda não dá para instalar.
+const PLAY_FIREFOX = "https://play.google.com/store/apps/details?id=org.mozilla.firefox";
+function androidCard() {
+  if (!ANDROID || !SITE.firefoxAddonUrl) return "";
+  const addr = `${location.origin}${location.pathname}`.replace(/index\.html$/, "");
+  if (EXT.on && EXT.queue) return `<div class="card" id="android1c"><div class="row"><h3 class="m-0">${icon("bolt")} Envio em 1 clique no Android</h3><span class="spacer"></span><span class="tag ok">${icon("check")} pronto</span></div>
+    <p class="muted mb-0">A extensão está neste Firefox. Nas vagas com “envio em 1 clique”, toque em <b>Enviar em 1 clique</b>: ela abre o formulário, preenche, anexa o CV e envia. Na primeira vez em cada site, o Firefox pede para você permitir o acesso.</p></div>`;
+  const step3 = FIREFOX ? `<li>Volte aqui e recarregue a página.</li>`
+    : `<li>Abra <b>${esc(addr)}</b> no Firefox. ${LOCAL ? "Seus dados ficam neste navegador: para levar, use <b>Levar meus dados</b> abaixo e abra o arquivo no Firefox." : "Entre com a mesma conta."}</li>`;
+  return `<div class="card gold" id="android1c"><h3 class="mt-0">${icon("bolt")} Envio em 1 clique no Android</h3>
+    <p class="muted">No Android, o StampWise preenche e envia sozinho pelo <b>Firefox</b>, com a extensão. O Chrome do celular não aceita extensões.</p>
+    <ol class="small mx-0 mt-0 pl-20">${FIREFOX ? "" : `<li><a href="${PLAY_FIREFOX}" target="_blank" rel="noopener">Instale o Firefox</a> (grátis, Play Store).</li>`}
+      <li><a href="${esc(SITE.firefoxAddonUrl)}" target="_blank" rel="noopener">Adicione a extensão do StampWise</a> no Firefox e toque em <b>Adicionar</b>.</li>${step3}</ol>
+    <div class="row gap-6">${FIREFOX ? `<a class="btn primary" href="${esc(SITE.firefoxAddonUrl)}" target="_blank" rel="noopener">${icon("download")} Adicionar a extensão</a>` : `<button type="button" class="btn primary" id="ffaddr">${icon("copy")} Copiar o endereço do site</button>${LOCAL ? `<button type="button" class="btn" id="ffmove">${icon("lock")} Levar meus dados</button>` : ""}`}</div></div>`;
+}
 function installCard() {
   if (!LOCAL) return "";
   const inst = isInstalled(), p = PV?.platform?.() || {};
@@ -101,6 +117,10 @@ function redrawInstall() {
   if (el && html) { el.outerHTML = html; wireHelpExtras(); $("#notifybtn")?.focus(); }
 }
 function wireHelpExtras() {
+  const fa = $("#ffaddr");
+  if (fa) fa.onclick = async () => { const a = `${location.origin}${location.pathname}`.replace(/index\.html$/, ""); try { await navigator.clipboard.writeText(a); toast("Endereço copiado. Cole no Firefox."); } catch { toast(a); } };
+  const fm = $("#ffmove");
+  if (fm) fm.onclick = () => import("./celular-envio.js").then((m) => m.handoff({ target: "firefox" }));
   const ea = $("#extaddr");
   if (ea) ea.onclick = async () => {
     const ok = await navigator.clipboard?.writeText(ea.dataset.addr).then(() => true, () => false);

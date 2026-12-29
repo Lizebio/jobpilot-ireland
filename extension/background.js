@@ -1,6 +1,10 @@
 // Abre o StampWise com a vaga capturada, preenche/captura a aba atual quando pedido pelo botão da extensão
 // e cuida da fila de envio automático (regras em queue.js; o formulário em runner.js).
-importScripts("queue.js", "daily.js");
+// Chrome: service worker (importScripts). Firefox (computador e Android): background.scripts no manifesto já carrega
+// queue.js e daily.js antes deste arquivo.
+if (typeof importScripts === "function") importScripts("queue.js", "daily.js");
+// Firefox para Android (e Safari no iPhone) não têm janelas: a fila abre o formulário numa aba, na frente, um por vez.
+const HAS_WIN = Boolean(chrome.windows?.create);
 const Q = globalThis.SWQ, D = globalThis.SWD;
 const QUEUE_URL = /^https:\/\/(([a-z0-9-]+\.)*greenhouse\.io|apply\.workable\.com|jobs\.smartrecruiters\.com|jobs\.ashbyhq\.com)\//;
 const APP_DEFAULT = "https://lizebio.github.io/jobpilot-ireland/";
@@ -12,7 +16,7 @@ async function openApp(hash = "") {
     try {
       const t = await chrome.tabs.get(appTab);
       await chrome.tabs.update(t.id, { active: true });
-      await chrome.windows.update(t.windowId, { focused: true });
+      if (HAS_WIN) await chrome.windows.update(t.windowId, { focused: true });
       return;
     } catch { /* a aba foi fechada */ }
   }
@@ -41,6 +45,7 @@ async function withQ(fn) {
 }
 
 async function runnerWindow() {
+  if (!HAS_WIN) return null;
   const { runWin } = await chrome.storage.session.get("runWin");
   if (runWin) { try { await chrome.windows.get(runWin); return runWin; } catch { /* fechada */ } }
   return null;
@@ -49,7 +54,8 @@ async function openItem(it) {
   const focus = it.mode === "review";
   // Abre em branco, registra a aba e só então carrega o formulário: a página nunca pergunta "sou da fila?" antes do registro.
   let win = await runnerWindow(), tab;
-  if (win) tab = await chrome.tabs.create({ windowId: win, url: "about:blank", active: true });
+  if (!HAS_WIN) tab = await chrome.tabs.create({ url: "about:blank", active: true });
+  else if (win) tab = await chrome.tabs.create({ windowId: win, url: "about:blank", active: true });
   else {
     const w = await chrome.windows.create({ url: "about:blank", focused: focus, width: 1100, height: 900, type: "normal" });
     win = w.id; tab = w.tabs[0];
@@ -59,7 +65,7 @@ async function openItem(it) {
   tabs[tab.id] = it.id;
   await chrome.storage.session.set({ tabs });
   await chrome.tabs.update(tab.id, { url: it.url });
-  if (focus) await chrome.windows.update(win, { focused: true }).catch(() => {});
+  if (focus && HAS_WIN) await chrome.windows.update(win, { focused: true }).catch(() => {});
 }
 const itemOfTab = async (tabId) => ((await chrome.storage.session.get("tabs")).tabs || {})[tabId];
 async function closeTab(id) {
@@ -147,7 +153,7 @@ async function daily({ quiet = false } = {}) {
 globalThis.__swDaily = daily; // para os testes de ponta a ponta
 chrome.notifications?.onClicked.addListener((id) => { if (id === "sw-daily") { chrome.notifications.clear(id); openApp("#/hoje"); } });
 // Fechou a janela da fila = pausa (o que estava no meio é tratado como interrompido).
-chrome.windows.onRemoved.addListener(async (id) => {
+chrome.windows?.onRemoved.addListener(async (id) => {
   if (id !== (await chrome.storage.session.get("runWin")).runWin) return;
   await chrome.storage.session.remove("runWin");
   await withQ((s) => { if (s.cur) Q.report(s, s.cur, { ev: "error", why: "closed" }); s.paused = true; });
@@ -213,7 +219,7 @@ async function onApp(m) {
   if (m.type === "q-show") {
     const { tabs = {} } = await chrome.storage.session.get("tabs");
     const t = Object.entries(tabs).find(([, i]) => i === m.id)?.[0];
-    if (t) { const tb = await chrome.tabs.get(+t); await chrome.tabs.update(tb.id, { active: true }); await chrome.windows.update(tb.windowId, { focused: true }); return { ok: true }; }
+    if (t) { const tb = await chrome.tabs.get(+t); await chrome.tabs.update(tb.id, { active: true }); if (HAS_WIN) await chrome.windows.update(tb.windowId, { focused: true }); return { ok: true }; }
     const s = await load(); const it = s.items.find((x) => x.id === m.id);
     if (it) await chrome.tabs.create({ url: it.url });
     return { ok: true };

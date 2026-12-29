@@ -346,13 +346,15 @@ export function splitFeed(feed) {
 
 // ---------- E-mail de candidatura: só quando o anúncio pede o CV por e-mail ----------
 const BAD_LOCAL = /^(no-?reply|do-?not-?reply|privacy|data-?protection|dpo|gdpr|candidateprivacy|accommodations?|accessibility|disability|adjustments|reasonable|legal|compliance|security|abuse|support|help|info|press|media|marketing|sales|billing|accounts|invoices?|webmaster|postmaster|admin|ethics|whistle|speakup|complaints?|feedback|talent-?partners|agenc(y|ies)|suppliers?|vendors?|partners?)$/i;
+// Também no meio do endereço ("reasonableaccommodationsuki@", "talent.privacy@"): essas caixas não recebem candidatura.
+const BAD_ANY = /(accommodat|reasonable|adjustment|accessib|disabilit|privacy|gdpr|dataprotect|data-protect|no-?reply|noreply|whistle|complian|fraud|scam)/i;
 const ASK = /(send|email|e-mail|submit|forward|apply|applications?|cvs?|resum[eé]s?|cover letters?)[^.\n]{0,60}$/i;
-const AVOID = /(privacy|data protection|accommodation|accessibility|adjustment|disabilit|agenc|recruitment agenc|unsolicited|questions about|enquir|inquir|complain|report|fraud|scam|gdpr|personal data)[^.\n]{0,80}$/i;
+const AVOID = /(need|needs|require|requires|requiring|assistance|assist|help|support|request|adjustments?|alternative format|privacy|data protection|accommodation|accessibility|adjustment|disabilit|agenc|recruitment agenc|unsolicited|questions about|enquir|inquir|complain|report|fraud|scam|gdpr|personal data)[^.\n]{0,80}$/i;
 export function pickApplyEmail(text = "", url = "") {
   const t = String(text);
   for (const m of t.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)) {
     const email = m[0].replace(/[.,;:]+$/, ""), local = email.split("@")[0];
-    if (BAD_LOCAL.test(local)) continue;
+    if (BAD_LOCAL.test(local) || BAD_ANY.test(local)) continue;
     const before = t.slice(Math.max(0, m.index - 140), m.index);
     if (AVOID.test(before)) continue;
     if (!ASK.test(before)) continue; // só se o texto logo antes pedir o envio do CV/candidatura

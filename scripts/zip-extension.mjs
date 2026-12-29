@@ -1,6 +1,7 @@
 // Empacota a pasta extension/ num .zip (sem compressão, sem dependências) para baixar pelo site.
 // Uso: node scripts/zip-extension.mjs <arquivo.zip>   (o servidor usa zipDir direto)
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,7 +36,24 @@ export function zipDir(dir, prefix = "stampwise-extension/") {
   return Buffer.concat([...local, cd, end]);
 }
 
+// Pacote do Firefox (computador e Android, addons.mozilla.org): o manifesto na raiz do .zip, sem localhost (é a versão
+// da loja) e com host_permissions iguais aos sites dos scripts (no Firefox MV3 o acesso aos sites é pedido à pessoa).
+export function firefoxZip(dir) {
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "sw-ff-"));
+  try {
+    fs.cpSync(dir, tmp, { recursive: true });
+    const m = JSON.parse(fs.readFileSync(path.join(tmp, "manifest.json"), "utf8"));
+    const local = (u) => /^http:\/\/(localhost|127\.0\.0\.1)\//.test(u);
+    m.content_scripts = m.content_scripts.map((c) => ({ ...c, matches: c.matches.filter((u) => !local(u)) })).filter((c) => c.matches.length);
+    m.host_permissions = [...new Set(m.content_scripts.flatMap((c) => c.matches))].sort();
+    delete m.background.service_worker; // o Firefox usa background.scripts
+    fs.writeFileSync(path.join(tmp, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
+    return zipDir(tmp, "");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  if (process.argv[2] === "--firefox") { const out = process.argv[3] || "stampwise-firefox.zip"; fs.writeFileSync(out, firefoxZip(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../extension"))); console.log(`Extensão do Firefox em ${out}`); process.exit(0); }
   const out = process.argv[2] || "stampwise-extension.zip";
   fs.writeFileSync(out, zipDir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../extension")));
   console.log(`Extensão empacotada em ${out}`);

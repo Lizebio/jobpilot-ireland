@@ -39,6 +39,7 @@ done
 node scripts/prerender.mjs "$OUT" "${SITE_URL:-https://lizebio.github.io/jobpilot-ireland/}"
 # Extensão do navegador para baixar (Ajuda → Extensão).
 node scripts/zip-extension.mjs "$OUT/stampwise-extension.zip"
+node scripts/zip-extension.mjs --firefox "$OUT/stampwise-firefox.zip" # Firefox (computador e Android): o pacote para o addons.mozilla.org
 touch "$OUT/.nojekyll"
 # Service worker: versão e lista de arquivos do app para abrir sem internet (por último: depende de todos os arquivos).
 node scripts/sw-build.mjs "$OUT"

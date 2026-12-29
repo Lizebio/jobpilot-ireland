@@ -141,7 +141,7 @@ export function createHoje(ctx) {
     const nudge = (n) => `<div class="hj-nudge" data-n="${esc(n.id)}"><p><b>${esc(n.company || n.title)}</b> respondeu? <span class="muted small">Você enviou para ${esc(n.title)} há ${n.days} dias.</span></p>
       <div class="row"><button class="btn sm" data-hj="yes">Sim, responderam</button><button class="btn sm ghost" data-hj="no">Ainda não</button></div></div>`;
     // QA-M4: no celular a etiqueta diz onde acontece (o envio em 1 clique e o preenchimento são no computador, com a extensão).
-    const tag = ctx.MOBILE ? { oneclick: `${icon("bolt")} 1 clique no computador`, filled: `${icon("eye")} preenchida no computador`, needs: `${icon("bulb")} falta 1 resposta`, site: "no site da empresa" }
+    const tag = !ctx.autoHere() ? { oneclick: `${icon("bolt")} 1 clique no computador`, filled: `${icon("eye")} preenchida no computador`, needs: `${icon("bulb")} falta 1 resposta`, site: "no site da empresa" }
       : { oneclick: `${icon("bolt")} 1 clique`, filled: `${icon("eye")} preenchida para você`, needs: `${icon("bulb")} falta 1 resposta`, site: "no site da empresa" };
     const card = (x) => {
       const j = x.j, a = apps.get(j.id), can = d.pick.some((p) => p.id === j.id);
@@ -165,7 +165,7 @@ export function createHoje(ctx) {
           : `<div class="hj-list">${d.rows.slice(0, cap()).map(card).join("")}</div>${d.rows.length > cap() ? `<button type="button" class="linkbtn hj-more" data-hj="more">Ver todas (${d.rows.length})</button>` : ""}
       ${d.pick.length ? `<div class="hj-bar${picked.size ? " live" : ""}"><button class="btn sm ghost" data-hj="all">Marcar as ${d.pick.length} prontas para sair</button><span class="spacer"></span>
         <span class="hj-cost">${costTxt()}</span><button class="btn primary" data-hj="go" ${picked.size ? "" : "disabled"}>${icon("send")} ${ext ? "Preparar e enviar" : "Preparar"} as marcadas (${picked.size})</button></div>
-        <p class="tiny muted">${ext ? "Nada sai sem esse toque. As 3 primeiras de cada site você confere antes. Nas preenchidas para você, quem clica em Enviar é você." : ctx.MOBILE ? "Aqui você prepara. O envio sai do computador, no Chrome com a extensão." : `Para enviar sozinho, instale a extensão do StampWise. <a href="#/help">Como instalar</a>`}</p>` : ""}`}
+        <p class="tiny muted">${ext ? "Nada sai sem esse toque. As 3 primeiras de cada site você confere antes. Nas preenchidas para você, quem clica em Enviar é você." : !ctx.autoHere() ? "Aqui você prepara. O envio sai do computador, no Chrome com a extensão." : `Para enviar sozinho, instale a extensão do StampWise. <a href="#/help">Como instalar</a>`}</p>` : ""}`}
       ${ctx.EXT.on && ctx.EXT.daily ? `<label class="check tiny muted hj-daily"><input type="checkbox" data-hj="daily" ${H.dailyOn() ? "checked" : ""}> Resumo diário às 7h no ícone da extensão (só avisa, nunca envia)</label>` : ""}
       <div id="hj-run"></div>`;
     el.innerHTML = html();

@@ -275,7 +275,8 @@ function doneScreen(s) {
 
 // ---------- continuar no computador ----------
 // Servidor: é a mesma conta. Navegador: arquivo cifrado (public/share.js) que a pessoa manda para si mesma, mais um código.
-export async function handoff() {
+export async function handoff({ target = "pc" } = {}) {
+  const ff = target === "firefox"; // Android: do Chrome para o Firefox, no mesmo celular (lá a extensão envia em 1 clique)
   const apps = await api("/api/applications").catch(() => []);
   const n = queueIds(apps).length;
   const addr = `${location.origin}${location.pathname}`.replace(/index\.html$/, "");
@@ -287,12 +288,14 @@ export async function handoff() {
     $("#ce-addr").onclick = async () => toast((await copyText(addr)) ? "Endereço copiado." : "Não deu para copiar.");
     return;
   }
-  openModal(`<h2>${icon("laptop")} Continuar no computador</h2>${intro}
-    <p class="small muted">Os seus dados ficam só neste celular. Para levar, o StampWise cria um arquivo trancado com um código. O arquivo vai pelo seu WhatsApp ou e-mail; sem o código ninguém abre. Não passa por servidor.</p>
+  openModal(`<h2>${icon(ff ? "phone" : "laptop")} ${ff ? "Levar para o Firefox" : "Continuar no computador"}</h2>${ff ? `<p class="sub">No Firefox, com a extensão do StampWise, as vagas de formulário saem em 1 clique.</p>` : intro}
+    <p class="small muted">Os seus dados ficam só ${ff ? "neste navegador" : "neste celular"}. Para levar, o StampWise cria um arquivo trancado com um código. O arquivo vai pelo seu WhatsApp ou e-mail; sem o código ninguém abre. Não passa por servidor.</p>
     <ol class="ce-pcsteps">
       <li><b>Crie o arquivo trancado</b><div class="mt-8" id="ce-x"><button type="button" class="btn primary" id="ce-mk">${icon("lock")} Criar arquivo e código</button></div></li>
-      <li><b>Mande o arquivo para você mesmo</b> (WhatsApp “Você”, e-mail). Não mande o código junto.</li>
-      <li><b>No computador:</b> abra <b>${esc(addr)}</b> no Chrome, arraste o arquivo para a página e digite o código.</li>
+      ${ff ? `<li><b>Salve o arquivo</b> no celular (em Arquivos ou Downloads).</li>
+      <li><b>No Firefox:</b> abra <b>${esc(addr)}</b>, toque em “Já usou o StampWise e guardou uma cópia?”, escolha o arquivo e digite o código.</li>`
+      : `<li><b>Mande o arquivo para você mesmo</b> (WhatsApp “Você”, e-mail). Não mande o código junto.</li>
+      <li><b>No computador:</b> abra <b>${esc(addr)}</b> no Chrome, arraste o arquivo para a página e digite o código.</li>`}
     </ol>
     <p class="tiny muted">Se o StampWise do computador já tiver dados, eles são apagados e ficam iguais aos deste celular (ele pergunta antes).</p>
     <div class="row mt-8"><button type="button" class="btn ghost" id="ce-addr">${icon("copy")} Copiar o endereço do site</button><a class="btn ghost" href="#/help">Como instalar a extensão</a></div>`, { narrow: true, refresh: false });

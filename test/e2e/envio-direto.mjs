@@ -54,6 +54,28 @@ try {
   R.check(false, `falhou: ${e.stack || e}`, "envio");
 } finally { await B.close(); }
 
+// D. Celular Android com o Firefox e a extensão (é como o envio em 1 clique roda no celular): mesmo botão, mesma fila.
+const FF_ANDROID = "Mozilla/5.0 (Android 14; Mobile; rv:142.0) Gecko/142.0 Firefox/142.0";
+const D = await openBrowser({ extension: true, device: { viewport: { width: 412, height: 915 }, userAgent: FF_ANDROID, hasTouch: true } });
+try {
+  const sw = await extWorker(D.ctx);
+  const pg = await D.page();
+  const id = await setup(pg);
+  R.section("D. Celular Android (Firefox com a extensão)");
+  await pg.waitForSelector("#ocsend", { timeout: 10000 }).catch(() => {});
+  R.check(Boolean(await pg.$("#ocsend")), "no celular com a extensão, a candidatura também mostra “Enviar em 1 clique”", "celular");
+  if (process.env.M_SHOTS) await pg.waitForTimeout(1200), await pg.screenshot({ path: `${process.env.M_SHOTS}/envio-android.png` });
+  await pg.click("#ocsend");
+  await pg.waitForFunction(() => window.__toasts.some((t) => /Na fila de envio/.test(t.text)), null, { timeout: 20000 }).catch(() => {});
+  const toasts = await pg.evaluate(() => window.__toasts.map((t) => t.text));
+  R.check(toasts.some((t) => /Na fila de envio/.test(t)) && !toasts.some((t) => /roda no computador/.test(t)), `um toque e vai para a fila, sem mandar para o computador (${toasts.at(-1) || "sem aviso"})`, "celular");
+  const q = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
+  R.check((q?.items || []).some((x) => String(x.id).endsWith(`:${id}`)), "a extensão recebeu a vaga", "celular");
+  R.check(!D.errs.length, `sem erro na página${D.errs.length ? ": " + D.errs.join(" | ") : ""}`, "celular");
+} catch (e) {
+  R.check(false, `falhou: ${e.stack || e}`, "celular");
+} finally { await D.close(); }
+
 const C = await openBrowser({});
 try {
   const pg = await C.page();

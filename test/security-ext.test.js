@@ -58,7 +58,7 @@ test("ponte: 'forget' do app pede ao service worker para apagar tudo", async () 
 });
 
 // ---------- service worker (background.js) ----------
-function background({ store = {}, update_url } = {}) {
+function background({ store = {}, update_url, firefoxAndroid = false } = {}) {
   const local = new Map(Object.entries(store)), session = new Map();
   const area = (m) => ({
     get: async (k) => { if (k == null) return Object.fromEntries(m); const ks = Array.isArray(k) ? k : [k]; return Object.fromEntries(ks.filter((x) => m.has(x)).map((x) => [x, m.get(x)])); },
@@ -67,23 +67,29 @@ function background({ store = {}, update_url } = {}) {
   });
   const ev = () => ({ addListener() {} });
   let onMessage = null;
-  const injected = [];
+  const injected = [], tabsMade = [];
   const chrome = {
     runtime: { id: ID, getManifest: () => ({ version: "1.4.0", ...(update_url ? { update_url } : {}) }), getURL: (p) => `chrome-extension://${ID}/${p}`, onMessage: { addListener: (f) => { onMessage = f; } }, onStartup: ev(), onInstalled: ev() },
     storage: { local: area(local), session: area(session) },
     alarms: { create() {}, clear() {}, get: async () => null, onAlarm: ev() },
     notifications: { create: (...a) => a.at(-1)?.(), clear() {}, onClicked: ev() },
-    windows: { onRemoved: ev() }, tabs: { onRemoved: ev(), create: async () => ({}) },
+    windows: { onRemoved: ev() }, tabs: { onRemoved: ev(), onUpdated: ev(), create: async (o) => { tabsMade.push(o); return { id: 40 + tabsMade.length, windowId: 1 }; }, update: async (id, o) => ({ id, ...o }), get: async (id) => ({ id, windowId: 1 }) },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     scripting: { executeScript: async (o) => { injected.push(o); return [{ result: { title: "x", description: "y", done: [], files: [] } }]; } },
   };
   const ctx = { chrome, console, setTimeout, clearTimeout, crypto: globalThis.crypto, structuredClone, URL, fetch: async () => ({ ok: false }) };
   ctx.globalThis = ctx;
-  ctx.importScripts = (...fs_) => { for (const f of fs_) vm.runInContext(fs.readFileSync(`extension/${f}`, "utf8"), ctx); };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync("extension/background.js", "utf8"), ctx);
+  if (firefoxAndroid) {
+    // Firefox para Android: sem chrome.windows e sem importScripts; o manifesto (background.scripts) carrega os 3 arquivos em ordem.
+    delete chrome.windows;
+    for (const f of JSON.parse(fs.readFileSync("extension/manifest.json", "utf8")).background.scripts) vm.runInContext(fs.readFileSync(`extension/${f}`, "utf8"), ctx);
+  } else {
+    ctx.importScripts = (...fs_) => { for (const f of fs_) vm.runInContext(fs.readFileSync(`extension/${f}`, "utf8"), ctx); };
+    vm.runInContext(fs.readFileSync("extension/background.js", "utf8"), ctx);
+  }
   const ask = (m, sender) => new Promise((r) => onMessage(m, { id: ID, ...sender }, (x) => r(x === undefined ? x : JSON.parse(JSON.stringify(x))))); // objetos de outro "realm" (vm)
-  return { ask, local, injected, ctx };
+  return { ask, local, injected, ctx, tabsMade, session };
 }
 const appTab = { tab: { id: 5 }, url: APP + "#/turbo" };
 const linkedin = { tab: { id: 6 }, url: "https://www.linkedin.com/jobs/view/1" };
@@ -180,4 +186,15 @@ test("privacidade: conta o resumo diário e o que o 'esquecer' apaga (e o que fi
   const t = fs.readFileSync("public/privacy.html", "utf8");
   assert.match(t, /resumo diário/); assert.match(t, /notificação/); assert.match(t, /Fica só a lista das vagas já enviadas/);
   assert.doesNotMatch(t, /“Esquecer meu perfil”, no botão da extensão, apaga tudo/);
+});
+
+test("service worker no Firefox para Android: carrega sem janelas e a fila abre o formulário numa aba, na frente", async () => {
+  const W = background({ firefoxAndroid: true });
+  const r = await W.ask({ type: "q-add", items: [{ id: 1, key: "k1", url: "https://job-boards.greenhouse.io/acme/jobs/1", company: "Acme" }], auto: true }, appTab);
+  assert.equal(r.ok, true);
+  for (let i = 0; i < 50 && !W.tabsMade.length; i++) await new Promise((ok) => setTimeout(ok, 20));
+  assert.ok(W.tabsMade.length >= 1, "abriu uma aba para o formulário");
+  assert.equal(W.tabsMade[0].windowId, undefined, "sem janela separada (o Android não tem)");
+  assert.equal(W.tabsMade[0].active, true, "a aba fica na frente: a pessoa vê o envio");
+  assert.equal(W.session.has("runWin"), false);
 });

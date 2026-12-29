@@ -137,6 +137,10 @@ function toastLift() {
 const pl = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 // Celular/tablet: a extensão do Chrome não existe lá. O envio automático roda no computador.
 const MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const ANDROID = /Android/i.test(navigator.userAgent), FIREFOX = /Firefox\//.test(navigator.userAgent);
+// Envio automático aqui: no computador (com a extensão, ou pedindo para instalar) e no celular só quando a extensão
+// está neste navegador (Firefox para Android). MOBILE continua valendo para o layout.
+const autoHere = () => !MOBILE || Boolean(EXT.on && EXT.queue);
 // iPhone: o Safari só mostra o :active (botão que afunda, aba que reage ao dedo) se a página ouve touchstart.
 document.addEventListener("touchstart", () => {}, { passive: true });
 function fail(e) {
@@ -610,7 +614,7 @@ const profileEmpty = (p) => !p?.experience?.length && !p?.skills?.length && !p?.
 // ---------- Início "Hoje": vagas novas para você (dados e ações em hoje.js, da automação) ----------
 const skelCards = (n) => `<div class="hj-list">${Array.from({ length: n }, () => `<div class="hj-card sk" aria-hidden="true"><i class="sk-ring"></i><div><i class="sk-l"></i><i class="sk-l s"></i></div></div>`).join("")}</div>`;
 // O que hoje.js recebe (contrato em agents5/hoje-contract.md). Função para ler tudo na hora da chamada.
-const hojeCtx = () => ({ api, state, toDate, openJob, showUpgrade, prefOwner, turbo, turboScan, laneJob, offField, companyKey, turboSend, termsGate, plan, isFree, refreshMe, extQ, EXT, MOBILE, homePlaces, qCap, esc, icon, ring, pl, toast, fail, busy });
+const hojeCtx = () => ({ api, state, toDate, openJob, showUpgrade, prefOwner, turbo, turboScan, laneJob, offField, companyKey, turboSend, termsGate, plan, isFree, refreshMe, extQ, EXT, MOBILE, autoHere, homePlaces, qCap, esc, icon, ring, pl, toast, fail, busy });
 // ---------- assistente de primeiro uso ----------
 // O assistente lembra o passo em que a pessoa parou (para o painel levar de volta ao mesmo ponto).
 const wstepKey = () => `jp-wstep:${state.me?.email || ""}`;
@@ -792,7 +796,7 @@ async function frPlan(accept) {
   const p = state.profile;
   if (LOCAL) {
     try {
-      const ctx = { rawText: FR.read?.text || "", hints: FR.hints || undefined, ext: !MOBILE, answers: p.answers || {}, accept };
+      const ctx = { rawText: FR.read?.text || "", hints: FR.hints || undefined, ext: autoHere(), answers: p.answers || {}, accept };
       // No worker da busca (search.js): ler o índice de 2,5 MB e passar pelas 2.779 vagas travava a tela ~0,5 s no
       // celular barato. Sem worker (ou se ele falhar), roda aqui, como antes.
       const plan = await import("./search.js").then(async (S) => {
@@ -925,7 +929,7 @@ async function frAnswer(q, v) {
 function frActs(got) {
   const box = $("#fr-acts"); if (!box) return;
   if (got?.a?.cv_data?.needs_fix) return frFixPt(got, box);
-  const ext = EXT.on && EXT.queue && !MOBILE;
+  const ext = EXT.on && EXT.queue;
   const oc = got && oneClick(got.job);
   const p = plan(), more = Math.max(0, Math.min(5, (FR.plan.stats?.readyAfterAll || FR.plan.stats?.matched || 0) - 1));
   const cost = billing() && !state.me.pro ? ` <small>(usa ${more} de ${p.creditsLeft ?? 0} grátis)</small>` : "";
@@ -1030,18 +1034,19 @@ async function saveProfile() {
 const autoNorm = (a) => new Proxy({}, { get: (_, k) => (k === "greenhouse" ? a?.greenhouse !== false : k === "workable" ? a?.workable === true : k === "smartrecruiters" ? a?.smartrecruiters === true : k === "ashby" ? a?.ashby === true : false) });
 const autoOn = (ats) => (ats === "greenhouse" ? turbo.auto?.greenhouse !== false : ats === "workable" ? turbo.auto?.workable === true : false);
 const oneClick = (j) => { const ap = j?.apply || {}; return ap.oc === "form" && autoOn(ap.ats) && !ap.mm; };
-const canSendNow = (j) => oneClick(j) && !j.application && !MOBILE && EXT.on && EXT.queue && (j.match_score || 0) >= 60 && laneJob(j).lane === "ready";
+const canSendNow = (j) => oneClick(j) && !j.application && EXT.on && EXT.queue && (j.match_score || 0) >= 60 && laneJob(j).lane === "ready";
 const ocTag = (j) => (oneClick(j) && !j.application ? `<span class="tag oc" title="${MOBILE ? "O envio automático roda no computador, com a extensão" : "O StampWise preenche e envia o formulário por você"}">${icon("bolt")} ${MOBILE ? "1 clique no computador" : "envio em 1 clique"}</span>` : ""); // QA-M4: no celular o title não aparece
+const NO_AUTO_MSG = () => (ANDROID && SITE.firefoxAddonUrl ? "No Android, o envio automático roda no Firefox com a extensão do StampWise (veja em Ajuda). No computador, no Chrome com a extensão." : "O envio automático roda no computador, no Chrome com a extensão do StampWise.");
 const refusedText = (why) => (why === "already_sent" ? "Esta vaga já foi enviada antes." : why === "company_limit" ? "Você já tem 2 candidaturas nesta empresa no mês." : "Esta vaga já está na fila de envio.");
 async function sendOne(id) {
-  if (MOBILE) return toast("O envio automático roda no computador, no Chrome com a extensão do StampWise.");
+  if (!autoHere()) return toast(NO_AUTO_MSG());
   const a = await api(`/api/jobs/${id}/prepare`, { method: "POST" });
   await refreshMe().catch(() => {});
   return sendApp(a);
 }
 // Manda para a fila da extensão uma candidatura já preparada (Turbo, lista de vagas e o momento mágico).
 async function sendApp(a, opts = {}) {
-  if (MOBILE) return toast("O envio automático roda no computador, no Chrome com a extensão do StampWise.");
+  if (!autoHere()) return toast(NO_AUTO_MSG());
   const r = await formItem(a, opts);
   if (r.item) {
     const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
@@ -1683,5 +1688,5 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
-  autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
+  ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

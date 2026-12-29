@@ -252,3 +252,12 @@ describe("feed: Irlanda de verdade e Workable", () => {
     for (const bad of ["workable:aureol-global-connections", "workable:toloka-ai", "lever:jobgether", "workable:next-job-abroad"]) assert.ok(!seen.has(bad), bad);
   });
 });
+
+test("e-mail de candidatura: caixas de acessibilidade e privacidade nunca recebem o CV (nem no meio do endereço)", async () => {
+  const { pickApplyEmail: p } = await import("../src/feed.js");
+  assert.equal(p("If you need assistance or an accommodation during the application process, please email reasonableaccommodationsuki@example.com."), null);
+  assert.equal(p("If you require any adjustments please email jobs@acme.ie"), null, "o texto pede ajuda, não candidatura");
+  assert.equal(p("Please email us at talent.privacy@acme.com"), null);
+  assert.equal(p("Please email your CV to jobs@acme.ie"), "jobs@acme.ie");
+  assert.equal(p("Send your CV to hr@hotel.ie. For help, contact x@y.ie"), "hr@hotel.ie");
+});

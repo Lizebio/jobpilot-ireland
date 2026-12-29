@@ -1,7 +1,7 @@
 // Tela do StampWise: primeira vez (ler o CV, perguntas, tela Pronto). Carregada sob demanda pelo app.js (screen("start")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, ACCEPT, EXT, FR, KIND_PT, LOCAL, MOBILE, PLACES, PREFS, ROLE_SUGGESTIONS, VISA, YN, api, app, billing, brandLockup, busy, cvEngine, esc, firstName, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, homePlaces, icon, laneJob, loadSample, local, mark, offField, onboardKey, oneClick, openApplication, pickFiles, pl, profileEmpty, profileScore, rankReady, readCvText, refreshMe, renderLanding, resetFR, route, saveProfile, showUpgrade, state, toast, turboScan, wstepKey,
+  autoHere, $, ACCEPT, EXT, FR, KIND_PT, LOCAL, MOBILE, PLACES, PREFS, ROLE_SUGGESTIONS, VISA, YN, api, app, billing, brandLockup, busy, cvEngine, esc, firstName, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, homePlaces, icon, laneJob, loadSample, local, mark, offField, onboardKey, oneClick, openApplication, pickFiles, pl, profileEmpty, profileScore, rankReady, readCvText, refreshMe, renderLanding, resetFR, route, saveProfile, showUpgrade, state, toast, turboScan, wstepKey,
 } from "./app.js";
 
 async function viewStart(step = "1") {
@@ -183,7 +183,7 @@ async function viewStart(step = "1") {
     const r = await turboScan(roles, where);
     const ready = r.lanes.filter((l) => ["ready", "ext"].includes(l.lane)).length, needs = r.lanes.filter((l) => l.lane === "needs").length;
     if (!$("#wcount")) return;
-    const auto = ready && !MOBILE;
+    const auto = ready && autoHere();
     // Conta só as vagas do cargo (e da cidade), não o teto da busca (QA-09). No teto, diz "pelo menos".
     const wl = where.toLowerCase(), rl = roles.map((x) => x.toLowerCase());
     const mine = r.jobs.filter((j) => rl.some((x) => (j.title || "").toLowerCase().includes(x)) && (!wl || (j.location || "").toLowerCase().includes(wl))).length;
@@ -291,7 +291,7 @@ async function frRead() {
   frStep("jobs", "done", s.matched ? `${pl(s.matched, "vaga combina", "vagas combinam")} com você${FR.plan.scarcity ? `, ${s.local || 0} no seu condado` : ""}` : "Pouca vaga para o seu perfil no feed de hoje. Ele muda todo dia.");
   frStep("ready", "on");
   const ready = s.readyAfterAll ?? s.ready ?? 0;
-  frStep("ready", "done", ready ? `${pl(ready, "sai", "saem")} pelo StampWise, sem abrir site${MOBILE ? " (envio pelo computador)" : ""}` : "Nenhuma sai sozinha hoje: você prepara o CV e envia pelo site da empresa");
+  frStep("ready", "done", ready ? `${pl(ready, "sai", "saem")} pelo StampWise, sem abrir site${autoHere() ? "" : " (envio pelo computador)"}` : "Nenhuma sai sozinha hoje: você prepara o CV e envia pelo site da empresa");
   mark("sw:ready");
   FR.done = true; FR.qi = 0; FR.file = null;
   FR.questions = (FR.plan.questions || []).filter((q) => !answered(q));
@@ -465,7 +465,7 @@ async function viewMagic() {
   const s = FR.plan.stats || {}, ready = s.ready ?? s.readyAfterAll ?? 0, matched = s.matched || 0;
   const pending = (FR.plan.questions || []).filter((q) => q.unlocks > 0), later = Math.max(0, (s.readyAfterAll ?? ready) - ready);
   const first = firstName();
-  const ext = EXT.on && EXT.queue && !MOBILE;
+  const ext = EXT.on && EXT.queue;
   const guest = Boolean(state.me?.guest);
   const box = $("#fr-magic"); if (!box) return;
   box.innerHTML = `<span class="eyebrow">${icon("sparkle")} Pronto${first ? `, ${esc(first)}` : ""}</span>
@@ -530,7 +530,7 @@ async function frFirstCv(plan) {
   // aparece no Turbo: QA-01); a melhor da área na ordem do plano; e só no fim a 1ª do lote, que pode ser de área vizinha.
   const own = ownRole(plan, p), best = (xs) => [...xs].sort((x, y) => (y.match_score || 0) - (x.match_score || 0))[0];
   const pickBy = (ok) => fromBatch.find((j) => ok(j) && !offField(j)) || best(r.jobs.filter((j) => ok(j) && !offField(j)));
-  const shows = (j) => sends(j) || (!MOBILE && lane(j) === "assist");
+  const shows = (j) => sends(j) || (autoHere() && lane(j) === "assist");
   const job = pickBy((j) => own.cv(j) && sends(j)) || pickBy((j) => own.fam(j) && sends(j)) || pickBy((j) => own.fam(j) && shows(j))
     || fromBatch.find(sends) || r.jobs.find((j) => sends(j) && !offField(j)) || pickBy(own.fam) || fromBatch[0] || r.jobs[0];
   if (!job) return null;

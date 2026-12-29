@@ -9,6 +9,7 @@
 //  alertsApi: servidor que envia os alertas de vagas por e-mail (padrão: o appUrl). Vazio, o cartão de alertas não aparece.
 //  guarantee: true liga a "Garantia de resposta" (reembolso se 30 candidaturas em 30 dias não tiverem resposta).
 //            Fica false até o dono decidir bancar e o advogado revisar os termos.
+//  firefoxAddonUrl: link da extensão no addons.mozilla.org. Preenchido, o Android mostra "Envio em 1 clique com o Firefox".
 //  extensionStoreUrl: link da extensão na Chrome Web Store. Preenchido, a Ajuda mostra "Instalar da Chrome Web Store" em vez da instalação manual.
 window.JOBPILOT_SITE = {
   appUrl: "",
@@ -19,5 +20,6 @@ window.JOBPILOT_SITE = {
   legalAddress: "",
   alertsApi: "",
   extensionStoreUrl: "",
+  firefoxAddonUrl: "",
   guarantee: false,
 };
