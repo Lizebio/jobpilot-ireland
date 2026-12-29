@@ -17,7 +17,9 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
-**Versão atual:** 1.4.0 (resumo diário: uma vez por dia, por volta das 7h, a extensão lê o feed de vagas do próprio site do StampWise e mostra no ícone e numa notificação quantas vagas novas saíram no cargo da pessoa, quantos formulários esperam por ela e quais candidaturas fizeram 7 ou 14 dias sem resposta; nunca envia nada sozinha. Fila com prioridade por encaixe e vaga nova, 1 nova tentativa sozinha para falha técnica antes do envio, e Ashby no modo preenchida para você: a extensão preenche e a pessoa clica em Enviar). Permissão nova em relação à 1.3.0: `notifications` (justificativa abaixo). Nenhum site novo: jobs.ashbyhq.com já estava na lista desde a 1.0.
+**Versão atual:** 1.5.0 (o mesmo pacote roda no Firefox, inclusive no Android: veja `docs/firefox-addons/README.md`; nada muda para quem usa o Chrome).
+
+**1.4.0:** (resumo diário: uma vez por dia, por volta das 7h, a extensão lê o feed de vagas do próprio site do StampWise e mostra no ícone e numa notificação quantas vagas novas saíram no cargo da pessoa, quantos formulários esperam por ela e quais candidaturas fizeram 7 ou 14 dias sem resposta; nunca envia nada sozinha. Fila com prioridade por encaixe e vaga nova, 1 nova tentativa sozinha para falha técnica antes do envio, e Ashby no modo preenchida para você: a extensão preenche e a pessoa clica em Enviar). Permissão nova em relação à 1.3.0: `notifications` (justificativa abaixo). Nenhum site novo: jobs.ashbyhq.com já estava na lista desde a 1.0.
 
 **1.3.0:** (envio automático pelo Modo Turbo no Greenhouse e no Workable; no SmartRecruiters a extensão só preenche, inclusive campos dentro de componentes da página, e a pessoa confere e clica em Enviar; a 1.2.1 abre o próximo da fila na hora certa, sem esperar o alarme de 30 s). Nenhuma permissão nem site novo em relação à 1.1.x; a permissão `alarms` (desde a 1.1.0) tem justificativa abaixo.
 

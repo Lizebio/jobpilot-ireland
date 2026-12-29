@@ -305,7 +305,7 @@ async function turboSend(apps) {
   for (const a of apps) {
     const c = $(`[data-a="${a.id}"]`), set = (cls, st, doc) => { c.className = "tcard " + cls; c.querySelector(".tc-st").innerHTML = st; c.querySelector(".tc-doc").innerHTML = doc || ""; };
     try {
-      if (!LOCAL && a.job?.apply_email && !/^gh-/.test(a.job?.external_id || "")) {
+      if (!LOCAL && a.job?.apply_email && !/^gh-/.test(a.job?.external_id || "") && !["manual", "import", "extension"].includes(a.job?.source)) {
         const d = await api(`/api/applications/${a.id}`);
         if (d.send?.ok && !capHit) { await api(`/api/applications/${a.id}/send`, { method: "POST" }); set("sent", `${icon("mail")} enviada`, `<span class="tiny">CV em PDF + carta, por e-mail</span>`); continue; }
         if (d.send?.code === "cap") capHit = true;

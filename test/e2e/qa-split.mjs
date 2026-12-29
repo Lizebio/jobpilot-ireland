@@ -14,7 +14,7 @@ const b = await openBrowser({ device: { viewport: { width: 1366, height: 860 }, 
 pg.on("dialog", (d) => d.accept());
 try {
   await firstVisit(pg, site.url, cvs.linkedin);
-  await pg.check("#fr-terms");
+  await pg.click("#fr-open"); await pg.waitForSelector("#modal-body .tabs", { timeout: 15000 }); // tocar ao lado do aviso registra o aceite
   const [a] = await localApi(pg, "/api/applications");
 
   R.section("Termos");

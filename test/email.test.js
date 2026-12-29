@@ -56,10 +56,11 @@ describe("e-mail: conta, alertas e respostas", () => {
       { id: "gh-2", title: "Head Barista", company: "Cup Ltd", location: "Dublin", url: "https://jobs.example/2", sector: "hospitality", posted_at: recent },
       { id: "gh-3", title: "Software Engineer", company: "Tech", location: "Cork", url: "https://jobs.example/3", sector: "tech", posted_at: recent },
     ];
-    feed = http.createServer((q, r) => { r.setHeader("Content-Type", "application/json"); r.end(q.url.endsWith("index.json") ? JSON.stringify({ updated_at: recent, jobs }) : "{}"); });
+    const desc = { "gh-1": "Send your CV to jobs@beanco.ie. Barista with coffee experience.", "gh-2": "Head barista. Please email your CV to jobs@otherco.ie" };
+    feed = http.createServer((q, r) => { r.setHeader("Content-Type", "application/json"); r.end(q.url.endsWith("index.json") ? JSON.stringify({ updated_at: recent, jobs }) : JSON.stringify(desc)); });
     await new Promise((ok) => feed.listen(0, "127.0.0.1", ok));
     feedUrl = `http://127.0.0.1:${feed.address().port}`;
-    srv = await startServer({ SMTP_URL: "log", APP_URL: "https://app.stampwise.test", FEED_URL: feedUrl, INBOUND_DOMAIN: "in.stampwise.test", INBOUND_SECRET: "s3cr3t-inbound-token", ALERT_ORIGINS: "https://lizebio.github.io" });
+    srv = await startServer({ SMTP_URL: "log", APP_URL: "https://app.stampwise.test", FEED: "1", FEED_URL: feedUrl, INBOUND_DOMAIN: "in.stampwise.test", INBOUND_SECRET: "s3cr3t-inbound-token", ALERT_ORIGINS: "https://lizebio.github.io" });
   });
   after(() => { srv?.stop(); feed?.close(); });
 
@@ -129,7 +130,16 @@ describe("e-mail: conta, alertas e respostas", () => {
     await req("GET", `/api/auth/verify?t=${linkIn(vm, /verify\?t=([\w-]+)/)}`, undefined, {}, { redirect: "manual" });
     const p = (await req("GET", "/api/profile")).json;
     await req("PUT", "/api/profile", { ...sampleProfile(p), personal: { ...sampleProfile(p).personal, email, phone: "+353 85 000 0000" } });
-    const job = (await req("POST", "/api/jobs", { title: "Barista", company: "Bean Co", location: "Dublin", description: "Send your CV to jobs@beanco.ie. Barista with coffee experience.", apply_email: "jobs@beanco.ie" })).json;
+    // Vaga digitada à mão nunca sai pelo SMTP do site (senão viraria um disparador de e-mail para qualquer endereço).
+    const fake = (await req("POST", "/api/jobs", { title: "Barista", company: "Bean Co", location: "Dublin", description: "Send your CV to victim@other.ie.", apply_email: "victim@other.ie", source: "feed" })).json;
+    const fa = (await req("POST", `/api/jobs/${fake.id}/prepare`)).json;
+    assert.equal((await req("POST", `/api/applications/${fa.id}/send`)).status, 400);
+    assert.ok(!(await outbox(req)).some((x) => x.to === "victim@other.ie"));
+    await req("DELETE", `/api/jobs/${fake.id}`);
+    const sr = (await req("POST", "/api/search", { keywords: "barista", location: "Dublin" })).json;
+    const job = sr.jobs?.find((j) => j.company === "Bean Co");
+    assert.ok(job, JSON.stringify(sr).slice(0, 400));
+    assert.equal(job.apply_email, "jobs@beanco.ie");
     const app = (await req("POST", `/api/jobs/${job.id}/prepare`)).json;
     assert.equal((await req("POST", `/api/applications/${app.id}/send`)).status, 200);
     const sent = (await outbox(req)).findLast((x) => x.to === "jobs@beanco.ie");
@@ -160,7 +170,7 @@ describe("e-mail: conta, alertas e respostas", () => {
     await req("POST", "/api/auth/register", { name: "Ana Lima", email, password: "password123" });
     const p = (await req("GET", "/api/profile")).json;
     await req("PUT", "/api/profile", { ...sampleProfile(p), personal: { ...sampleProfile(p).personal, email, phone: "+353 85 000 0000" } });
-    const job = (await req("POST", "/api/jobs", { title: "Barista", company: "Other Co", location: "Dublin", description: "Email jobs@otherco.ie", apply_email: "jobs@otherco.ie" })).json;
+    const job = (await req("POST", "/api/search", { keywords: "barista", location: "Dublin" })).json.jobs.find((j) => j.company === "Cup Ltd");
     const app = (await req("POST", `/api/jobs/${job.id}/prepare`)).json;
     const d = (await req("GET", `/api/applications/${app.id}`)).json;
     assert.equal(d.send.code, "verify");

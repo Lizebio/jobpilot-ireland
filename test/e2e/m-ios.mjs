@@ -115,6 +115,7 @@ try {
     const acc = await pg.getAttribute("#lp-restore", "accept").catch(() => "");
     R.check(/\.json/.test(acc || ""), `a página inicial aceita a cópia (.json) no seletor do iPhone (${acc})`, "ios");
     const f = path.join(TMP, "stampwise-backup.json"); fs.writeFileSync(f, backupText || "{}");
+    pg.on("dialog", (d) => d.accept()); // "Abrir o backup …? Só continue se foi você que escolheu este arquivo."
     const [fc] = await Promise.all([pg.waitForEvent("filechooser"), pg.click("label[for=lp-restore]")]);
     await fc.setFiles(f);
     await pg.waitForFunction(() => location.hash.startsWith("#/dashboard") && document.querySelector("#main"), null, { timeout: 15000 }).catch(() => {});

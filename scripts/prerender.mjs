@@ -19,7 +19,7 @@ try { meta = JSON.parse(await readFile(`${dir}/feed/meta.json`, "utf8")); } catc
 const sell = canSell({ local: true, appUrl: site.appUrl, contactEmail: site.contactEmail, legalName: site.legalName });
 const { seoPages, guiaPage, landingLinksHtml } = await import(new URL("./seo-pages.mjs", import.meta.url));
 const links = landingLinksHtml();
-const html = fillFeedNumbers(landingHtml({ price: site.priceLabel, freeCredits: site.freeCredits ?? 3, local: true, appUrl: site.appUrl, contactEmail: site.contactEmail, legalName: site.legalName, passes: site.passes }), meta);
+const html = fillFeedNumbers(landingHtml({ firefoxAddonUrl: site.firefoxAddonUrl || "", price: site.priceLabel, freeCredits: site.freeCredits ?? 3, local: true, appUrl: site.appUrl, contactEmail: site.contactEmail, legalName: site.legalName, passes: site.passes }), meta);
 
 const text = (s) => s.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const faq = [...html.matchAll(/<details[^>]*><summary>([\s\S]*?)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)]

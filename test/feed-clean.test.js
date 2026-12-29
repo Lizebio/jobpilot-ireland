@@ -60,7 +60,7 @@ test("buildFeed: tira vaga velha, banco de talentos, local de fora e repetida ig
     { id: 1, title: "Kitchen Porter", location: { name: "Dublin, Ireland" }, updated_at: d(3), content: "Site A" },
     { id: 2, title: "Kitchen Porter", location: { name: "Dublin, Ireland" }, updated_at: d(4), content: "Site B" },
     { id: 3, title: "Kitchen Porter", location: { name: "Dublin, Ireland" }, updated_at: d(5), content: "Site A" },
-    { id: 4, title: "Barista", location: { name: "Cork, Ireland" }, updated_at: d(400), content: "x" },
+    { id: 4, title: "Barista", location: { name: "Cork, Ireland" }, updated_at: d(2), first_published: d(400), content: "x" }, // editada ontem, publicada há 400 dias
     { id: 5, title: "Register your interest: Chef", location: { name: "Dublin, Ireland" }, updated_at: d(2), content: "x" },
     { id: 6, title: "Linguist", location: { name: "India / Remote - Europe" }, updated_at: d(2), content: "x" },
     { id: 7, title: "German Speaking Agent", location: { name: "Dublin, Ireland" }, updated_at: d(2), content: "x" },

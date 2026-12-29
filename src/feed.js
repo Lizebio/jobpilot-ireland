@@ -58,7 +58,7 @@ export const PLATFORMS = {
   greenhouse: {
     list: async (get, s, name) => (await get(`https://boards-api.greenhouse.io/v1/boards/${s}/jobs?content=true`)).jobs?.map((j) => ({
       id: `gh-${s}-${j.id}`, title: j.title, company: name, location: j.location?.name || "", url: j.absolute_url,
-      description: strip(decode(j.content || "")), posted_at: j.updated_at || null, ats: "greenhouse",
+      description: strip(decode(j.content || "")), posted_at: j.first_published || j.updated_at || null, ats: "greenhouse", // updated_at muda a cada edição: a vaga de 2 anos parecia nova
     })) || [],
   },
   lever: {

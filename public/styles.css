@@ -80,7 +80,7 @@ input[type="range"] { padding: 0; border: 0; accent-color: var(--forest-2); box-
 .seg span { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 18px; border: 1.5px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--ink); font-weight: 560; font-size: var(--t-md); cursor: pointer; transition: background-color .15s, border-color .15s; }
 .seg input:checked + span { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
 .seg input:focus-visible + span { outline: 2.5px solid var(--gold); outline-offset: 2px; }
-.seg-wide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg-wide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 420px; }
 .seg-wide span { justify-content: center; width: 100%; }
 .ynq { border: 0; padding: 0; margin: 18px 0 0; min-width: 0; }
 .ynq legend { font-weight: 620; padding: 0; margin-bottom: 4px; }
@@ -178,7 +178,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .callout { display: flex; gap: 12px; align-items: flex-start; background: var(--moss-soft); color: var(--moss-ink); padding: 13px 15px; border-radius: 12px; font-size: var(--t-md); margin: 10px 0 16px; }
 .callout > .i, .callout > span > .i { margin-top: 2px; }
 .callout a { color: inherit; font-weight: 600; }
-.callout.warn { background: var(--warn-soft); color: var(--warn-ink); }
+/* Aviso tem borda à esquerda: não se confunde com o destaque dourado (que é de marca, não de alerta). */
+.callout.warn { background: var(--warn-soft); color: var(--warn-ink); border-left: 3px solid var(--warn); padding-left: 12px; }
+.callout.signal { border-left: 3px solid var(--bad); padding-left: 12px; }
 .callout.signal { background: var(--bad-soft); color: var(--bad-ink); }
 .callout.gold { background: var(--gold-soft); color: var(--gold-ink); }
 .callout.ok { background: var(--good-soft); color: var(--moss-ink); }

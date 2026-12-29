@@ -475,7 +475,7 @@ async function viewMagic() {
     ${FR.plan.scarcity?.message ? `<p class="callout fr-scarce">${icon("target")}<span>${esc(scarceText(FR.plan.scarcity))}</span></p>` : ""}
     <div id="fr-cv" class="fr-cv"><div class="fr-cvload"><span class="spin"></span> Preparando o seu primeiro CV sob medida…</div></div>
     <div class="fr-acts" id="fr-acts"></div>
-    ${guest ? `<div class="fr-guest"><p class="small">${icon("lock")} Seus dados estão só neste navegador.</p><div class="row"><button class="btn sm" id="fr-save">Guardar com senha</button><button class="linkbtn danger" id="fr-wipe">Apagar tudo deste navegador</button></div></div>` : ""}`;
+    ${guest ? `<div class="fr-guest"><p class="small">${icon("lock")} Seus dados estão só neste navegador.</p><div class="row"><button class="btn sm" id="fr-save">Guardar com senha</button></div></div>` : ""}`;
   if ($("#fr-save")) $("#fr-save").onclick = () => { localStorage.setItem("jp-started", "1"); goAuth("register"); };
   if ($("#fr-answer")) $("#fr-answer").onclick = () => { FR.questions = pending; FR.qi = 0; FR.confira = []; frNext(); };
   if ($("#fr-wipe")) $("#fr-wipe").onclick = () => { if (confirm("Apagar seu perfil e tudo o que fez neste navegador? Não dá para desfazer.")) { const gone = state.me?.email || ""; local.wipe(); import("./safe.js").then((m) => m.wipeLeftovers(gone, { othersLeft: local.hasAccounts() })).catch(() => {}); state.me = null; state.profile = null; resetFR(); location.hash = ""; renderLanding(); toast("Tudo apagado deste navegador."); } };
@@ -486,6 +486,7 @@ async function viewMagic() {
   const cvBox = $("#fr-cv"); if (!cvBox) { if (got && /^#\/(dashboard|pipeline)?$/.test(location.hash || "#/")) route(); return; }
   if (!got) { cvBox.innerHTML = `<p class="small muted">Ainda não achei uma vaga boa para o primeiro CV. Abra a busca e escolha uma.</p>`; frActs(null); return; }
   mark("sw:cv");
+  $(".fr-scarce")?.remove(); // "Hoje não há vaga para você em…" logo acima de uma vaga pronta contradiz a tela
   const { a, job } = got;
   cvBox.innerHTML = `<button class="fr-cvcard" data-open-app="${a.id}"><span class="ring-mini"><span class="sr-only">Encaixe </span>${job.match_score || "–"}<span class="sr-only"> de 100. </span></span><span><small>${a.cv_data?.needs_fix ? "Seu primeiro CV: falta passar uns pontos para o inglês" : "Seu primeiro CV, feito para esta vaga"}</small><b>${esc(job.title)}</b><em>${esc([job.company, job.location].filter(Boolean).join(" · "))}</em></span>${icon("arrow")}</button>`;
   cvBox.querySelector("[data-open-app]").onclick = () => openApplication(a.id);
@@ -532,7 +533,8 @@ async function frFirstCv(plan) {
   const pickBy = (ok) => fromBatch.find((j) => ok(j) && !offField(j)) || best(r.jobs.filter((j) => ok(j) && !offField(j)));
   const shows = (j) => sends(j) || (autoHere() && lane(j) === "assist");
   const job = pickBy((j) => own.cv(j) && sends(j)) || pickBy((j) => own.fam(j) && sends(j)) || pickBy((j) => own.fam(j) && shows(j))
-    || fromBatch.find(sends) || r.jobs.find((j) => sends(j) && !offField(j)) || pickBy(own.fam) || fromBatch[0] || r.jobs[0];
+    || fromBatch.find((j) => sends(j) && !offField(j)) || r.jobs.find((j) => sends(j) && !offField(j)) || pickBy(own.fam) || pickBy(() => true);
+  // Nunca um 1º CV para vaga de outra área (o próprio CV diria "vaga de outra área"): sem vaga da área, a tela leva à busca.
   if (!job) return null;
   if (PREFS?.addPlanJob(p, job.external_id)) saveProfile().catch(() => {});
   const a = await api(`/api/jobs/${job.id}/prepare`, { method: "POST" });

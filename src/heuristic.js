@@ -481,7 +481,7 @@ export function heuristicTailor(profile, job, ctx = {}) {
       const gs = experience[0].bullets.filter((b) => startsWithVerb(b)).slice(0, 2).map((b) => gerundClause(proseClause(b))).filter(Boolean);
       if (gs.length) s2 = `The work included ${gs.join(", as well as ")}.`;
     }
-    const tools = skillsOut.filter((s) => { const ids = [...findTerms(s).keys()]; return ids.length ? TERM[ids[0]].kind === "tool" : !/\s/.test(s) && /[A-Z]/.test(s); }).slice(0, 3);
+    const tools = skillsOut.filter((s) => { const ids = [...findTerms(s).keys()]; return ids.length ? TERM[ids[0]].kind === "tool" : !/\s/.test(s) && /[A-Z]/.test(s) && !SOFT_WORD.test(s); }).slice(0, 3);
     const doms = skillsOut.map((s) => [...findTerms(s).keys()][0]).filter((id) => id && ["domain", "cert"].includes(TERM[id].kind) && !["hospitality", "retail", "customer_success"].includes(id)).map((id) => TERM[id].phrase).slice(0, 2);
     const s3 = tools.length >= 2 && arch !== "hands" ? [`Comfortable with ${list(tools)}.`, `Works day to day with ${list(tools)}.`, `Tools: ${list(tools)}.`][v("s3", 3)]
       : doms.length >= 2 ? [`Experience with ${doms.some((d) => / and /.test(d)) ? [...doms].sort((a, b) => / and /.test(a) - / and /.test(b)).join(", as well as ") : list(doms)}.`, `Hands-on experience of ${doms[0]} and ${doms[1]}.`][v("s3b", 2) && arch === "hands" ? 1 : 0] : "";
@@ -542,9 +542,12 @@ export function heuristicTailor(profile, job, ctx = {}) {
   cv.layout = cvLayout(p);
   cv.archetype = A ? arch : null;
 
-  if (ptFound.length) {
+  // Português que ficou fora do CV (o CV que sai está todo em inglês) não vira aviso aqui: só o que o CV imprime conta.
+  const ptRoles = ptFound.filter((x) => /\.role$/.test(x));
+  cv.pt_left = ptFound.length - ptRoles.length;
+  if (ptRoles.length) {
     blockers.add("pt_text");
-    const roles = ptFound.filter((x) => /\.role$/.test(x)).map((x) => p.experience[+x.split(".")[1]]?.role);
+    const roles = ptRoles.map((x) => p.experience[+x.split(".")[1]]?.role);
     const inCv = roles.length;
     advice.push(inCv ? `Há texto em português no perfil (${ptFound.length} ${ptFound.length > 1 ? "trechos" : "trecho"}). O cargo em português ainda aparece no CV: traduza antes de enviar.`
       : `Há texto em português no perfil (${ptFound.length} ${ptFound.length > 1 ? "trechos" : "trecho"}). Esses trechos ficaram fora deste CV; traduza para eles entrarem.`);
@@ -914,7 +917,10 @@ export function letterParts(profile, job, ctx = {}) {
   if (latestIdx >= 0 && !proofs.some((x) => x.role === latestIdx) && !reliability) {
     const b1 = (exp[latestIdx].bullets || []).map((x) => normaliseBullet(normaliseText(x), { current: spans[latestIdx].current }).text).find((x) => startsWithVerb(x) && hasNumber(x) && !isPortuguese(x));
     const past = (x) => !!PAST_TO_PRESENT[lower(x.split(/\s+/)[0])];
-    if (b1) extra.push(pickV([`In my current job I ${lowerFirst(proseClause(b1))}.`, past(b1) ? `In my current role I ${lowerFirst(proseClause(b1))}.` : `Day to day, I ${lowerFirst(proseClause(b1))}.`, `${atCo(latestIdx)}, I ${lowerFirst(proseClause(b1))}.`], "cur"));
+    // "current" só para emprego que ainda é o atual; o que já terminou vira "In my last role" (nada de dizer que ainda está lá).
+    if (b1) extra.push(spans[latestIdx].current
+      ? pickV([`In my current job I ${lowerFirst(proseClause(b1))}.`, past(b1) ? `In my current role I ${lowerFirst(proseClause(b1))}.` : `Day to day, I ${lowerFirst(proseClause(b1))}.`, `${atCo(latestIdx)}, I ${lowerFirst(proseClause(b1))}.`], "cur")
+      : pickV([`In my last role I ${lowerFirst(proseClause(b1))}.`, `${atCo(latestIdx)}, I ${lowerFirst(proseClause(b1))}.`], "cur"));
     const b2 = b1 && (exp[latestIdx].bullets || []).map((x) => normaliseBullet(normaliseText(x), { current: spans[latestIdx].current }).text).find((x) => x !== b1 && startsWithVerb(x) && hasNumber(x) && !isPortuguese(x) && !proofs.some((pr) => pr.clause === lowerFirst(proseClause(x))));
     if (b2 && !hands) extra.push(`I also ${lowerFirst(proseClause(b2))}.`);
   }
@@ -953,14 +959,16 @@ export function letterParts(profile, job, ctx = {}) {
     return d.replace(/^((?:Bachelor|Master)['’]?s(?: degree)?|Degree)\s*,\s*/i, "$1 in ").replace(/^(MSc|MA|BSc|BA|MBA|PhD|BEng|MEng|BComm|LLM|LLB|HDip|Higher Diploma|Diploma|Certificate)\s*,?\s+(?!in\b|of\b)/, "$1 in ").replace(/\s*,\s*$/, "");
   };
   if (proLine) extra.push(proLine);
-  if (edu && !hands) extra.push(`I ${/present|current|atual/i.test(edu.end || "") ? "am completing" : "completed"} ${/^(MSc|MA|MBA|MEng|LLM|LLB)\b/.test(degTxt(edu.degree)) ? "an" : article(degTxt(edu.degree))} ${degTxt(edu.degree)} at ${edu.school}${/\d{4}/.test(edu.end || "") ? ` in ${String(edu.end).match(/\d{4}/)[0]}` : ""}.`);
+  if (edu && !hands && String(edu.school || "").trim()) extra.push(`I ${/present|current|atual/i.test(edu.end || "") ? "am completing" : "completed"} ${/^(MSc|MA|MBA|MEng|LLM|LLB)\b/.test(degTxt(edu.degree)) ? "an" : article(degTxt(edu.degree))} ${degTxt(edu.degree)} at ${edu.school}${/\d{4}/.test(edu.end || "") ? ` in ${String(edu.end).match(/\d{4}/)[0]}` : ""}.`);
   // Logística: idiomas, direito ao trabalho, horas (Stamp 2), início, onde mora. Só o que é verdade.
   const logistics = [];
   // Idioma estrangeiro fraco (A1/A2, básico, "limited working" do LinkedIn) não entra na carta: não é argumento.
   // O inglês entra sempre, com o nível real.
   const WEAK = /\b(a1|a2|basic|beginner|elementary|limited|básico|basico|iniciante)\b/i;
   const isEng = (l) => /^(english|inglês|ingles)$/i.test(String(l.name).trim());
-  const langs = cleanLanguages(p.languages).filter((l) => l.level && (isEng(l) || !WEAK.test(l.level)));
+  // Inglês só aparece com nível de trabalho (fluente, avançado, B2+): "English (intermediate)" não ajuda a candidatura.
+  const ENG_OK = /native|fluent|bilingual|full professional|professional working|c1|c2|b2|advanced|proficient|upper/i;
+  const langs = cleanLanguages(p.languages).filter((l) => l.level && (isEng(l) ? ENG_OK.test(l.level) : !WEAK.test(l.level)));
   // Rótulos do LinkedIn em inglês natural: "Native or bilingual proficiency" → native; "Full professional" → fluent.
   const fmtLv = (lv) => lower(lv).replace(/\s*proficiency\b/g, "").replace(/^native or bilingual$/, "native").replace(/^full professional$/, "fluent")
     .replace(/\s*\(\s*/g, ", ").replace(/\)/g, "").replace(/\b(ielts|toefl|c1|c2|b1|b2|a1|a2)\b/g, (x) => x.toUpperCase());
@@ -1101,7 +1109,7 @@ const SECTION = [
   ["contact", /^(contact|contacts|contato|contatos|contacto|contact (details|information|info)|personal (details|info)|dados pessoais|informa[çc][õo]es pessoais|informa[çc][õo]es de contato)$/],
   ["summary", /^(profile|personal profile|summary|professional summary|about( me| myself)?|personal statement|objective|career objective|resumo( profissional)?|perfil( profissional| pessoal)?|sobre( mim)?|objetivo( profissional)?|apresenta[çc][ãa]o|(career|professional|personal) profile|profile summary|(career|executive) summary|summary of qualifications)$/],
   ["skills", /^((key |core |technical |top )?skills|competencies|core competencies|skills (&|and) (tools|abilities|expertise|competencies)|tools|technologies|tech stack|software|hard skills|soft skills|skills summary|key competencies|(areas of )?expertise|habilidades( técnicas| e competências)?|competências( técnicas)?|competencias( tecnicas)?|conhecimentos( técnicos)?|ferramentas|informática|informatica)$/],
-  ["experience", /^((professional |work |relevant )?experience|employment( history)?|work history|career history|professional history|employment record|experience summary|(professional|work) background|jobs|experiências?( profissiona(l|is)| de trabalho)?|experiencias?( profissiona(l|is)| laboral)?|histórico profissional|trajetória profissional|trajetoria profissional|atuação profissional|atuacao profissional)$/],
+  ["experience", /^((relevant |previous |professional |work |career |employment |industry )*(work |employment )?(experience|employment)( (&|and) (employment|experience|history))?|previous (employment|roles|positions)|employment (experience|background)|career (experience|record)|employment( history)?|work history|career history|professional history|employment record|experience summary|(professional|work) background|jobs|experiências?( profissiona(l|is)| de trabalho)?|experiencias?( profissiona(l|is)| laboral)?|histórico profissional|trajetória profissional|trajetoria profissional|atuação profissional|atuacao profissional)$/],
   ["education", /^(education|qualifications|academic background|education (&|and) (training|qualifications)|academic qualifications|educational background|formação( acadêmica| académica| escolar)?|formacao( academica| escolar)?|educação|escolaridade)$/],
   ["certifications", /^(certifications?|certificates|courses|training|(licen[cs]es|tickets|certificates|certifications|courses)( (&|and) (certifications?|certificates|training|courses|licen[cs]es|tickets))?|training (&|and) (licen[cs]es|certificates|certifications|courses)|driving licen[cs]es?|driver'?s licen[cs]e|carteira de motorista|cnh|certificações|certificacoes|cursos)$/],
   ["languages", /^(languages?|language skills|idiomas|línguas)$/],
@@ -1110,20 +1118,40 @@ const SECTION = [
 ];
 const SECTION_NS = SECTION.map(([k, re]) => [k, new RegExp(re.source.replace(/ /g, ""), re.flags)]); // títulos com as letras espaçadas
 const MONTH = "(?<![a-zà-ú])(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|fev|abr|mai|ago|set|out|dez)[a-zç]*\\.?";
-const DPART = `(?:${MONTH}[\\s/.-]*)?(?:\\d{1,2}[/.])?(?:\\d{1,2}[/.])?(?:19|20)\\d{2}`;
+// "Jan '21", "2022-01" (ISO) e as formas de sempre ("Mar 2021", "03/2021", "2021").
+const DPART = `(?:${MONTH}\\s*['’]\\d{2}(?!\\d)|(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])(?!\\d)|(?:${MONTH}[\\s/.-]*)?(?:\\d{1,2}[/.])?(?:\\d{1,2}[/.])?(?:19|20)\\d{2})`;
 const DEND = `${DPART}|present|current|currently|now|today|ongoing|atual|atualmente|presente|hoje|o momento|até o momento|o presente`;
 const DATE_RANGE = new RegExp(`[\\[(]?\\s*(${DPART})\\s*(?:–|-|—|to|até|a|ao)\\s*(${DEND})\\s*[\\])]?`, "i");
+// Outras formas de período: "2021/2023", "Since 2021", "Desde 2021", e "2022 –" (aberto, ainda lá).
+const RANGE_SLASH = /((?:19|20)\d{2})\s*\/\s*((?:19|20)\d{2})(?!\d)/;
+const RANGE_SINCE = new RegExp(`(?<![\\p{L}])(?:since|from|desde|a partir de)\\s+(${DPART})(?!\\s*(?:–|-|—|to|até)\\s*\\S)`, "iu");
+const RANGE_OPEN = new RegExp(`(${DPART})\\s*(?:–|-|—)\\s*$`, "i");
+function matchRange(l) {
+  const m = String(l).match(DATE_RANGE);
+  if (m) return m;
+  for (const re of [RANGE_SLASH, RANGE_SINCE, RANGE_OPEN]) {
+    const x = String(l).match(re);
+    if (x) { const out = [x[0], x[1], x[2] || "Present"]; out.index = x.index; return out; }
+  }
+  return null;
+}
 const DURATION = /\(\s*(less than a year|\d+\s*(years?|yrs?|months?|mos?|anos?|meses?)[^)]*)\)/gi;
 const BULLET = /^[•·▪●◦■□➢►✓*\-–]\s*/;
 const PLACES_IE = /(dublin|cork|galway|limerick|waterford|kilkenny|wexford|sligo|athlone|drogheda|dundalk|bray|kildare|meath|wicklow|tralee|ennis|naas|swords|ireland|irlanda|remote|são paulo|sao paulo|rio de janeiro|belo horizonte|curitiba|porto alegre|brasília|salvador|recife|fortaleza|brazil|brasil|lisbon|lisboa|porto|portugal|spain|españa|london|uk\b|united kingdom)/i;
 // Palavras que indicam cargo (EN e PT): decidem quem é cargo e quem é empresa num cabeçalho.
-const ROLE_RE = /(?<![\p{L}\d])(manager|engineer|developer|programmer|assistant|associate|specialist|analyst|consultant|coordinator|officer|executive|representative|agent|advisor|adviser|lead|head|director|intern|trainee|apprentice|barista|chef|cook|porter|waiter|waitress|server|cashier|cleaner|controller|stock controller|dispatcher|operator|mechanic|welder|fitter|installer|surveyor|foreman|bartender|barman|baker|butcher|host|hostess|instructor|trainer|coach|auditor|economist|solicitor|paralegal|pharmacist|physiotherapist|translator|interpreter|photographer|editor|writer|copywriter|marketer|housekeeper|operative|driver|courier|technician|administrator|receptionist|accountant|bookkeeper|designer|teacher|tutor|nurse|carer|supervisor|team member|crew|attendant|clerk|owner|founder|freelancer?|volunteer|scientist|architect|recruiter|planner|buyer|merchandiser|stylist|picker|packer|labourer|electrician|plumber|carpenter|security|steward|nanny|childminder|au pair|atendente|vendedor|vendedora|gerente|analista|assistente|auxiliar|estagi[áa]ri[oa]|coordenador|coordenadora|desenvolvedor|desenvolvedora|programador|engenheir[oa]|professor|professora|recepcionista|caixa|gar[çc]om|gar[çc]onete|cozinheir[oa]|repositor|repositora|motorista|entregador|estoquista|faxineir[oa]|cuidador|cuidadora|bab[áa]|t[ée]cnic[oa]|operador|operadora|supervisor[a]?|diretor[a]?|s[óo]ci[oa]|aut[ôo]nom[oa]|promotor[a]?|consultor[a]?)(?![\p{L}\d])/iu;
+// Qualidades pessoais que aparecem em "Skills" sem ser ferramenta: nunca entram em "Comfortable with …".
+const SOFT_WORD = /^(leadership|empathy|adaptability|adaptable|punctuality|punctual|multitasking|multi-tasking|reliability|reliable|organi[sz]ation|organi[sz]ed|creativity|creative|resilience|resilient|hardworking|hard-working|teamwork|communication|flexibility|flexible|motivated|proactive|honesty|honest|patience|patient|friendly|dedicated|dedication|initiative|positive|enthusiastic|confident|confidence|problem-solving|negotiation|attention|discipline|disciplined|commitment|responsible|responsibility|empatia|lideran[çc]a|proatividade|comunica[çc][ãa]o|organiza[çc][ãa]o|pontualidade|criatividade|resili[êe]ncia|flexibilidade)$/i;
+const ROLE_RE = /(?<![\p{L}\d])(manager|leader|engineer|developer|programmer|assistant|associate|specialist|analyst|consultant|coordinator|officer|executive|representative|agent|advisor|adviser|lead|head|director|intern|trainee|apprentice|barista|chef|cook|porter|waiter|waitress|server|cashier|cleaner|controller|stock controller|dispatcher|operator|mechanic|welder|fitter|installer|surveyor|foreman|bartender|barman|baker|butcher|host|hostess|instructor|trainer|coach|auditor|economist|solicitor|paralegal|pharmacist|physiotherapist|translator|interpreter|photographer|editor|writer|copywriter|marketer|housekeeper|operative|driver|courier|technician|administrator|receptionist|accountant|bookkeeper|designer|teacher|tutor|nurse|carer|supervisor|team member|crew|attendant|clerk|owner|founder|freelancer?|volunteer|scientist|architect|recruiter|planner|buyer|merchandiser|stylist|picker|packer|labourer|electrician|plumber|carpenter|security|steward|nanny|childminder|au pair|atendente|vendedor|vendedora|gerente|analista|assistente|auxiliar|estagi[áa]ri[oa]|coordenador|coordenadora|desenvolvedor|desenvolvedora|programador|engenheir[oa]|professor|professora|recepcionista|caixa|gar[çc]om|gar[çc]onete|cozinheir[oa]|repositor|repositora|motorista|entregador|estoquista|faxineir[oa]|cuidador|cuidadora|bab[áa]|t[ée]cnic[oa]|operador|operadora|supervisor[a]?|diretor[a]?|s[óo]ci[oa]|aut[ôo]nom[oa]|promotor[a]?|consultor[a]?)(?![\p{L}\d])/iu;
 const ORG_RE = /(?<![\p{L}\d])(ltd|limited|inc|plc|llc|group|bank|banco|gmbh|s\.?a\.?|ltda|me\b|eireli|caf[ée]|restaurant|restaurante|hotel|store|shop|loja|lojas|supermercado|pagamentos|technologies|technology|solutions|services|university|universidade|college|school|escola|hospital|clinic|cl[íi]nica|company|companhia|associa[çc][ãa]o)(?![\p{L}\d])/iu;
 const DEGREE_RE = /(?<![\p{L}\d])(msc|bsc|ba\b|ma\b|mba|phd|bachelor|master|degree|diploma|certificate|course|leaving cert|qqi|fetac|level \d|higher|postgrad|ensino|gradua[çc][ãa]o|bacharel|licenciatura|mestrado|doutorado|p[óo]s|t[ée]cnico|tecn[óo]logo|curso)(?![\p{L}\d])/iu;
 const MONTHS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // "01/03/2019" ou "03/2019" → "Mar 2019"; "jan/2020" → "Jan 2020"; "Current" → "Present".
 function cleanDate(s) {
   const t = String(s || "").trim().replace(/[.\s]+$/, "");
+  let iso = t.match(/^((?:19|20)\d{2})-(0[1-9]|1[0-2])$/);
+  if (iso) return `${MONTHS3[+iso[2] - 1]} ${iso[1]}`;
+  iso = t.match(/^([a-zç]{3,})\.?\s*['’](\d{2})$/i);
+  if (iso) return cleanDate(`${iso[1]} ${+iso[2] > 50 ? 19 : 20}${iso[2]}`);
   if (/^(present|current|currently|now|today|ongoing|atual|atualmente|presente|hoje|o momento|até o momento|o presente)$/i.test(t)) return "Present";
   let m = t.match(/^(\d{1,2})[/.](\d{1,2})[/.]((?:19|20)\d{2})$/);
   if (m && +m[2] >= 1 && +m[2] <= 12) return `${MONTHS3[+m[2] - 1]} ${m[3]}`;
@@ -1226,22 +1254,27 @@ function parseHead(lines, { degree = false } = {}) {
 // Seção de experiência/formação em blocos ancorados na linha de data (LinkedIn, Europass, Word, CV em português).
 function parseBlocks(lines, { degree = false } = {}) {
   const L = lines.filter((l) => !isNoise(l));
-  const isDateLine = (l) => { const m = l.match(DATE_RANGE); return !!m && l.replace(m[0], "").replace(DURATION, "").trim().length <= 100; };
+  const isDateLine = (l) => { const m = matchRange(l); return !!m && l.replace(m[0], "").replace(DURATION, "").trim().length <= 100; };
   const kind = L.map((l) => (BULLET.test(l) ? "bullet" : isDateLine(l) ? "date" : isDuration(l) ? "dur" : "text"));
   const dates = kind.map((k, i) => (k === "date" ? i : -1)).filter((i) => i >= 0);
   if (!dates.length) return null;
   const used = new Set(), jobs = [];
   let group = null;
   for (const d of dates) {
-    const dm = L[d].match(DATE_RANGE);
-    let restLine = L[d].replace(dm[0], " ").replace(DURATION, " ").replace(/^[\s\[\](),|·–-]+|[\s\[\](),|·–-]+$/g, "").replace(/\s+/g, " ").trim();
+    const dm = matchRange(L[d]);
+    let restLine = L[d].replace(dm[0], " ").replace(DURATION, " ").replace(/^[\s\[\](),|·–—-]+|[\s\[\](),|·–—-]+$/g, "").replace(/\s+/g, " ").trim();
     if ((restLine.match(/\(/g) || []).length > (restLine.match(/\)/g) || []).length) restLine += ")"; // "Cajamar (São Paulo)"
     const head = [], headIdx = [];
     const restLine0 = L[d].replace(dm[0], " ").replace(DURATION, " ").replace(/[^\p{L}]+/gu, " ").trim().length > 2;
     // Para trás: até 2 linhas de cabeçalho (pulando a duração total do LinkedIn).
-    let j = d - 1, got = 0, grouped = false;
+    let j = d - 1, got = 0, grouped = false, groupCo = null;
     while (j >= 0 && got < 2 && !used.has(j) && kind[j] !== "date" && kind[j] !== "bullet") {
-      if (kind[j] === "dur") { used.add(j); grouped = true; j--; continue; }
+      if (kind[j] === "dur") {
+        used.add(j); grouped = true;
+        // "Penneys" / "4 years 1 month" / "Team Leader" / datas: a linha de cima da duração total é a empresa.
+        if (got === 1 && j - 1 >= 0 && !used.has(j - 1) && kind[j - 1] === "text" && headerLike(L[j - 1])) groupCo = j - 1;
+        j--; continue;
+      }
       if (!headerLike(L[j])) break;
       // Bullet sem marcador (PDF perde o "•"): com o cargo já na linha da data, ou na 2ª linha para trás, só vale linha com cara de título.
       if ((restLine0 || got) && !titleLike(L[j])) break;
@@ -1253,7 +1286,7 @@ function parseBlocks(lines, { degree = false } = {}) {
     // Para a frente (Europass: data primeiro, depois cargo e empresa).
     if (!head.length || (head.length === 1 && isPlaceLine(head[0]))) {
       let g = 0;
-      while (k < L.length && g < 2 && kind[k] === "text" && headerLike(L[k]) && !DATE_RANGE.test(L[k])) {
+      while (k < L.length && g < 2 && kind[k] === "text" && headerLike(L[k]) && !matchRange(L[k])) {
         if (isPlaceLine(L[k]) && g) break;
         const up = (x) => /\p{L}/u.test(x) && x === x.toUpperCase();
         if (degree && g && up(head.at(-1)) && up(L[k]) && SCHOOL_RE.test(head.at(-1)) && L[k].split(/\s+/).length <= 2 && !SCHOOL_RE.test(L[k])) { head[head.length - 1] += " " + L[k]; used.add(k); k++; continue; }
@@ -1269,9 +1302,13 @@ function parseBlocks(lines, { degree = false } = {}) {
     }
     headIdx.forEach((i) => used.add(i)); used.add(d);
     let h = parseHead(head, { degree }), order = null;
+    if (groupCo != null && head[0] === L[groupCo] && head.length >= 2 && !degree) {
+      const role = head.slice(1).filter((x) => !isPlaceLine(x)).join(" ");
+      if (role) h = { ...h, company: L[groupCo], role, location: h.location || head.slice(1).find(isPlaceLine) || "" };
+    }
     if (locs.length && !h.location) h.location = locs.join(", ");
     // "Cargo ⇥ data" e a empresa (ou a escola) na linha de baixo: "Allied Irish Bank, Dublin".
-    if ((degree ? h.role && !h.company : h.role && !h.company) && k < L.length && kind[k] === "text" && headerLike(L[k]) && titleLike(L[k]) && !DATE_RANGE.test(L[k]) && !LABEL.test(L[k])) {
+    if ((degree ? h.role && !h.company : h.role && !h.company) && k < L.length && kind[k] === "text" && headerLike(L[k]) && titleLike(L[k]) && !matchRange(L[k]) && !LABEL.test(L[k])) {
       const first = head.filter((x) => !isPlaceLine(x)).join(" ") || h.role;
       const h2 = parseHead([first, L[k]], { degree });
       if (h2.company) {
@@ -1284,11 +1321,11 @@ function parseBlocks(lines, { degree = false } = {}) {
     // O OCR às vezes põe um "•" na frente do cargo: vale se for curto, com palavra de cargo e sem ponto final.
     const roleBelow = (l) => (kind[k] === "text" ? headerLike(l) && titleLike(l) && roleScore(l) >= 0
       : kind[k] === "bullet" && roleScore(l.replace(BULLET, "")) > 0 && l.replace(BULLET, "").split(/\s+/).length <= 7 && !/[.;!:]$/.test(l) && !VERB_START.has(lower(l.replace(BULLET, "").match(/^[A-Za-zÀ-ú]+/)?.[0] || "")));
-    if (!degree && h.company && !h.role && k < L.length && roleBelow(L[k]) && !DATE_RANGE.test(L[k]) && !LABEL.test(L[k]) && !isPlaceLine(L[k])) {
+    if (!degree && h.company && !h.role && k < L.length && roleBelow(L[k]) && !matchRange(L[k]) && !LABEL.test(L[k]) && !isPlaceLine(L[k])) {
       h = { ...h, role: L[k].replace(BULLET, "").trim() }; order = { coFirst: true, tie: false }; used.add(k); k++;
     }
     // Formação com só a escola no cabeçalho e o curso logo abaixo, às vezes com "•": "EMERALD UNIVERSITY" / "• Computer science".
-    if (degree && h.role && !h.company && SCHOOL_RE.test(h.role) && k < L.length && kind[k] !== "date" && !DATE_RANGE.test(L[k])) {
+    if (degree && h.role && !h.company && SCHOOL_RE.test(h.role) && k < L.length && kind[k] !== "date" && !matchRange(L[k])) {
       const c = L[k].replace(BULLET, "").trim();
       if (c && c.length <= 90 && !SCHOOL_RE.test(c) && !/[.;!?]$/.test(c)) {
         // Curso partido em 2 linhas ("Analysis and system" / "development"): junta a minúscula.
@@ -1417,6 +1454,11 @@ export function heuristicImport(text) {
   location = location.replace(/^\d+[a-z]?\s+[^,]*,\s*(?=[^,])/i, "").replace(/,?\s*(county|co\.)\s+dublin/i, "").replace(/\birlanda\b/i, "Ireland")
     .replace(/\s*\((home|work|residence|residential|casa|resid[êe]ncia|trabalho)\)/gi, "").trim();
 
+  // "Career Summary" com a lista de empregos (datas) e sem seção de experiência: os empregos saem dali; o texto antes deles é o resumo.
+  if (!sections.experience?.length && sections.summary?.length) {
+    const L = sections.summary.filter((l) => !isNoise(l)), jobs = parseBlocks(L);
+    if (jobs?.length && jobs.every((j) => j.role || j.company)) { sections.experience = L.slice(jobs[0].headStart); sections.summary = L.slice(0, jobs[0].headStart); }
+  }
   // Resumo.
   const summary = (sections.summary?.join(" ") || lines.find((l) => l.length > 80 && !isContact(l)) || "").slice(0, 900);
 

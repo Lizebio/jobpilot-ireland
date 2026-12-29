@@ -173,7 +173,7 @@ try {
       R.check(/^Pronto · StampWise$/.test(await pg.title()), `título da aba na tela Pronto: “${await pg.title()}”`, "novato");
       // Instalar a extensão: do botão da tela Pronto aos passos, com o endereço para copiar.
       const ext = await pg.$("#fr-ext");
-      R.check(Boolean(ext), "sem a extensão, a tela Pronto oferece “Instalar a extensão e enviar”", "novato");
+      R.check(Boolean(ext), "sem a extensão, a tela Pronto oferece instalar a extensão", "novato");
       if (ext) {
         await ext.click(); await pg.waitForSelector("#extensao");
         R.check(Boolean(await pg.$("#extaddr")) && Boolean(await pg.$("#extreload")) && Boolean(await pg.$("#extensao a[download]")), "a Ajuda mostra os passos da extensão com “Baixar”, “Copiar o endereço” e “Já instalei”", "novato");

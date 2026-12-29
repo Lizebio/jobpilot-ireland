@@ -31,7 +31,7 @@ export async function openForm(opts) {
   const u = new URL(opts.url);
   const html = fs.readFileSync(path.join(FIX, opts.fixture), "utf8")
     .replace("<body>", `<body><script>window.__OPTS=${JSON.stringify(opts.choices || {})};window.__FX_THANKS=${opts.thanks ? "true" : "false"}</script>`)
-    .replace("</body>", `<script src="/__fx_shim.js"></script></body>`);
+    .replace("</body>", `${opts.extraHtml || ""}<script src="/__fx_shim.js"></script></body>`);
   await ctx.route("**/*", (r) => {
     const q = new URL(r.request().url());
     if (q.hostname === u.hostname && q.pathname === "/__fx_shim.js") return r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(path.join(FIX, "shim.js"), "utf8") });

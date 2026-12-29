@@ -217,3 +217,12 @@ test("chave de desligar por plataforma (index.auto do feed)", () => {
   assert.equal(off.ok, false); assert.match(off.why, /pausado/);
   assert.equal(laneOf({ ...job, ats: "greenhouse" }, { ext: true, auto: { greenhouse: true } }).ok, true);
 });
+
+test("rótulos curtos de fatos do perfil vão para o perfil, não para resposta escrita", async () => {
+  const { RULES } = await import("../src/oneclick.js");
+  const key = (l) => RULES.find(([re]) => re.test(l.toLowerCase()))?.[1];
+  assert.equal(key("City"), "city");
+  assert.equal(key("Country"), "country_residence");
+  assert.equal(key("Native language"), "native_language");
+  assert.equal(key("Working eligibility status in Ireland"), "work_auth_type");
+});

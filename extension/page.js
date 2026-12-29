@@ -34,7 +34,20 @@
     }
     return norm(parts.filter(Boolean).join(" | "));
   }
-  const visible = (el) => el.type === "file" || el.getClientRects().length > 0;
+  // Campo de texto precisa estar de fato à vista: um site pode esconder campos (fora da tela, opacidade 0, 1px) para
+  // colher telefone e endereço. Caixinhas e seletores costumam ser escondidos de propósito pelo próprio design do
+  // formulário (o rótulo é o que aparece), então para eles basta existir na página.
+  const seen = (el) => {
+    const r = el.getBoundingClientRect(), d = document.documentElement;
+    if (r.width < 4 || r.height < 4) return false;
+    if (r.right < 0 || r.bottom < -d.scrollHeight || r.left > Math.max(d.scrollWidth, innerWidth)) return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement || n.getRootNode?.().host) {
+      const cs = getComputedStyle(n);
+      if (cs.visibility === "hidden" || cs.display === "none" || +cs.opacity < 0.1) return false;
+    }
+    return true;
+  };
+  const visible = (el) => el.type === "file" || (el.getClientRects().length > 0 && (["checkbox", "radio"].includes(el.type) || el.tagName === "SELECT" || seen(el)));
   const fields = () => deepAll("input, textarea, select").filter((el) =>
     !el.disabled && !el.readOnly && !["hidden", "submit", "button", "image", "reset", "password", "search"].includes(el.type) && visible(el));
 

@@ -37,6 +37,11 @@ export const RULES = [
   [/in what cities are you available|which .*hubs? is within|which office location/, "work_city", "S"],
   [/country (where you currently reside|of residence|in which you are located)|current country|country you reside|your country of residence|choose the country in which you are located/, "country_residence", "P"],
   [/postal code|post ?code|zip code|eircode/, "postal_code", "P"],
+  // Rótulos curtos de fato do perfil (iam para "resposta escrita" e travavam o envio): "City", "Country", "Native language".
+  [/^(city|town|city\/town|town\/city|city or town|current city)$/, "city", "P"],
+  [/^(country|country of residence|current country of residence)$/, "country_residence", "P"],
+  [/native language|mother tongue|first language/, "native_language", "P"],
+  [/working eligibility status|eligibility status in ireland|work eligibility in ireland/, "work_auth_type", "S"],
   [/^location( \(city\))?$|current location|where (do you|are you) currently (live|based)|where do you currently live|precise location|town or (area|city)|which town or city|city, timezone|your city and country/, "city", "P"],
   [/(currently|are you) (based|located|living|residing) in|do you live in|based\/living in|located in (greece|spain|ireland)|currently based in the country|commutable distance|within a commutable|confirm you'?re based in/, "based_in_ireland", "S"],
   [/move out of the state\/country|plan to move|relocat/, "relocate", "S"],
@@ -103,7 +108,8 @@ export const VISA_DEFAULTS = {
   eu: { work_auth: true, sponsor_now: false, sponsor_future: false },
   stamp4: { work_auth: true, sponsor_now: false, sponsor_future: false },
   stamp1g: { work_auth: true, sponsor_now: false, sponsor_future: true },
-  stamp2: { work_auth: true, sponsor_now: true, sponsor_future: true },
+  // Stamp 2: meio período (20h nas aulas, 40h nas férias) sem patrocínio. Vaga de tempo integral já fica fora (stamp2_hours).
+  stamp2: { work_auth: true, sponsor_now: false, sponsor_future: true },
   stamp1: { work_auth: true, sponsor_now: true, sponsor_future: true },
   stamp3: { work_auth: false, sponsor_now: true, sponsor_future: true },
   needs_sponsorship: { work_auth: false, sponsor_now: true, sponsor_future: true },
@@ -125,7 +131,7 @@ export const NEED_LABEL = {
 // Qual resposta pronta cada chave do formulário usa (null = vem do perfil ou é automática).
 const NEED_OF = {
   work_auth: "work", needs_sponsorship: "work", work_auth_type: "work", visa_expiry: "work", export_control: "declarations",
-  postal_code: "postal_code", based_in_ireland: null, country_residence: null, work_country: null, work_city: null, timezone: null, conditional_followup: null,
+  postal_code: "postal_code", based_in_ireland: null, country_residence: null, native_language: null, work_country: null, work_city: null, timezone: null, conditional_followup: null,
   relocate: "relocate", remote_pref: "remote_pref", onsite_ok: "onsite_ok", shifts_ok: "shifts_ok", job_travel: "job_travel", job_conditions: "job_conditions",
   internship: "internship", restrictive_covenants: "declarations", relatives: "declarations", gov_official: "declarations", referred: null,
   outside_business: "declarations", other_deadlines: "declarations", accommodation: null, how_heard: "how_heard", salary: "salary", notice: "notice",
@@ -477,7 +483,7 @@ export function resolveSpec(spec, ctx = {}) {
     school: edu.school, field_of_study: edu.degree, graduation: edu.end, salary: salaryText, notice: NOTICE_TXT[A.notice] || "",
     start_date: A.start_date || (A.notice === "immediately" ? "Immediately" : A.notice ? `After ${A.notice} notice` : ""),
     work_auth_type: VISA_NAME[A.visa] || "", timezone: "GMT (Dublin)", conditional_followup: "N/A", how_heard: { job_board: "Job board", company_site: "Company website", linkedin: "LinkedIn", friend: "Friend" }[A.how_heard] || "",
-    languages: langs.join(", "), degree: edu.degree, profile_summary: String(P.summary || per.summary || "").trim(), visa_expiry: A.visa_expiry || "", pronouns: "Prefer not to say", eeo: "Prefer not to say",
+    languages: langs.join(", "), native_language: (P.languages || []).filter((l) => typeof l === "object" && /native|nativ|materna|bilingual/i.test(l.level || "")).map((l) => (/portugu/i.test(l.name) ? "Portuguese" : /espanhol/i.test(l.name) ? "Spanish" : l.name))[0] || "", degree: edu.degree, profile_summary: String(P.summary || per.summary || "").trim(), visa_expiry: A.visa_expiry || "", pronouns: "Prefer not to say", eeo: "Prefer not to say",
   };
   const fills = [], missing = [];
   let skipped = 0;

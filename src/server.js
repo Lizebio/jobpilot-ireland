@@ -186,7 +186,7 @@ function planOf(user) {
 }
 
 app.post("/api/auth/register", rateLimit, wrap((req, res) => {
-  const { email, password, name, invite } = req.body || {};
+  const { email, password, name, invite, adminToken } = req.body || {};
   const mail = (email || "").toLowerCase().trim();
   const validInvite = INVITE_CODES.includes((invite || "").trim());
   // Sem link de pagamento, o cadastro exige código (ou e-mail já liberado/admin).
@@ -199,7 +199,10 @@ app.post("/api/auth/register", rateLimit, wrap((req, res) => {
   startSession(res, lastInsertRowid);
   const site = appUrl() || origin(req);
   // Sem e-mail configurado não há como confirmar: a conta já nasce confirmada (e os envios ficam desligados).
-  if (!mailEnabled) run("UPDATE users SET email_verified_at=datetime('now') WHERE id=?", lastInsertRowid);
+  // Exceção: e-mail da lista de admin sem SMTP só nasce confirmado com o ADMIN_SETUP_TOKEN (senão quem cadastrasse
+  // primeiro o e-mail do dono viraria admin).
+  const adminOk = !adminListed(mail) || (process.env.ADMIN_SETUP_TOKEN && String(adminToken || "") === process.env.ADMIN_SETUP_TOKEN);
+  if (!mailEnabled && adminOk) run("UPDATE users SET email_verified_at=datetime('now') WHERE id=?", lastInsertRowid);
   else sendVerify({ id: lastInsertRowid, email: mail, name: name.trim() }, site);
   sendMail({ to: mail, subject: "Bem-vindo ao StampWise", html: mailLayout(`Bem-vindo, ${name.trim().split(" ")[0]}!`,
     `<p>Sua conta está pronta. Em 3 passos você chega ao primeiro CV sob medida:</p><ol><li>Envie seu CV (ou comece do zero).</li><li>Diga seu visto e as vagas que procura.</li><li>Ligue o <b>piloto automático</b>: ele busca vagas todo dia e deixa CV e carta prontos.</li></ol>`,
@@ -476,7 +479,7 @@ app.post("/api/account/import-local", session, wrap((req, res) => {
   if (empty) run("UPDATE profiles SET data=?, updated_at=datetime('now') WHERE user_id=?", JSON.stringify({ ...d.profile, personal: { ...d.profile.personal, email: d.profile.personal?.email || req.user.email } }), req.uid);
   const jobIds = new Map(); let jobs = 0, apps = 0;
   for (const j of d.jobs.slice(0, 2000)) {
-    const saved = saveJob(req.uid, j.kind === "freelance" ? "freelance" : "job", { ...j, external_id: j.external_id || `import-${j.id}` }, getProfile(req.uid));
+    const saved = saveJob(req.uid, j.kind === "freelance" ? "freelance" : "job", { ...j, source: "import", external_id: j.external_id || `import-${j.id}` }, getProfile(req.uid));
     jobIds.set(j.id, saved.id); jobs++;
   }
   for (const a of d.applications.slice(0, 2000)) {
@@ -636,7 +639,7 @@ app.post("/api/jobs", auth, wrap(async (req, res) => {
   if (b.url && !b.description) j = await importFromUrl(b.url);
   else {
     if (!b.title || !b.description) throw bad("Título e descrição são obrigatórios");
-    j = { source: "manual", external_id: crypto.randomUUID(), ...b };
+    j = { ...b, source: b.source === "extension" ? "extension" : "manual", external_id: crypto.randomUUID() }; // a origem não vem do cliente (só "capturada pela extensão")
   }
   const saved = saveJob(req.uid, b.kind || "job", j, getProfile(req.uid));
   res.json(jobRow(saved));
@@ -724,6 +727,9 @@ function sendCheck(uid, d) {
   if (d.sent_to || d.events?.some((e) => e.type === "emailed")) return no("sent", `Já enviada para ${d.sent_to || "a empresa"}.`);
   if (!["draft", "ready"].includes(d.status)) return no("status", "Esta candidatura já saiu da fase de envio.");
   if (!d.cv_data || !d.cover_letter) return no("notready", "Prepare o CV e a carta primeiro.");
+  // Só vaga que veio de uma fonte (busca, feed, link do anúncio) sai pelo nosso SMTP. Vaga digitada ou colada à mão,
+  // ou trazida de um backup, tem o e-mail escrito pela própria pessoa: sairia para qualquer endereço, em nome do site.
+  if (["manual", "import", "extension"].includes(d.job?.source)) return no("manual", "Vaga adicionada à mão: o envio por e-mail daqui é só para vagas da busca. Use “Abrir e-mail com a carta” para mandar do seu e-mail.");
   const to = cleanEmail(d.job?.apply_email);
   if (!to || !EMAIL_RE.test(to)) return no("noemail", "Esta vaga não tem e-mail para candidatura: o envio é pelo site da empresa (1 clique).");
   if (BLOCKED_USER.test(to.split("@")[0]) || (realMail && RESERVED_TLD.test(to))) return no("bademail", `O e-mail da vaga (${to}) não parece ser de recrutamento. Envie pelo site da empresa.`);
@@ -737,6 +743,9 @@ function sendCheck(uid, d) {
                    AND a.applied_at >= datetime('now','-30 days') AND (a.sent_to=? OR (?<>'' AND lower(trim(j.company))=?))`, uid, d.id, to, company, company);
   if (dup) return no("dup", "Você já enviou uma candidatura para esta empresa nos últimos 30 dias.");
   const today = one(`SELECT COUNT(*) n FROM events e JOIN applications a ON a.id=e.application_id WHERE a.user_id=? AND e.type='emailed' AND e.created_at >= datetime('now','-1 day')`, uid).n;
+  // Mesmo endereço recebendo de muitas contas no mesmo dia: segura (a reputação do domínio do site é de todos).
+  const toAll = one(`SELECT COUNT(*) n FROM applications WHERE sent_to=? AND applied_at >= datetime('now','-1 day')`, to).n;
+  if (toAll >= Number(process.env.PER_RECIPIENT_MAX || 15)) return no("cap", "Este e-mail de recrutamento já recebeu muitas candidaturas pelo StampWise hoje. Tente amanhã ou envie pelo seu e-mail.");
   if (today >= AUTOSEND_MAX) return no("cap", `Limite de ${AUTOSEND_MAX} envios por dia atingido (protege sua reputação). Continua amanhã.`);
   return { ok: true, to };
 }
@@ -1097,5 +1106,5 @@ app.use(staticFiles({ root: "public", modules: Object.fromEntries(BROWSER_MODULE
 app.use(express.static(path.resolve("public")));
 const PORT = Number(process.env.PORT || 3000);
 // Sem SMTP não há como provar que o e-mail é de quem cadastrou: a conta nasce confirmada.
-if (!mailEnabled && ADMIN_EMAILS.length) console.warn("Aviso: ADMIN_EMAILS sem SMTP_URL. Cadastre a conta de admin antes de abrir o site, ou ligue o SMTP.");
+if (!mailEnabled && ADMIN_EMAILS.length) console.warn(process.env.ADMIN_SETUP_TOKEN ? "Aviso: ADMIN_EMAILS sem SMTP_URL: a conta de admin só é confirmada no cadastro com o ADMIN_SETUP_TOKEN." : "Aviso: ADMIN_EMAILS sem SMTP_URL e sem ADMIN_SETUP_TOKEN: ninguém vira admin até ligar o SMTP (ou definir ADMIN_SETUP_TOKEN).");
 app.listen(PORT, () => console.log(`StampWise IE em http://localhost:${PORT}  (IA: ${ai.aiEnabled ? "Claude" : "modo heurístico"})`));

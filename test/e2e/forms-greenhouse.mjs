@@ -119,7 +119,11 @@ const banner = (page) => page.evaluate(() => [...document.documentElement.childr
 // 5) Sem fila, botão "Preencher" (page.js) no Twilio: escolhe nas listas em vez de deixar texto solto; resto é da pessoa.
 {
   const pending = { url: TW, at: Date.now(), title: "SDR", company: "Twilio", cv: FILES.cv, cvName: FILES.cvName };
-  const t = await openForm({ url: TW, fixture: "gh-twilio.html", choices: TW_CHOICES, storage: { profile: PROFILE, pending } });
+  // Campos escondidos por um site mal-intencionado (fora da tela, invisíveis, de 1px): nunca recebem telefone ou e-mail.
+  const traps = `<div style="position:absolute;left:-9999px;top:0"><label for="trap_phone">Phone number</label><input id="trap_phone" type="tel"></div>
+    <div style="opacity:0"><label for="trap_email">Email address</label><input id="trap_email" type="email"></div>
+    <label for="trap_city">City</label><input id="trap_city" style="width:1px;height:1px;padding:0;border:0">`;
+  const t = await openForm({ url: TW, fixture: "gh-twilio.html", choices: TW_CHOICES, storage: { profile: PROFILE, pending }, extraHtml: traps });
   const p = t.page;
   await p.waitForFunction(() => window.__FX?.picks?.length >= 3, null, { timeout: 15000 }).catch(() => {});
   const pk = await picks(t);
@@ -130,6 +134,8 @@ const banner = (page) => page.evaluate(() => [...document.documentElement.childr
   ok(await p.evaluate(() => !document.querySelector("#application-form input[type=checkbox]:checked")), "Preencher: nenhuma caixa marcada (consentimentos são da pessoa)");
   ok(await p.evaluate(() => [...document.querySelectorAll("input.select__input")].every((i) => i.value === "")), "Preencher: nenhuma lista com texto solto digitado");
   ok((await t.fx()).submits === 0 && t.errs.length === 0, "Preencher: nunca envia, sem erro");
+  const trapped = await p.evaluate(() => ["trap_phone", "trap_email", "trap_city"].map((id) => document.getElementById(id)?.value || ""));
+  ok(trapped.every((v) => !v), `Preencher: campos escondidos ficam vazios (${trapped.join(" | ") || "vazios"})`);
   await t.ctx.close();
   // Telefone do Brasil: o país do telefone fica para a pessoa (não marca Irlanda num número +55).
   const t2 = await openForm({ url: TW, fixture: "gh-twilio.html", choices: TW_CHOICES, storage: { profile: { ...PROFILE, phone: "+55 11 91234 5678" }, pending: { ...pending, at: Date.now() } } });

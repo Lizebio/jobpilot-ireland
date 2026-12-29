@@ -32,6 +32,9 @@ export const CITIES = [
   { slug: "kilkenny", name: "Kilkenny", m: /\bkilkenny\b/i },
   { slug: "sligo", name: "Sligo", m: /\bsligo\b/i },
   { slug: "kildare", name: "Kildare", m: /\b(kildare|naas|maynooth|leixlip|newbridge|celbridge)\b/i },
+  { slug: "wexford", name: "Wexford", m: /\b(wexford|enniscorthy|gorey|new ross)\b/i },
+  { slug: "athlone", name: "Athlone e Westmeath", m: /\b(athlone|mullingar|westmeath)\b/i },
+  { slug: "drogheda-dundalk", name: "Drogheda e Dundalk", m: /\b(drogheda|dundalk|louth)\b/i },
 ];
 export const COMBO_CITIES = 4;
 

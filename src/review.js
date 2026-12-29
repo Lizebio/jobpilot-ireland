@@ -468,8 +468,10 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
   if (m.seniority_gap) W("seniority", "A vaga é para um nível acima da sua experiência atual.");
   if (m.blockers.includes("english_level")) W("english_level", "A vaga pede inglês fluente e seu perfil mostra nível intermediário.");
   if (!A.remote) {
-    const jc = countyOf(A.location), mine = new Set([...(p.ireland?.counties || []).map(countyOf), countyOf(per.location)].filter(Boolean));
-    if (jc && mine.size && !mine.has(jc)) B("location", `A vaga é em ${A.location} e você procura em ${[...mine].join(", ")}.`);
+    // Vaga em várias cidades ("Cork, Ireland; Dublin, Ireland"): basta uma ser onde a pessoa procura.
+    const jcs = String(A.location || "").split(/\s*(?:;|\/|\||\bor\b|\bou\b|·)\s*/i).map(countyOf).filter(Boolean);
+    const mine = new Set([...(p.ireland?.counties || []).map(countyOf), countyOf(per.location)].filter(Boolean));
+    if (jcs.length && mine.size && !jcs.some((c) => mine.has(c))) B("location", `A vaga é em ${A.location} e você procura em ${[...mine].join(", ")}.`);
   }
   let review = null;
   if (cv) {
@@ -477,9 +479,11 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
     // Bloqueia o que está no CV de fato; português que ficou fora do CV é só aviso.
     if (review.findings.some((f) => f.id === "ats.roles" && f.severity === "blocker")) B("cv_structure", review.findings.find((f) => f.id === "ats.roles" && f.severity === "blocker").title_pt + ". Corrija o perfil antes de enviar.");
     if (review.findings.some((f) => f.id === "eng.pt" || f.id === "ats.titles_en")) B("pt_text", "Há texto em português no CV.");
-    // Item em português que ficou fora do CV não trava o envio: o CV que sai está todo em inglês. Só avisa.
-    else if (cv.pt_bullets > 0) W("pt_profile", `${cv.pt_bullets} ${cv.pt_bullets > 1 ? "itens de experiência em português ficaram" : "item de experiência em português ficou"} fora deste CV. Traduza no perfil para ${cv.pt_bullets > 1 ? "eles entrarem" : "ele entrar"}.`);
-    else if ((cv.blockers || []).includes("pt_text")) W("pt_profile", "Parte do seu perfil está em português e ficou fora deste CV.");
+    // Item em português que ficou fora do CV não trava o envio nem gera aviso: o CV que sai está todo em inglês, e um
+    // aviso aqui faz a pessoa achar que precisa revisar (feedback real, 28/12). A tela do perfil mostra o que ficou de fora.
+    // Cabeçalho mal lido: data no cargo ("Software Developer, Acme Jan '21") ou empresa "Present". Não sai assim.
+    const badHead = (cv.experience || []).find((e) => /\b(19|20)\d{2}\b|['’]\d{2}\b/.test(`${e.role || ""} ${e.company || ""}`) || /^(present|current|now|atual)$/i.test(String(e.company || "").trim()));
+    if (badHead) B("cv_structure", `Cargo ou empresa lido errado do seu CV (“${String(badHead.role || "").slice(0, 40)} / ${String(badHead.company || "").slice(0, 30)}”). Corrija em Perfil › Experiência.`);
     if ((cv.experience || []).length && !(cv.experience || []).some((e) => (e.bullets || []).length)) B("cv_structure", "O CV ficou sem nenhum item de experiência.");
     // CV só com nome e resumo não sai: a empresa receberia uma folha quase em branco.
     if (!["experience", "education", "additional", "certifications", "projects"].some((k) => (cv[k] || []).length)) B("cv_structure", "O CV está quase vazio. Acrescente em Perfil pelo menos um trabalho, curso ou trabalho voluntário.");
@@ -498,7 +502,7 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
     if (!vc.ok) B("claims", `A carta cita algo que não está no perfil: ${vc.issues.slice(0, 3).map((i) => i.token).join(", ")}.`);
     const linked = letter.meta ? letter.meta.proofs > 0 : /(You mention|is central to this role|The ad asks for|My experience covers|The ad mentions|I see the job involves|I noticed the role includes|comes up a lot in the ad|Much of the role is about)/.test(body);
     if (!linked) W("letter_generic", "A carta não liga a vaga a um fato do seu perfil.");
-    if (words(body) < 120) W("letter_short", "Carta curta: menos de 120 palavras.");
+    if (words(body).length < 120) W("letter_short", "Carta curta: menos de 120 palavras.");
   } else B("letter_lint", "Carta não gerada.");
   for (const a of answers) {
     const val = a?.answer && typeof a.answer === "object" && !Array.isArray(a.answer) ? a.answer.answer : a?.answer;

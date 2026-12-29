@@ -19,11 +19,9 @@ try {
   const blocked = (cv.blockers || []).length > 0 || bullets === 0;
   const warned = /portugu|corrig|inglês|bloque|rascunho/i.test(card + " " + (await text(pg, "#fr-acts")));
   R.check(!blocked || warned, `QA-12 tela “Pronto”: o 1º CV tem ${bullets} item(ns) de experiência e bloqueios [${(cv.blockers || []).join(", ")}]; o cartão avisa? ${warned ? "sim" : "não"} (“${card.slice(0, 90)}”)`, "cv + produto");
-  if (blocked && await pg.$("#fr-share")) {
-    if (await pg.$("#fr-terms")) await pg.check("#fr-terms");
-    await pg.click("#fr-share"); await pg.waitForTimeout(1500);
-    const toasts = await pg.evaluate(() => (window.__toasts || []).map((t) => t.text));
-    R.check(!toasts.some((t) => /Antes de compartilhar, corrija/.test(t)), `QA-12 o botão principal “Compartilhar o PDF” não pode só dar erro (toasts: ${toasts.join(" / ") || "nenhum"})`, "cv + produto");
+  if (blocked && await pg.$("#fr-apply")) {
+    await pg.click("#fr-apply"); await pg.waitForTimeout(1500);
+    R.check(/#\/turbo\/celular\//.test(new URL(pg.url()).hash), `QA-12 o botão principal “Candidatar agora” leva ao envio pelo celular (${new URL(pg.url()).hash})`, "cv + produto");
   }
   await pg.goto(site.url + "#/pipeline"); await pg.waitForTimeout(2000);
   const pipe = await text(pg, "main");

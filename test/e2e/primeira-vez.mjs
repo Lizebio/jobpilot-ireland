@@ -208,8 +208,8 @@ async function ui() {
         R.check(readies.includes(shown.ready) && shown.ready <= shown.matched, `[linkedin] “${shown.ready} prontas” vem do mesmo plano (${readies.join("/")})`, UX);
         warn(r.marks["sw:ready"] <= 4000, `[linkedin] do drop aos números: ${r.marks["sw:ready"] ?? "?"} ms (meta ≤ 4.000)`);
         R.check(Boolean(await pg.$("#fr-cv")), "[linkedin] o 1º CV já está preparado no momento mágico", UX);
-        if (await pg.$("#fr-terms")) { R.check(!(await pg.isChecked("#fr-terms")), "[linkedin] os termos não vêm marcados", UX); await r.m.check("#fr-terms", "aceito os termos"); }
-        R.check(Boolean(await pg.$("#fr-wipe")), "[linkedin] “Apagar tudo deste navegador” aparece para o convidado", UX);
+        if (await pg.$("#fr-terms")) R.check(/Ao continuar, você aceita/.test(await pg.textContent("#fr-terms")) && !(await pg.$("#fr-terms input")), "[linkedin] termos: aviso colado no botão, sem caixinha que trava", UX);
+        R.check(!(await pg.$("#fr-wipe")), "[linkedin] “Apagar tudo” não fica na tela de sucesso (está em Conta)", UX);
         if (!(await pg.$("#fr-send"))) R.check(false, "[linkedin] desktop com a extensão: botão de enviar (#fr-send)", UX);
         else {
           const clicked = Date.now();
@@ -295,8 +295,8 @@ async function ui() {
         R.check(Boolean(cv), `[portugues] o 1º CV já vem pronto (barista em Cork no feed)${cv ? "" : `: ${(await pg.textContent("#fr-cv").catch(() => "")).trim().slice(0, 100)}`}`, "ux + inferencia");
         // CV com pontos em português (QA-12): antes de compartilhar, o rascunho em inglês para aceitar; nunca um "Compartilhar" que só dá erro.
         const fix = cv && await pg.$("#fr-fixpt");
-        if (cv) R.check(fix ? !(await pg.$("#fr-share")) && Boolean(await pg.$("#fr-open")) : Boolean(await pg.$("#fr-share")) && Boolean(await pg.$("#fr-open")),
-          fix ? "[portugues] no celular: CV com português pede o rascunho em inglês antes de compartilhar, e mostra o CV" : "[portugues] no celular: compartilhar o PDF e ver o CV", UX);
+        if (cv) R.check(fix ? !(await pg.$("#fr-apply")) && Boolean(await pg.$("#fr-open")) : Boolean(await pg.$("#fr-apply")) && Boolean(await pg.$("#fr-open")),
+          fix ? "[portugues] no celular: CV com português pede o rascunho em inglês antes, e mostra o CV" : "[portugues] no celular: “Candidatar agora” e ver o CV", UX);
       }
     } catch (e) { R.check(false, `[portugues] ${e.message.split("\n")[0]}`, UX); }
     await b.close(); site2.close(); site.url = url0;

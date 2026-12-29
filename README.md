@@ -119,6 +119,7 @@ Requer Node.js 22.9+ (usa o SQLite nativo do Node, sem compilar nada). Os dados 
 | `PRICE_LABEL` | Opcional: texto do preço (padrão: “a partir de” o passe mais barato) |
 | `LEGAL_NAME`, `LEGAL_ADDRESS` | Quem opera o serviço, mostrado na privacidade e nos termos (obrigatório antes de cobrar) |
 | `ADMIN_EMAILS` | E-mails (separados por vírgula) que veem o painel **Admin** |
+| `ADMIN_SETUP_TOKEN` | Só sem SMTP: um código longo e secreto. Crie a conta de admin abrindo `https://seu-site/?admin=CÓDIGO#/register`. Sem ele (e sem SMTP), ninguém vira admin: evita que outra pessoa cadastre o seu e-mail primeiro |
 | `CONTACT_EMAIL` | E-mail de suporte exibido no login e na página de privacidade |
 | `FOLLOWUP_DAYS` | Dias até sugerir o follow-up (padrão 7) |
 | `FREE_CREDITS` | Candidaturas completas no plano grátis (padrão 3; `0` = só o rastreador é grátis) |

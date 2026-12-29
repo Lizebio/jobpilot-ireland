@@ -375,7 +375,7 @@ function renderLanding() {
   document.body.classList.remove("is-auth");
   document.body.classList.add("is-landing");
   const keep = app.contains(document.activeElement) && document.activeElement.id; // Tab dado na cópia pré-renderizada não se perde
-  app.innerHTML = landingHtml({ price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail, legalName: cfg().legalName || SITE.legalName, paymentLink: cfg().paymentLink, passes: passes(), guarantee: guaranteeOn() });
+  app.innerHTML = landingHtml({ firefoxAddonUrl: SITE.firefoxAddonUrl || "", price: price(), freeCredits: cfg().freeCredits ?? SITE.freeCredits ?? 3, local: LOCAL, appUrl: SITE.appUrl, contactEmail: cfg().contactEmail || SITE.contactEmail, legalName: cfg().legalName || SITE.legalName, paymentLink: cfg().paymentLink, passes: passes(), guarantee: guaranteeOn() });
   const seoT = $("#seo-links"); if (seoT) app.querySelector("[data-seo-links]")?.replaceWith(seoT.content.cloneNode(true)); // links das páginas de vagas (só no build do Pages)
   if (keep) document.getElementById(keep)?.focus({ preventScroll: true });
   window.__swLanding = true; // boot.js deixa de guardar toques: daqui em diante o app responde
@@ -433,7 +433,8 @@ function showAuth(mode) {
     billing: LOCAL ? Boolean(SITE.appUrl) : cfg().billing, contactEmail: cfg().contactEmail || SITE.contactEmail,
     onMode: (m) => history.replaceState(null, "", AUTH_HASH[m]),
     onHome: () => { location.hash = "#/"; },
-    onSubmit: (m, body) => api(`/api/auth/${m}`, { method: "POST", body }),
+    // Servidor sem SMTP: a conta de admin é criada pelo link com ?admin=<ADMIN_SETUP_TOKEN> (veja o README).
+    onSubmit: (m, body) => api(`/api/auth/${m}`, { method: "POST", body: m === "register" && new URLSearchParams(location.search).get("admin") ? { ...body, adminToken: new URLSearchParams(location.search).get("admin") } : body }),
     onReset: (email) => local.removeAccount(email),
     onDone: async () => {
       authCtl = null;
@@ -736,7 +737,12 @@ async function dataFileIn(file, kind, sh) {
         });
         $("#xin").onkeydown = (e) => e.key === "Enter" && $("#xgo").click();
       });
-    } else data = await file.text();
+    } else {
+      // Backup .json sem código: pergunta sempre. Um site pode empurrar um arquivo pelo "Compartilhar" (share-target)
+      // e plantar dados de contato que depois iriam para os formulários.
+      if (!confirm(`Abrir o backup “${String(file.name || "arquivo").slice(0, 60)}” no StampWise? Só continue se foi você que escolheu este arquivo.`)) return;
+      data = await file.text();
+    }
     if (!profileEmpty(state.profile) && !confirm(sh?.STRINGS?.transferReplace || "Isto troca os dados deste navegador pelos do arquivo. Continuar?")) return;
     local.importData(data);
     persistP().then((P) => P.markBackup()).catch(() => {}); // quem restaurou tem a cópia na mão: o lembrete de cópia recomeça a contar daqui
@@ -933,21 +939,24 @@ function frActs(got) {
   const oc = got && oneClick(got.job);
   const p = plan(), more = Math.max(0, Math.min(5, (FR.plan.stats?.readyAfterAll || FR.plan.stats?.matched || 0) - 1));
   const cost = billing() && !state.me.pro ? ` <small>(usa ${more} de ${p.creditsLeft ?? 0} grátis)</small>` : "";
-  const terms = needTerms() && got ? `<label class="termsln"><input type="checkbox" id="fr-terms"><span>Aceito os <a href="terms.html" target="_blank">termos de uso</a> e a <a href="privacy.html" target="_blank">privacidade</a>.</span></label>` : "";
+  // Aceite pelo próprio botão (o aviso fica colado nele): sem caixinha que trava o passo principal e só avisa num toast.
+  const terms = needTerms() && got ? `<p class="termsln tiny muted" id="fr-terms">Ao continuar, você aceita os <a href="terms.html" target="_blank">termos de uso</a> e a <a href="privacy.html" target="_blank">privacidade</a>.</p>` : "";
+  const phone = got && MOBILE && !(oc && ext);
   box.innerHTML = `${terms}<div class="row">
     ${got && oc && ext ? `<button class="btn primary lg" id="fr-send">${icon("send")} Enviar este CV</button>` : ""}
     ${got && oc && !ext && !MOBILE ? `<a class="btn primary lg" id="fr-ext" href="#/help">${icon("download")} Instalar a extensão e enviar</a>` : ""}
-    ${got && MOBILE ? `<button class="btn primary lg" id="fr-share">${icon("send")} Compartilhar o PDF</button>` : ""}
+    ${!got && !ext && !MOBILE ? `<a class="btn lg" id="fr-ext" href="#/help">${icon("download")} Instalar a extensão</a><a class="btn primary lg" href="#/search">${icon("search")} Ver as vagas</a>` : ""}
+    ${phone ? `<button class="btn primary lg" id="fr-apply">${icon("send")} Candidatar agora</button>` : ""}
     ${got ? `<button class="btn ${oc && (ext || !MOBILE) || MOBILE ? "" : "primary"} lg" id="fr-open">${icon("eye")} Ver o CV</button>` : ""}
     </div><div class="row fr-more">
     ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
     <a class="btn ghost" id="fr-turbo" href="#/${MOBILE ? "search" : "turbo"}">${icon(MOBILE ? "search" : "bolt")} ${MOBILE ? "Ver as vagas" : "Abrir o Modo Turbo"}</a></div>`;
-  const okTerms = () => { if (!$("#fr-terms") || $("#fr-terms").checked) { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; } toast("Marque o aceite dos termos para continuar."); $("#fr-terms").focus(); return false; };
-  // Marcou o aceite aqui: vale já, sem pedir de novo ao baixar o PDF dentro da candidatura.
-  if ($("#fr-terms")) $("#fr-terms").onchange = (e) => (e.target.checked ? localStorage.setItem(TERMS_KEY, new Date().toISOString()) : localStorage.removeItem(TERMS_KEY));
-  if ($("#fr-send")) $("#fr-send").onclick = (e) => { if (okTerms()) busy(e.currentTarget, () => sendApp(got.a)); };
-  if ($("#fr-open")) $("#fr-open").onclick = () => openApplication(got.a.id);
-  if ($("#fr-share")) $("#fr-share").onclick = (e) => { if (okTerms()) busy(e.currentTarget, () => frSharePdf(got.a)); };
+  // Tocou no botão ao lado do aviso: aceite registrado (vale também para o PDF dentro da candidatura).
+  const okTerms = () => { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; };
+  if ($("#fr-send")) $("#fr-send").onclick = (e) => { okTerms(); busy(e.currentTarget, () => sendApp(got.a)); };
+  if ($("#fr-open")) $("#fr-open").onclick = () => { okTerms(); openApplication(got.a.id); };
+  // Celular: direto para o envio pelo celular (salvar o CV, abrir o site, respostas prontas para copiar).
+  if ($("#fr-apply")) $("#fr-apply").onclick = () => { okTerms(); location.hash = `#/turbo/celular/${got.a.id}`; };
   if ($("#fr-more")) $("#fr-more").onclick = (e) => {
     if (cost && !confirm(`Preparar mais ${more} CVs usa ${more} das suas candidaturas grátis. Continuar?`)) return;
     const btn = e.currentTarget; let n = 0;
@@ -1620,7 +1629,7 @@ function laneJob(j) {
   const A = answersOf(), ap = j.apply || {};
   if (j.application && !["draft", "ready"].includes(j.application.status)) return { lane: "done", why: "Você já se candidatou" };
   if (turbo.recentTitle?.has(companyKey(j.company) + "|" + normTitle(j.title))) return { lane: "done", why: "Você já se candidatou a este cargo nesta empresa (últimos 90 dias)" };
-  if (!LOCAL && j.apply_email) return { lane: "ready", via: "email" };
+  if (!LOCAL && j.apply_email && !["manual", "import", "extension"].includes(j.source)) return { lane: "ready", via: "email" }; // vaga à mão: o servidor não envia
   if (ap.mm) return { lane: "out", why: "Pede alguém de fora da Irlanda ou outro idioma" };
   // Preenchida para você (SmartRecruiters): a extensão preenche e você confere e clica em Enviar. Nunca conta como 1 clique.
   if (ap.oc === "assist" && OC.laneOf({ ...ap, apply_email: null }, { ext: true, auto: autoNorm(turbo.auto) }).lane === "assist") return { lane: "assist", via: "assist", noExt: !(EXT.on && EXT.sr) };

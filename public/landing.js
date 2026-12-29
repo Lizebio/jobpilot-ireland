@@ -48,14 +48,15 @@ export function fillFeedNumbers(html, meta) {
   return html;
 }
 
-export function landingHtml({ price = "a partir de €4,90", freeCredits = 3, local = false, appUrl = "", contactEmail = "", legalName = "", paymentLink = "", passes = DEFAULT_PASSES, guarantee = false } = {}) {
+export function landingHtml({ firefoxAddonUrl = "", price = "a partir de €4,90", freeCredits = 3, local = false, appUrl = "", contactEmail = "", legalName = "", paymentLink = "", passes = DEFAULT_PASSES, guarantee = false } = {}) {
   const sell = canSell({ local, appUrl, passes, paymentLink, contactEmail, legalName });
   if (!passes?.length) passes = DEFAULT_PASSES;
   const share = `<span data-feed-share>uma parte das</span>`;
   const cta = `<button class="btn primary lg" data-go="start">Começar grátis ${icon("arrow")}</button>`;
   const faq = [
     ["Ele se candidata sozinho?", `Em parte das vagas, sim. Nas vagas com formulário Greenhouse ou Workable (hoje ${share} vagas do feed; em hotelaria e varejo são menos), a extensão do StampWise no Chrome do computador abre o formulário numa janela separada, preenche com o seu perfil e as suas respostas, anexa o CV e a carta daquela vaga e envia. As 3 primeiras você confere antes. “Enviada” só aparece com a página de confirmação da empresa. Captcha, código do seu e-mail ou pergunta nova: ele para e pergunta.${local ? "" : " Vagas que pedem o CV por e-mail podem ser enviadas pelo servidor."} Nas outras, ele prepara o CV e a carta e você envia pelo site da empresa.`],
-    ["Funciona no celular?", "Sim, para buscar vagas, preparar CVs e acompanhar as candidaturas. O envio automático roda no computador, porque depende da extensão do Chrome."],
+    ["Funciona no celular?", firefoxAddonUrl ? "Sim. Busca, CVs e candidaturas funcionam em qualquer celular. O envio automático roda no computador (Chrome ou Edge) e no Android pelo Firefox, com a extensão do StampWise. No iPhone, você envia pelo site da empresa com as respostas prontas para copiar." : "Sim, para buscar vagas, preparar CVs e acompanhar as candidaturas. O envio automático roda no computador, porque depende da extensão do Chrome."],
+    ["O StampWise é uma agência de emprego?", "Não. Ele não representa empresas, não seleciona ninguém e não promete entrevista. Ele prepara e envia as suas candidaturas, do jeito que você pedir, com os seus dados."],
     ["O StampWise inventa experiência no meu CV?", "Nunca. Ele escolhe, reorganiza e reescreve só o que você contou. Quando a vaga pede algo que você não tem, aparece como “faltando” para você decidir."],
     ["O CV parece feito por robô?", "Não deveria. O texto sai em inglês irlandês, com os seus fatos e sem as frases feitas típicas de texto gerado. Antes de enviar, uma checagem bloqueia português, frases genéricas e qualquer coisa que não esteja no seu perfil."],
     ["Para quantas vagas consigo aplicar por dia?", "Até 15 envios automáticos por dia (você pode subir para 30) e no máximo 2 por empresa por mês, para proteger o seu nome. O Modo Turbo mostra quantas vagas saem em 1 clique antes de você enviar."],

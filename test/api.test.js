@@ -92,7 +92,7 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
   const SECRET = "whsec_test123";
   let srv;
   before(async () => {
-    srv = await startServer({ PAYMENT_LINK_URL: "https://buy.stripe.com/test", STRIPE_WEBHOOK_SECRET: SECRET, ADMIN_EMAILS: "boss@test.ie", NODE_ENV: "production" });
+    srv = await startServer({ PAYMENT_LINK_URL: "https://buy.stripe.com/test", STRIPE_WEBHOOK_SECRET: SECRET, ADMIN_EMAILS: "boss@test.ie", ADMIN_SETUP_TOKEN: "setup-tok", NODE_ENV: "production" });
   });
   after(() => srv.stop());
 
@@ -177,7 +177,7 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
     assert.deepEqual([m.pro, m.plan.tier, m.plan.status], [false, "free", "refunded"]);
     // Admin libera 7 dias.
     const boss = srv.client();
-    await boss("POST", "/api/auth/register", { name: "Boss", email: "boss@test.ie", password: "password123" });
+    await boss("POST", "/api/auth/register", { name: "Boss", email: "boss@test.ie", password: "password123", adminToken: "setup-tok" });
     await boss("POST", "/api/auth/login", { email: "boss@test.ie", password: "password123" });
     assert.equal((await boss("POST", "/api/admin/grant", { email, days: 7 })).status, 200);
     m = (await req("GET", "/api/me")).json;
@@ -211,7 +211,7 @@ describe("venda: link de pagamento + webhook do Stripe + admin", () => {
 
   test("admin libera, revoga e reseta senha; não-admin é barrado", async () => {
     const adm = srv.client();
-    await adm("POST", "/api/auth/register", { name: "Boss", email: "boss@test.ie", password: "password123" });
+    await adm("POST", "/api/auth/register", { name: "Boss", email: "boss@test.ie", password: "password123", adminToken: "setup-tok" });
     await adm("POST", "/api/auth/login", { email: "boss@test.ie", password: "password123" });
     assert.equal((await adm("GET", "/api/me")).json.isAdmin, true);
     const user = srv.client(), email = uniq();

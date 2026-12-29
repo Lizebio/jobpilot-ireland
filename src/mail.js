@@ -42,7 +42,7 @@ export async function sendMail({ to, subject, html, text, from, replyTo, attachm
   if (!transport) {
     // Na memória guarda só nome e tamanho do anexo (não o arquivo).
     outbox.push({ ...msg, attachments: attachments?.map((a) => ({ filename: a.filename, size: a.content?.length || 0 })) });
-    if (outbox.length > 200) outbox.shift(); console.log(`[mail] para ${to}: ${subject}`); return true;
+    if (outbox.length > 200) outbox.shift(); console.log(`[mail] para ${String(to).replace(/^(.).*@/, "$1…@")}: ${subject}`); return true; // sem o endereço inteiro no log
   }
   try { await transport.sendMail(msg); return true; } catch (e) { console.error("[mail] falhou:", e.message); return false; }
 }
