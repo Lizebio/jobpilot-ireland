@@ -87,7 +87,7 @@ async function openApplication(id) {
   const letter = L || { subject: "", body: "" };
   const mailto = j.apply_email && L ? `mailto:${j.apply_email}?subject=${encodeURIComponent(letter.subject)}&body=${encodeURIComponent(letter.body)}` : "";
   // CV com português ou com algo que não está no perfil não sai em PDF (a mesma checagem do envio automático).
-  const ptCv = Boolean(cv) && !isF && hasPortuguese(cvPrinted(cv));
+  const ptCv = false; // a checagem (pdfCheck, logo abaixo) decide; ela corrige o português sozinha
   const step = (n, title, inner, done = false) => `<div class="s ${done ? "done" : ""}"><span class="k">PASSO ${n}</span><b>${title}</b>${inner}</div>`;
   const emailed = a.events.find((ev) => ev.type === "emailed");
   const sendBox = emailed ? `<div class="callout ok sendbox">${icon("mail")}<div><b>Enviada por e-mail${a.sent_to ? ` para ${esc(a.sent_to)}` : ""}</b> ${ago(emailed.created_at)}, com o CV em PDF anexado e a carta no corpo. As respostas chegam no seu e-mail.</div></div>`
@@ -131,7 +131,6 @@ async function openApplication(id) {
     const E = await cvEngine();
     const g = E.qualityGate({ profile: state.profile || {}, job: j, cv: draft.cv, letter: draft.letter?.body ? draft.letter : null });
     const b = g.blockers.filter((x) => PDF_STOP.includes(x.code));
-    if (!b.some((x) => x.code === "pt_text") && hasPortuguese(cvPrinted(draft.cv))) b.unshift({ code: "pt_text", pt: "Há texto em português no CV." });
     // Português no CV ou na carta: refaz os dois sozinho (já em inglês), sem pedir revisão.
     if (await autoFixPt(id, j.id, b)) { toast("Tinha português no CV ou na carta: refizemos tudo em inglês, sozinhos."); openApplication(id); return []; }
     const notes = [...g.blockers, ...g.warnings].filter((x) => GATE_NOTE.includes(x.code));

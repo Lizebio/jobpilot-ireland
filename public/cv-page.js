@@ -37,7 +37,6 @@ async function blockers() {
     const g = qualityGate({ profile: profile || {}, job: app.job, cv: app.cv_data, letter: null });
     for (const b of g.blockers) if (PDF_STOP.includes(b.code)) out.push(b.pt);
   } catch { /* sem a checagem completa, fica a do português */ }
-  if (hasPortuguese(cvPrinted(app.cv_data)) && !out.some((x) => /portugu/i.test(x))) out.unshift("Há texto em português no CV.");
   return out;
 }
 

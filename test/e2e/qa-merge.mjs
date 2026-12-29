@@ -43,6 +43,20 @@ try {
   const pt = q.experience.flatMap((e) => e.bullets || []).filter((x) => /\b(preparava|abertura|atendia|batia)\b/i.test(x));
   R.check(!pt.length, `QA-18 bullets já em inglês continuam em inglês (voltaram ao português: ${pt.join(" / ") || "nenhum"})`, "produto");
 
+  R.section("Perfil antigo em português, CV novo em inglês");
+  // Feedback real (28/12): o perfil antigo (de antes do leitor novo) tinha cargo, itens e resumo em português; reenviar o
+  // CV e juntar deixava o português e os empregos novos não apareciam direito. Agora fica o inglês e entram todos.
+  await put(pg, { ...p, summary: "Barista com 3 anos de experiência em cafeterias movimentadas.", experience: [
+    { role: "Barista", company: "Starbucks Shopping Iguatemi, São Paulo", start: "mar/2021", end: "dez/2023", bullets: ["Preparava cerca de 250 bebidas por turno", "Abertura e fechamento de caixa"], hidden: [] },
+    { role: "Vendedora", company: "Renner", start: "jan/2019", end: "fev/2021", bullets: ["Atendia clientes e organizava a vitrine", "Batia a meta de vendas todo mês"], hidden: [] }] });
+  await dropAndMerge(pg, cvs["ingles-ana"]);
+  const m = await localApi(pg, "/api/profile");
+  const roles = m.experience.map((e) => e.role);
+  R.check(roles.includes("Waitress") && roles.includes("Sales Assistant") && !roles.includes("Vendedora") && m.experience.length === 3, `todos os empregos, com o cargo em inglês: ${roles.join(", ")}`, "produto");
+  const ptLeft = m.experience.flatMap((e) => e.bullets || []).filter((x) => /\b(preparava|abertura|atendia|batia)\b/i.test(x));
+  R.check(!ptLeft.length, `itens em inglês no lugar dos em português (sobrou: ${ptLeft.join(" / ") || "nada"})`, "produto");
+  R.check(/^Barista with 3 years/.test(m.summary || ""), `resumo em inglês: “${(m.summary || "").slice(0, 50)}”`, "produto");
+
   R.section("CV de outra pessoa");
   const diff2 = await dropAndMerge(pg, cvs.barista);
   const r = await localApi(pg, "/api/profile");

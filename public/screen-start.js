@@ -276,7 +276,7 @@ async function frRead() {
   if (FR.prev) {
     const choice = await frDiff(FR.prev, p);
     if (choice === "replace") p = { ...p, experience: imp.profile.experience, knowledgeBank: [], answers: FR.prev.answers };
-    else p = mergeProfiles(FR.prev, p);
+    else p = mergeProfiles(FR.prev, p, (await import("./lexicon.js")).isPortuguese);
   }
   state.profile = p;
   try { await saveProfile(); } catch (e) { return frError("profile", e); }
@@ -362,21 +362,41 @@ const answered = (q) => {
 // Junta o CV novo ao perfil: experiências novas entram, as antigas ficam; banco de conhecimento e respostas não mudam.
 // Juntar = o perfil manda (QA-18). Do CV novo entra só o que falta: empregos novos, competências, idiomas, formação e
 // cursos que não estão no perfil, e campos vazios. Resumo, contato e textos já corrigidos ou traduzidos ficam como estão.
-function mergeProfiles(prev, next) {
+// Juntar o CV novo com o perfil que já existe. O que a pessoa escreveu em inglês fica; o que estava em português e o CV
+// novo traz em inglês (cargo, itens, resumo, título, formação, competências, idiomas) passa a ser o do CV novo.
+// isPt: src/lexicon.js › isPortuguese (o mesmo teste da checagem de envio).
+function mergeProfiles(prev, next, isPt = () => false) {
   const low = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
-  const same = (a, b) => low(a.company) && low(a.company) === low(b.company) && (low(a.role) === low(b.role) || (a.start && low(a.start) === low(b.start)) || (a.end && low(a.end) === low(b.end)));
+  const pt = (x) => Boolean(x) && isPt(String(x?.text ?? x?.name ?? x));
+  const mostlyPt = (arr = []) => arr.length > 0 && arr.filter(pt).length * 2 >= arr.length;
+  // Mesma empresa (com ou sem cidade depois da vírgula) e mesmo cargo, ou mesmo ano de início ou de fim ("mar/2021" = "Mar 2021").
+  const co = (x) => low(String(x || "").split(/\s*[,|–—]\s*|\s+-\s+/)[0]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
+  const yr = (x) => (String(x || "").match(/\d{4}/) || [""])[0];
+  const sameCo = (a, b) => { const x = co(a.company), y = co(b.company); return Boolean(x && y) && (x === y || x.startsWith(y + " ") || y.startsWith(x + " ")); };
+  const same = (a, b) => sameCo(a, b) && (low(a.role) === low(b.role) || (yr(a.start) && yr(a.start) === yr(b.start)) || (yr(a.end) && yr(a.end) === yr(b.end)) || pt(a.role) || pt(b.role));
   const union = (A = [], B = [], k = low) => [...A, ...B.filter((x) => !A.some((y) => k(y) === k(x)))];
   const fill = (A = {}, B = {}) => Object.fromEntries([...new Set([...Object.keys(B), ...Object.keys(A)])].map((k) => [k, A[k] != null && A[k] !== "" && !(Array.isArray(A[k]) && !A[k].length) ? A[k] : B[k]]));
+  const en = (a, b) => (a && !(pt(a) && b && !pt(b)) ? a : b || a || ""); // a (o que já existe), a não ser que esteja em português e b não
   const pe = prev.experience || [], ne = next.experience || [];
-  const experience = [...ne.map((e) => { const o = pe.find((x) => same(x, e)); return o ? { ...fill(o, e), bullets: o.bullets?.length ? o.bullets : e.bullets || [] } : e; }), ...pe.filter((o) => !ne.some((e) => same(o, e)))];
+  const experience = [...ne.map((e) => {
+    const o = pe.find((x) => same(x, e));
+    if (!o) return e;
+    const bullets = o.bullets?.length && !(mostlyPt(o.bullets) && e.bullets?.length && !mostlyPt(e.bullets)) ? o.bullets : e.bullets || o.bullets || [];
+    return { ...fill(o, e), role: en(o.role, e.role), bullets, hidden: (o.hidden || []).filter((h) => !pt(h)) };
+  }), ...pe.filter((o) => !ne.some((e) => same(o, e)))];
+  const nextHas = (k) => (next[k] || []).length > 0;
+  // Mesma escola duas vezes (curso em português no perfil, em inglês no CV novo): fica a em inglês.
+  const education = union(prev.education, next.education, (x) => low(`${x?.degree}|${x?.school}`))
+    .filter((x, i, all) => !(pt(x?.degree) && all.some((y, j) => j !== i && low(y?.school) && low(y?.school) === low(x?.school) && !pt(y?.degree))));
   return {
     ...fill(prev, next),
-    personal: fill(prev.personal, next.personal), ireland: fill(prev.ireland, next.ireland),
-    summary: prev.summary || next.summary || "",
+    personal: { ...fill(prev.personal, next.personal), headline: en(prev.personal?.headline, next.personal?.headline) },
+    ireland: fill(prev.ireland, next.ireland),
+    summary: en(prev.summary, next.summary),
     experience,
-    skills: union(prev.skills, next.skills, (x) => low(x?.name ?? x)),
-    languages: union(prev.languages, next.languages, (x) => low(x?.name ?? x)),
-    education: union(prev.education, next.education, (x) => low(`${x?.degree}|${x?.school}`)),
+    skills: union((prev.skills || []).filter((x) => !(nextHas("skills") && pt(x))), next.skills, (x) => low(x?.name ?? x)),
+    languages: union((prev.languages || []).filter((x) => !(nextHas("languages") && pt(x?.name ?? x))), next.languages, (x) => low(x?.name ?? x)),
+    education,
     certifications: union(prev.certifications, next.certifications),
     projects: union(prev.projects, next.projects, (x) => low(x?.name ?? x)),
     targetRoles: union(prev.targetRoles, next.targetRoles),

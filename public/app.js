@@ -961,7 +961,7 @@ function frFixPt(got, box) { return Promise.all([import("./sem-cv.js"), cvEngine
 async function frSharePdf(a) {
   const [E] = await Promise.all([cvEngine(), pdfReady()]);
   const g = E.qualityGate({ profile: state.profile || {}, job: a.job, cv: a.cv_data, letter: null });
-  if (g.blockers.some((x) => PDF_STOP.includes(x.code)) || hasPortuguese(cvPrinted(a.cv_data))) { toast("Antes de compartilhar, corrija o CV: veja o aviso.", true); return openApplication(a.id); }
+  if (g.blockers.some((x) => PDF_STOP.includes(x.code))) { toast("Antes de compartilhar, corrija o CV: veja o aviso.", true); return openApplication(a.id); }
   const file = new File([cvPdfBytes(a.cv_data, state.profile || {})], pdfName(state.profile?.personal?.name, "CV"), { type: "application/pdf" });
   const sh = await shareP;
   const how = sh?.sendFile ? await sh.sendFile(file, { title: a.job?.title || "CV" }) : (download(file.name, file, "application/pdf"), "downloaded");
@@ -1194,12 +1194,12 @@ async function fixAllPt(appId) {
   const clean = async () => {
     const a = await api(`/api/applications/${appId}`), body = {};
     if (a.cover_letter?.body) { const t = E.letterEnglishOnly(a.cover_letter.body); if (t !== a.cover_letter.body) body.cover_letter = { ...a.cover_letter, body: t }; }
-    if (a.cv_data) { const c = E.cvEnglishOnly(a.cv_data); if (JSON.stringify(c) !== JSON.stringify(a.cv_data)) body.cv_data = c; }
+    if (a.cv_data) { const c = E.cvEnglishFix(a.cv_data, state.profile || {}, a.job); if (JSON.stringify(c) !== JSON.stringify(a.cv_data)) body.cv_data = c; }
     if (Object.keys(body).length) await api(`/api/applications/${appId}`, { method: "PATCH", body });
     return { ...a, ...body };
   };
   const left = (a) => E.qualityGate({ profile: state.profile || {}, job: a.job, cv: a.cv_data, letter: a.cover_letter?.body ? a.cover_letter : null }).blockers.some((x) => x.code === "pt_text")
-    || hasPortuguese(cvPrinted(a.cv_data)) || hasPortuguese(a.cover_letter?.body);
+    || hasPortuguese(a.cover_letter?.body);
   let a = await clean();
   if (left(a) && a.job?.id) { await api(`/api/jobs/${a.job.id}/prepare`, { method: "POST" }); a = await clean(); }
   return !left(a);

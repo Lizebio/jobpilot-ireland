@@ -152,7 +152,6 @@ async function showOne(id) {
     const E = await cvEngine();
     const g = E.qualityGate({ profile: state.profile || {}, job: j, cv: a.cv_data, letter: a.cover_letter?.body ? a.cover_letter : null });
     const b = g.blockers.filter((x) => PDF_STOP.includes(x.code));
-    if (!b.some((x) => x.code === "pt_text") && hasPortuguese(cvPrinted(a.cv_data))) b.unshift({ code: "pt_text", pt: "Há texto em português no CV." });
     return b;
   };
   const showBlock = (b) => { const box = $("#ce-block"); if (box) box.innerHTML = b.length ? `<div class="callout warn mt-8" role="alert">${icon("alert")}<div><b>O PDF fica bloqueado até corrigir o CV.</b> ${b.map((x) => esc(x.pt)).join(" ")} <a href="#/pipeline/${a.id}">Corrigir o CV desta vaga</a></div></div>` : ""; if ($("#ce-cv")) $("#ce-cv").disabled = b.length > 0; };

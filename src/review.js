@@ -2,10 +2,10 @@
 // Sem IA, sem dependências: roda no servidor e no navegador.
 import { PT_TITLES, PT_DEGREES, IE_CERTS, IMPLIES, TERM, MARKET_SEED, FAMILY_NOUN, isPortuguese } from "./lexicon.js";
 import {
-  indexProfile, evidenceOf, analyzeJob, familyOf, normaliseBullet, fixWords, startsWithVerb, hasNumber, hasResult, parseMonth, roleSpan,
+  draftEnglish, indexProfile, evidenceOf, analyzeJob, familyOf, normaliseBullet, fixWords, startsWithVerb, hasNumber, hasResult, parseMonth, roleSpan,
   fixDateText, estimatePages, yearsIn, lintText, verifyClaims, findTerms, lower, words, aiStyle, humanise,
 } from "./jobtext.js";
-import { heuristicTailor, heuristicMatch, heuristicImport } from "./heuristic.js";
+import { heuristicTailor, heuristicMatch, heuristicImport, cvEnglishOnly, roleEn, degreeEn } from "./heuristic.js";
 export { letterEnglishOnly, cvEnglishOnly } from "./heuristic.js";
 export { lintText, verifyClaims, estimatePages, draftEnglish, draftEnglishBullets, applyDrafts } from "./jobtext.js";
 
@@ -50,6 +50,46 @@ function contentOf(mode, profile, cv) {
   };
 }
 
+// Corrige o português do CV de uma vaga guiado pela própria checagem: cada trecho que ela marca (eng.pt, ats.titles_en)
+// é traduzido quando há tradução certa (cargo, formação, idioma) ou sai do CV. Repete até a checagem não achar nada.
+// O perfil não muda. Devolve o CV corrigido.
+const LANG_EN = { "português": "Portuguese", portugues: "Portuguese", "inglês": "English", ingles: "English", espanhol: "Spanish", "francês": "French", frances: "French", italiano: "Italian", "alemão": "German", alemao: "German" };
+const LEVEL_EN = { nativo: "Native", nativa: "Native", fluente: "Fluent", "avançado": "Advanced", avancado: "Advanced", "intermediário": "Intermediate", intermediario: "Intermediate", "básico": "Basic", basico: "Basic", "língua materna": "Native" };
+const langEn = (x) => {
+  const t = typeof x === "string" ? x : `${x?.name || ""}${x?.level ? ` (${x.level})` : ""}`;
+  const out = t.replace(/\p{L}+(?: materna)?/gu, (w) => LANG_EN[w.toLowerCase()] || LEVEL_EN[w.toLowerCase()] || w);
+  if (isPortuguese(out)) return null;
+  if (typeof x === "string") return out;
+  return { ...x, name: LANG_EN[String(x.name || "").toLowerCase()] || x.name, level: LEVEL_EN[String(x.level || "").toLowerCase()] || x.level };
+};
+export function cvEnglishFix(cv, profile, job) {
+  if (!cv) return cv;
+  let c = cvEnglishOnly(cv);
+  for (let round = 0; round < 6; round++) {
+    const hits = reviewCV({ profile: profile || {}, cv: c, job }).findings.filter((f) => (f.id === "eng.pt" || f.id === "ats.titles_en") && f.path);
+    if (!hits.length) break;
+    const drop = new Set();
+    for (const { path } of hits) {
+      const k = path.replace(/^cv\./, "").split(".");
+      if (k[0] === "summary") c.summary = String(c.summary || "").split(/(?<=[.!?])\s+/).filter((x) => !isPortuguese(x)).join(" ").trim() || "";
+      else if (k[0] === "personal" || k[0] === "headline") c.headline = "";
+      else if (k[0] === "experience" && k[2] === "role") {
+        // Cargo sem tradução segura: esse emprego sai só deste CV (nada de cargo inventado), se houver outros.
+        const e = c.experience[+k[1]], d = e && draftEnglish(e.role);
+        const en = e && (roleEn(e.role) || (d?.en && d.confidence >= 1 && !d.unknown.length && !/\[/.test(d.en) ? d.en : null));
+        if (en) e.role = en; else if (e && c.experience.length > 1) drop.add(`e.${k[1]}`);
+      }
+      else if (k[0] === "experience" && k[2] === "bullets") drop.add(`b.${k[1]}.${k[3]}`);
+      else if (k[0] === "education" && c.education?.[+k[1]]) c.education[+k[1]] = { ...c.education[+k[1]], degree: degreeEn(c.education[+k[1]].degree) || "" };
+      else if (k[0] === "languages" && c.languages?.[+k[1]] != null) { const t = langEn(c.languages[+k[1]]); if (t) c.languages[+k[1]] = t; else drop.add(`languages.${k[1]}`); }
+      else if (["skills", "certifications", "additional"].includes(k[0])) drop.add(`${k[0]}.${k[1]}`);
+      else if (k[0] === "projects" && c.projects?.[+k[1]]) c.projects[+k[1]] = { ...c.projects[+k[1]], description: "" };
+    }
+    c.experience = (c.experience || []).map((e, i) => ({ ...e, bullets: (e.bullets || []).filter((_, j) => !drop.has(`b.${i}.${j}`)) })).filter((_, i) => !drop.has(`e.${i}`));
+    for (const f of ["skills", "certifications", "additional", "languages"]) if (Array.isArray(c[f])) c[f] = c[f].filter((_, j) => !drop.has(`${f}.${j}`));
+  }
+  return c;
+}
 export function reviewCV(input = {}, opts = {}) {
   const today = opts.today || new Date();
   const mode = input.text != null ? "document" : input.cv ? "tailored" : "master";

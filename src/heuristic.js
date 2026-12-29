@@ -180,7 +180,7 @@ function cleanLanguages(langs) {
 }
 const langLine = (l) => (l.level ? `${l.name} (${l.level.replace(/\s*\(\s*/g, ", ").replace(/\)/g, "")})` : l.name);
 // Cargo em português: tradução conhecida; "Atendente / Barista" usa a parte em inglês.
-function roleEn(role, fam) {
+export function roleEn(role, fam) {
   const r = String(role || "").trim();
   if (!r || (!isPortuguese(r) && !composeRole(r))) return null;
   const parts = r.split(/\s*[/|,&]\s*|\s+e\s+/).map((x) => x.trim()).filter(Boolean);
@@ -192,7 +192,7 @@ function roleEn(role, fam) {
   return parts.find((x) => !isPortuguese(x) && x.length > 2) || null;
 }
 // Formação em português com equivalente conhecido ("Ensino Médio completo" → "Secondary school…").
-function degreeEn(d) {
+export function degreeEn(d) {
   let t = String(d || "").trim();
   // "Bachelor's degree in Accounting (Ciências Contábeis)": o nome original entre parênteses não apaga o curso.
   const gloss = t.match(/^(.+?)\s*\(([^()]+)\)$/);
@@ -1031,7 +1031,7 @@ export function cvEnglishOnly(cv) {
   const keep = (arr) => (arr || []).filter((x) => !pt(typeof x === "string" ? x : x?.text ?? x?.name ?? ""));
   if (c.summary) c.summary = String(c.summary).split(/(?<=[.!?])\s+/).filter((x) => !ptSentence(x)).join(" ").trim();
   if (pt(c.headline)) c.headline = "";
-  c.experience = (c.experience || []).map((e) => ({ ...e, role: pt(e.role) ? roleEn(e.role) || e.role : e.role, bullets: keep(e.bullets) }));
+  c.experience = (c.experience || []).map((e) => ({ ...e, role: roleEn(e.role) || e.role, bullets: keep(e.bullets) }));
   if (c.skills) c.skills = keep(c.skills);
   if (c.certifications) c.certifications = keep(c.certifications);
   if (c.additional) c.additional = keep(c.additional);

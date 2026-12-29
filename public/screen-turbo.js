@@ -1,7 +1,7 @@
 // Tela do StampWise: Modo Turbo (escolher, preparar e enviar em lote; fila da extensão). Carregada sob demanda pelo app.js (screen("turbo")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAppId, qAuto, qCap, qid, qItems, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
+  fixAllPt, $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAppId, qAuto, qCap, qid, qItems, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
 } from "./app.js";
 
 // Necessidades que não são resposta: levam a pessoa ao lugar certo do perfil.
@@ -237,13 +237,22 @@ async function workableSpec(id) {
   const r = await fetch(new URL(`./feed/f-${shardOf(id)}.json?v=${encodeURIComponent(turbo.feedV || "")}`, import.meta.url)).catch(() => null);
   return r?.ok ? (await r.json().catch(() => ({})))[id] || null : null;
 }
+// Português no CV ou na carta: corrige sozinho (fixAllPt) e tenta de novo uma vez com o CV e a carta já em inglês.
+const ptTried = new Set();
+const ptIn = async (a, E) => E.qualityGate({ profile: state.profile || {}, job: a.job, cv: a.cv_data, letter: a.cover_letter?.body ? a.cover_letter : null }).blockers.some((x) => x.code === "pt_text") || hasPortuguese(a.cover_letter?.body);
+async function ptRetry(a, allowOff) {
+  if (ptTried.has(a.id)) return { error: "Não deu para tirar todo o português sozinho. Veja o CV desta vaga.", fix: true };
+  ptTried.add(a.id);
+  await fixAllPt(a.id).catch(() => {});
+  return formItem(await api(`/api/applications/${a.id}`), { allowOff });
+}
 // SmartRecruiters (preenchida para você): sem a lista de perguntas. A extensão preenche pelo perfil, anexa o CV
 // e a pessoa confere e clica em Enviar no site. A mesma checagem de qualidade do envio automático.
 async function assistItem(a, { allowOff = false } = {}) {
   const url = (OC.assistUrl || OC.srApplyUrl)?.(String(a.job?.url || "")), key = OC.queueKey?.({ url: a.job?.url || "" });
   if (!url || !key) return { error: "Não achamos o formulário desta vaga." };
   const L = a.cover_letter || {}, E = await cvEngine();
-  if (hasPortuguese(cvPrinted(a.cv_data)) || hasPortuguese(L.body)) return { error: "O CV ou a carta tem texto em português. Revise antes de enviar.", fix: true };
+  if (await ptIn(a, E)) return ptRetry(a, allowOff);
   const gate = E.qualityGate({ profile: state.profile, job: a.job, cv: a.cv_data, letter: L, answers: [] });
   const stop = gate.blockers.filter((b) => b.code !== "location" && !(allowOff && b.code === "off_field"));
   if (stop.length) return { error: stop.map((b) => b.pt).join(" "), fix: true, offOnly: stop.every((b) => b.code === "off_field") };
@@ -277,7 +286,7 @@ async function formItem(a, { allowOff = false } = {}) {
   const answerQuestion = (q, P, job, letter) => (q.options?.length ? E.answerQuestion(q, P, job, letter) : null);
   const res = OC.resolveSpec(spec, { profile, answers: A, job: a.job, letter: L.body || "", texts: A.texts || {}, answerQuestion });
   if (res.missing.length) return { missing: res.missing.map((m) => ({ ...m, draft: m.need === "texts" ? E.answerQuestion({ label: m.l, type: "textarea", options: [] }, profile, a.job, L.body || "")?.answer || "" : "" })) };
-  if (hasPortuguese(cvPrinted(a.cv_data)) || hasPortuguese(L.body)) return { error: "O CV ou a carta tem texto em português. Revise antes de enviar.", fix: true };
+  if (await ptIn(a, E)) return ptRetry(a, allowOff);
   const gate = E.qualityGate({ profile, job: a.job, cv: a.cv_data, letter: L, answers: res.fills.filter((f) => f.src === "cv" || f.src === "saved").map((f) => ({ label: f.l, required: true, answer: String(f.v) })) });
   // Local diferente do que você procura vira aviso: foi você que escolheu a vaga.
   // Vaga de outra área bloqueia, a não ser que a pessoa marque "Enviar mesmo assim" para esta vaga.

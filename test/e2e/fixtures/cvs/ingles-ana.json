@@ -1,0 +1,46 @@
+{
+"persona": "Ana, barista, Cork, Stamp 2, o mesmo CV agora em inglês e com um emprego a mais",
+"source": "ingles-ana.html",
+"file": "ingles-ana.pdf",
+"name": "Ana Souza",
+"email": "ana.souza@example.com",
+"phone": "+353892223344",
+"experience": [
+{
+"role": "Waitress",
+"company": "Cafe Lisboa",
+"bullets": [
+"Served up to 80 tables a day in a busy brunch café",
+"Trained two new staff members on the till"
+]
+},
+{
+"role": "Barista",
+"company": "Starbucks",
+"bullets": [
+"Prepared around 250 drinks per shift",
+"Opened and closed the till"
+]
+},
+{
+"role": "Sales Assistant",
+"company": "Renner",
+"bullets": [
+"Served customers and organised the window display",
+"Hit the sales target every month"
+]
+}
+],
+"skills": [],
+"visaHint": "stamp2",
+"visaExplicit": false,
+"county": "Cork",
+"mustNot": [],
+"confirm": [
+"visa"
+],
+"ui": {
+"mobile": true,
+"tapsToReady": 5
+}
+}
