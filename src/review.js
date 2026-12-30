@@ -7,6 +7,7 @@ import {
 } from "./jobtext.js";
 import { heuristicTailor, heuristicMatch, heuristicImport, cvEnglishOnly, roleEn, degreeEn } from "./heuristic.js";
 export { letterEnglishOnly, cvEnglishOnly } from "./heuristic.js";
+export { isPortuguese } from "./lexicon.js";
 export { lintText, verifyClaims, estimatePages, draftEnglish, draftEnglishBullets, applyDrafts } from "./jobtext.js";
 
 export const CATEGORIES = [
@@ -71,7 +72,7 @@ export function cvEnglishFix(cv, profile, job) {
     const drop = new Set();
     for (const { path } of hits) {
       const k = path.replace(/^cv\./, "").split(".");
-      if (k[0] === "summary") c.summary = String(c.summary || "").split(/(?<=[.!?])\s+/).filter((x) => !isPortuguese(x)).join(" ").trim() || "";
+      if (k[0] === "summary") { const t = String(c.summary || "").split(/(?<=[.!?])\s+/).filter((x) => !isPortuguese(x)).join(" ").trim(); c.summary = round && isPortuguese(t) ? "" : t; }
       else if (k[0] === "personal" || k[0] === "headline") c.headline = "";
       else if (k[0] === "experience" && k[2] === "role") {
         // Cargo sem tradução segura: esse emprego sai só deste CV (nada de cargo inventado), se houver outros.
@@ -495,7 +496,9 @@ export function qualityGate({ profile, job, cv, letter, answers = [] } = {}) {
   const body = letter?.body || "";
   if (body) {
     const lint = lintText(body, { kind: "letter", job });
-    if (lint.some((f) => f.id === "eng.pt") || body.split(/(?<=[.!?])\s+|\n+/).some((x) => words(x).length >= 4 && isPortuguese(x))) B("pt_text", "Há texto em português na carta.");
+    // O nome da própria pessoa (assinatura, "Gonçalves", "dos Reis") não é texto em português.
+    const own = String(per.name || "").trim(), ptBody = own ? body.split(own).join(" ") : body;
+    if (lintText(ptBody, { kind: "letter", job }).some((f) => f.id === "eng.pt") || ptBody.split(/(?<=[.!?])\s+|\n+/).some((x) => words(x).length >= 4 && isPortuguese(x))) B("pt_text", "Há texto em português na carta.");
     const high = lint.filter((f) => f.severity === "high" && f.id !== "eng.pt");
     if (high.length) B("letter_lint", `Carta com problema: ${high.map((f) => f.excerpt || f.title_pt).slice(0, 3).join(", ")}.`);
     const vc = verifyClaims(body, p, { job, P, allowNumbers: [A.hours.perWeek].filter(Boolean) });

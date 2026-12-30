@@ -1216,7 +1216,12 @@ async function fixAllPt(appId) {
     || hasPortuguese(a.cover_letter?.body);
   let a = await clean();
   if (left(a) && a.job?.id) { await api(`/api/jobs/${a.job.id}/prepare`, { method: "POST" }); a = await clean(); }
-  return !left(a);
+  if (!left(a)) return true;
+  // Sobrou: diz qual trecho, para a pessoa achar na hora (em vez de "veja o CV").
+  const f = a.cv_data && E.reviewCV({ profile: state.profile || {}, cv: a.cv_data, job: a.job }).findings.find((x) => x.id === "eng.pt" || x.id === "ats.titles_en");
+  const s = f?.excerpt || String(a.cover_letter?.body || "").split(/(?<=[.!?])\s+|\n+/).find((x) => (x.split(/\s+/).filter(Boolean).length >= 4 && E.isPortuguese(x)) || hasPortuguese(x)) || "";
+  fixAllPt.left = s.trim().slice(0, 80);
+  return false;
 }
 // Ao abrir uma candidatura com português guardado: corrige sozinho, uma vez por candidatura nesta sessão. Devolve true se mexeu.
 const ptFixed = new Set();

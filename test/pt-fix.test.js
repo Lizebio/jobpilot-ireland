@@ -51,3 +51,23 @@ test("CV e carta guardados com português: a correção deixa tudo em inglês e 
   // O perfil não muda.
   assert.equal(profile.experience[0].role, "Analista de Dados Pleno");
 });
+
+// Feedback real (30/12): nome brasileiro com "dos", "da", "e" ou acento ("Gonçalves") na assinatura da carta era lido
+// como português. "Corrigir tudo" nunca conseguia tirar e dizia "Não deu para tirar todo o português sozinho".
+test("nome brasileiro na assinatura não é português: a carta gerada passa direto", async () => {
+  const { heuristicTailor, heuristicLetter } = await import("../src/heuristic.js");
+  for (const name of ["Rafael Moreira dos Anjos Filho", "João Pedro Gonçalves da Silva", "Maria das Graças de Souza e Silva", "Antônio Conceição Araújo"]) {
+    const p = { ...profile, personal: { ...profile.personal, name } };
+    const t = heuristicTailor(p, job), cv = t.cv || t;
+    const l = heuristicLetter(p, job), L = { ...l, body: letterEnglishOnly(l.body) };
+    assert.ok(L.body.endsWith(name), `assinatura mantida (${name})`);
+    const g = qualityGate({ profile: p, job, cv: cvEnglishFix(cv, p, job), letter: L });
+    assert.deepEqual(g.blockers.filter((b) => b.code === "pt_text"), [], name);
+  }
+});
+
+test("detector: nome próprio com da/dos/e não é português; frase e cargo em português continuam sendo", async () => {
+  const { isPortuguese } = await import("../src/lexicon.js");
+  for (const s of ["Rafael Moreira dos Anjos Filho", "Maria da Silva dos Santos", "Banco do Brasil", "Universidade de São Paulo"]) assert.equal(isPortuguese(s), false, s);
+  for (const s of ["Gerente de Vendas", "Atendente de loja", "Trabalhei com atendimento ao cliente e vendas", "Técnico em Administração de Empresas"]) assert.equal(isPortuguese(s), true, s);
+});

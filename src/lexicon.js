@@ -172,7 +172,10 @@ export const PT_WORDS = new Set(("que com para uma um não nao os na nas nos pel
 const PT_MORPH = /^[a-zà-ú]{3,}(ava|avam|ávamos|ei|ou|ção|ções|mente|ando|endo|indo|agem)$/;
 const EN_OK = new Set(["java", "lava", "nevada", "guava", "about", "thou", "sei", "rei", "sushi", "tempo", "commando", "legendo", "message", "passage", "package", "usage", "language", "manage", "village", "image", "stage", "page", "storage", "percentage", "coverage", "average", "mileage", "garage", "voltage", "leverage", "luggage", "baggage", "advantage", "heritage", "dosage", "postage", "cottage", "damage", "engage", "teenage", "voyage"]);
 const PT_OK = new Set(["são", "josé", "café", "joão", "conceição", "antônio", "paulo", "maría", "garcía", "lópez", "méxico", "bogotá", "zürich"]);
+// "da/de/do/das/dos/e" entre palavras com maiúscula é nome próprio ("Moreira dos Anjos", "Banco do Brasil"), não frase.
+const NAME_PARTICLE = /(?<=\p{Lu}[\p{L}'’.-]*\s+)(?:da|de|do|das|dos|e|di|del)(?=\s+\p{Lu})/gu;
 export function ptRatio(s) {
+  s = String(s || "").replace(NAME_PARTICLE, " ");
   const w = String(s || "").toLowerCase().replace(/(https?:\/\/|www\.)\S+|\S+\.(com|ie|org|net|io|co)\b\S*/g, " ").match(/[a-zà-ú]+/g) || [];
   if (!w.length) return 0;
   const hits = w.filter((x) => PT_WORDS.has(x)).length + 0.5 * w.filter((x) => /[ãõçâêôáéíóú]/.test(x) && !PT_OK.has(x) && !PT_WORDS.has(x)).length

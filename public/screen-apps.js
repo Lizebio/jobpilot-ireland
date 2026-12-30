@@ -226,7 +226,7 @@ async function openApplication(id) {
   const fixAndSend = (el) => termsGate(el) && busy(el, async () => {
     await save();
     const ok = await fixAllPt(id);
-    if (!ok) { toast("Não deu para tirar todo o português sozinho. Veja o CV desta vaga.", true); return openApplication(id); }
+    if (!ok) { toast(fixAllPt.left ? `Este trecho continua em português: “${fixAllPt.left}”. Mude ou apague no CV desta vaga.` : "Não deu para tirar todo o português sozinho. Veja o CV desta vaga.", true); return openApplication(id); }
     if (!canSend) { toast("Pronto: CV e carta em inglês."); return openApplication(id); }
     await sendApp(await api(`/api/applications/${id}`), { allowOff: true });
   });
