@@ -77,7 +77,18 @@ try {
   R.check(await tr.$eval("#first_name", (e) => e.value) === "Mariana" && /@/.test(await tr.$eval("#email", (e) => e.value)), "o favorito preenche o formulário de treino", "tutorial");
   await pg.waitForSelector("#bm-test-ok:not([hidden])", { timeout: 8000 }).catch(() => {});
   R.check(Boolean(await pg.$("#bm-test-ok:not([hidden])")) && await pg.evaluate(() => localStorage.getItem("sw-bm-ok")) === "1", "o app mostra “Funcionou!” e lembra que o favorito está pronto", "tutorial");
+  const shadowTxt = (p) => p.evaluate(() => [...document.documentElement.children].map((x) => x.shadowRoot?.textContent || "").join(" "));
+  await tr.waitForTimeout(3000);
+  R.check(!/versão nova do favorito/.test(await shadowTxt(tr)), "favorito em dia: nenhum aviso de versão", "tutorial");
   await tr.close();
+  // Favorito salvo antes de uma atualização (o código fica no navegador): avisa como trocar, e preenche do mesmo jeito.
+  const ver = await pg.evaluate(async () => (await import("./bookmarklet-code.js")).BM_VER);
+  const [old] = await Promise.all([pg.waitForEvent("popup"), pg.click("[data-bmtest]")]);
+  await old.waitForSelector("#first_name");
+  await old.evaluate((await bmCode(pg)).replace(`"${ver}"`, '"0000000000"'));
+  await old.waitForTimeout(3500);
+  R.check(/versão nova do favorito/.test(await shadowTxt(old)) && await old.$eval("#first_name", (e) => e.value) === "Mariana", "favorito antigo: preenche e avisa que há versão nova, com o caminho para trocar", "tutorial");
+  await old.close();
 
   R.section("B. Abrir e preencher (sem extensão) num formulário Greenhouse");
   await pg.evaluate((h) => { location.hash = h; }, `#/pipeline/${id}`); await pg.waitForSelector("#modal-body .tabs", { timeout: 10000 });

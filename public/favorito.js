@@ -6,7 +6,7 @@
 // - viewFavorito(): o passo a passo, com o aparelho já escolhido, e um formulário de treino para testar na hora.
 // Os dados vão de uma aba para outra do mesmo navegador (postMessage). Nada passa por servidor.
 import { $, $$, EXT, SITE, answerKit, api, applicationFiles, busy, esc, extProfile, formItem, icon, layout, openApplication, safeUrl, state, toast } from "./app.js";
-import { BM_CODE } from "./bookmarklet-code.js";
+import { BM_CODE, BM_VER } from "./bookmarklet-code.js";
 
 export const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 const ANDROID_UA = /Android/i.test(navigator.userAgent);
@@ -31,7 +31,7 @@ async function buildData(a0) {
   }
   if (!files) files = await applicationFiles(a, a.cv_data, L);
   return {
-    sw: "data", appId: a.id, item, files, profile: extProfile(),
+    sw: "data", bmv: BM_VER, appId: a.id, item, files, profile: extProfile(),
     pending: { url: formUrl || safeUrl(a.job?.url) || "", title: a.job?.title || "", company: a.job?.company || "", letter: L.body || "", letterSubject: L.subject || "", kit: answerKit(a.job), ...files, at: Date.now() },
     formUrl,
   };
@@ -137,7 +137,7 @@ function practice() {
   if (!w) return toast("O navegador bloqueou a aba nova. Permita pop-ups para o StampWise.", true);
   listen();
   const p = state.profile?.personal || {};
-  opened.set(w, { origin: location.origin, appId: null, data: Promise.resolve({ sw: "data", appId: null, item: null, files: null, profile: extProfile(),
+  opened.set(w, { origin: location.origin, appId: null, data: Promise.resolve({ sw: "data", bmv: BM_VER, appId: null, item: null, files: null, profile: extProfile(),
     pending: { url: w.location?.href || "", title: "Formulário de treino", company: "StampWise", letter: `Dear Hiring Team,\n\nThis is only a practice form.\n\nKind regards,\n${p.name || ""}`, at: Date.now() } }) });
 }
 const STEPS = {

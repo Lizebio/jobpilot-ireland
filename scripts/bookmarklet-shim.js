@@ -8,17 +8,17 @@
 // Nunca clica em Enviar: a pessoa confere e envia. Na página de confirmação da empresa, avisa o app ("enviada").
 (() => {
   if (globalThis.__swBM) return globalThis.__swBM.again();
-  const APP = "__APP__", ORIGIN = new URL(APP).origin;
+  const APP = "__APP__", ORIGIN = new URL(APP).origin, VER = "__BMV__";
   let src = null, data = null, give;
   const got = new Promise((r) => (give = r));
   globalThis.__swBM = { again: () => (data ? globalThis.__swPage?.fill?.() : src ? null : ask()) };
 
   // ---------- aviso enquanto espera ----------
   let box = null;
-  function note(html, btn) {
+  function note(html, btn, low = false) {
     if (!box) {
       box = document.createElement("div");
-      box.style.cssText = "all:initial;position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);width:calc(100% - 28px);max-width:440px";
+      box.style.cssText = `all:initial;position:fixed;z-index:2147483647;left:50%;${low ? "bottom" : "top"}:14px;transform:translateX(-50%);width:calc(100% - 28px);max-width:440px`;
       box.attachShadow({ mode: "open" });
       document.documentElement.appendChild(box);
     }
@@ -38,6 +38,8 @@
     data = e.data;
     hide();
     give(data);
+    // O código do favorito fica salvo no navegador: quando o StampWise tem uma versão nova, avisa como trocar.
+    if (data.bmv && data.bmv !== VER) setTimeout(() => note("tem uma versão nova do favorito, que preenche mais coisas. No StampWise, abra Ajuda › “Preencher formulários sem digitar” e salve o favorito de novo (1 minuto).", null, true), 2500);
   });
   function ask(popup = false) {
     if (!popup && window.opener && window.opener !== window) {

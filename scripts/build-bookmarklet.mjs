@@ -22,9 +22,11 @@ export async function buildBookmarklet(answers) {
   const { transform } = await import("esbuild");
   answers ??= await buildAnswers();
   const ext = [answers, ...["extension/common.js", "extension/runner.js", "extension/page.js"].map(read)].join("\n;\n");
-  const src = read("scripts/bookmarklet-shim.js").replace("/*EXTENSION*/", () => ext);
-  const { code } = await transform(src, { minify: true, target: "es2020", charset: "utf8", legalComments: "none" });
-  return `// Gerado por scripts/build-bookmarklet.mjs a partir da extensão. Não edite à mão.\nexport const BM_CODE = ${JSON.stringify(code.trim())};\n`;
+  const raw = read("scripts/bookmarklet-shim.js").replace("/*EXTENSION*/", () => ext);
+  // Versão = impressão digital do código: o app manda a dele junto com os dados e o favorito antigo avisa para trocar.
+  const ver = (await import("node:crypto")).createHash("sha256").update(raw).digest("hex").slice(0, 10);
+  const { code } = await transform(raw.replace("__BMV__", ver), { minify: true, target: "es2020", charset: "utf8", legalComments: "none" });
+  return `// Gerado por scripts/build-bookmarklet.mjs a partir da extensão. Não edite à mão.\nexport const BM_VER = "${ver}";\nexport const BM_CODE = ${JSON.stringify(code.trim())};\n`;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
