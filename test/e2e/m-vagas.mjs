@@ -136,7 +136,8 @@ async function firstTime(pg) {
     await swipe(pg, cdp, "#results .jobs > .job:first-child", -200);
     R.check(!!(await pg.$("#results .nope-row")), `arrastar para a esquerda = Não quero${tip ? " (com a dica na 1ª vez)" : ""}`, "vagas");
     R.check(!(await pg.isVisible("#modal:not([hidden])")), "o arrasto não abre a vaga", "vagas");
-    await pg.tap("#results .nope-row [data-undo]"); await pg.waitForTimeout(300);
+    await pg.tap("#results .nope-row [data-undo]");
+    await pg.waitForSelector("#results .jobs > .job:first-child", { timeout: 8000 }); // CI é mais lento: espera o cartão voltar
     const sid = await pg.$eval("#results .jobs > .job:first-child", (j) => j.dataset.id);
     await swipe(pg, cdp, "#results .jobs > .job:first-child", 200);
     await pg.waitForTimeout(800);
