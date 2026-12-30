@@ -149,8 +149,11 @@ async function run(BASE, label) {
     ok((await gh.evaluate(() => window.cityModel())) === "Dublin 8, Ireland", "preenche campo controlado (React)");
     const files = await gh.evaluate(() => ["resume", "cover_letter"].map((id) => document.getElementById(id).files[0]?.name || ""));
     ok(files[0] === "Mariana_Costa_CV.pdf" && files[1] === "Mariana_Costa_Cover_Letter.pdf", "anexa CV e carta em PDF");
-    ok((await v("#sal")) === "" && (await v("#spon")) === "" && !(await gh.isChecked("#gdpr")), "salário, visto e consentimento ficam para a pessoa");
-    ok(/2 perguntas para você/.test(await panelText(gh)), "painel avisa o que falta responder");
+    // Visto pelas respostas prontas (Stamp 1G: vai precisar no futuro), com a mesma regra do envio automático.
+    // Salário (nenhuma pretensão salva) e consentimento ficam para a pessoa.
+    ok((await v("#sal")) === "" && !(await gh.isChecked("#gdpr")), "salário sem pretensão salva e consentimento ficam para a pessoa");
+    ok((await v("#spon")) === "1", `sponsorship pelas respostas prontas (Stamp 1G → Yes): ${await v("#spon")}`);
+    ok(/1 pergunta para você/.test(await panelText(gh)), `painel avisa o que falta responder (${(await panelText(gh)).replace(/\s+/g, " ").slice(-200)})`);
     await gh.fill("#phone", "+353 1 234 5678"); await shadowClick(gh, "fill"); await gh.waitForTimeout(300);
     ok((await v("#phone")) === "+353 1 234 5678", "não sobrescreve o que a pessoa digitou");
     ok(!(await gh.evaluate(() => window.submitted)), "nunca envia sozinho");

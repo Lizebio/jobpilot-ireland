@@ -950,7 +950,7 @@ function frActs(got) {
     ${got ? `<button class="btn ${oc && (ext || !MOBILE) || MOBILE ? "" : "primary"} lg" id="fr-open">${icon("eye")} Ver o CV</button>` : ""}
     </div><div class="row fr-more">
     ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
-    ${!ext && localStorage.getItem("sw-bm-ok") !== "1" ? `<a class="btn ghost" id="fr-bm" href="#/favorito">${icon("bolt")} Preencher formulários em 1 toque (grátis)</a>` : ""}
+    ${!ext && localStorage.getItem("sw-bm-ok") !== "1" ? `<a class="btn ghost" id="fr-bm" href="#/favorito">${icon("bolt")} Preencher formulários sem digitar (grátis)</a>` : ""}
     <a class="btn ghost" id="fr-turbo" href="#/${MOBILE ? "search" : "turbo"}">${icon(MOBILE ? "search" : "bolt")} ${MOBILE ? "Ver as vagas" : "Abrir o Modo Turbo"}</a></div>`;
   // Tocou no botão ao lado do aviso: aceite registrado (vale também para o PDF dentro da candidatura).
   const okTerms = () => { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; };
@@ -1262,9 +1262,15 @@ function profileScore(E, p) {
 // a carta e o CV em PDF. A extensão devolve vagas capturadas em outros sites (LinkedIn, Indeed, IrishJobs…).
 const EXT = { on: false, version: "" };
 const extPost = (m) => window.postMessage({ source: "stampwise-app", ...m }, location.origin);
+// Kit de respostas (respostas prontas + perfil) para os formulários sem lista oficial de perguntas: a extensão e o favorito
+// respondem na página visto, sponsorship, aviso prévio etc. com a mesma regra do envio automático. Com a vaga, sabe também
+// se você já trabalhou na empresa. Fica só no navegador (extensão) ou vai de aba para aba (favorito).
+function answerKit(job = null) {
+  try { return OC.answerKit?.({ profile: state.profile || {}, answers: answersOf(), job: job ? { company: job.company || "", title: job.title || "" } : null }) || null; } catch { return null; }
+}
 function extProfile() {
   const pr = state.profile || {}, p = pr.personal || {}, e = (pr.experience || [])[0] || {};
-  return { name: p.name || "", email: p.email && (!/@example\./.test(p.email) || !state.me?.email) ? p.email : (state.me?.email || p.email || ""), phone: p.phone || "", location: p.location || "",
+  return { kit: answerKit(), name: p.name || "", email: p.email && (!/@example\./.test(p.email) || !state.me?.email) ? p.email : (state.me?.email || p.email || ""), phone: p.phone || "", location: p.location || "",
     linkedin: p.linkedin || "", github: p.github || "", website: p.website || "", visa: pr.ireland?.visaStatus || "", experience: [{ company: e.company || "", role: e.role || "" }] };
 }
 let hojeSync = null; // resumo diário da extensão (hoje.js): cargo, lugares e candidaturas sem resposta, no máximo a cada 5 min
@@ -1714,5 +1720,5 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
-  formItem, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
+  formItem, answerKit, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

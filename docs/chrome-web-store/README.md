@@ -17,7 +17,9 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
-**Versão atual:** 1.6.0 (“Abrir e preencher” usa as respostas do formulário da vaga, como a fila: perguntas da empresa, cidade da lista e carta; nunca envia, a pessoa confere e clica em Enviar. Com captcha na página, preenche do mesmo jeito e o captcha fica para a pessoa).
+**Versão atual:** 1.7.0 (formulários de várias páginas, como SmartRecruiters: cada página é preenchida quando a pessoa toca em Next, e as perguntas da vaga — sponsorship, aviso prévio, pretensão, “já trabalhou aqui?” — saem das respostas prontas com a mesma regra do envio automático; consentimento, diversidade e texto livre ficam para a pessoa; nunca envia).
+
+**1.6.0:** (“Abrir e preencher” usa as respostas do formulário da vaga, como a fila: perguntas da empresa, cidade da lista e carta; nunca envia, a pessoa confere e clica em Enviar. Com captcha na página, preenche do mesmo jeito e o captcha fica para a pessoa).
 
 **1.5.0:** (o mesmo pacote roda no Firefox, inclusive no Android: veja `docs/firefox-addons/README.md`; nada muda para quem usa o Chrome).
 

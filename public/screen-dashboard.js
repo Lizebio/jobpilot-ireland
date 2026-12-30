@@ -90,7 +90,7 @@ async function viewDashboard() {
       <a class="ts${due.length ? "" : " zero"}" href="${due.length ? `#/pipeline/${due[0].id}` : "#/pipeline"}"><b>${due.length}</b><span>sem resposta</span></a></nav>` : ""}
     <div class="dash-main">
       <div class="card hero next"><div><span class="eyebrow">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
-      ${EXT.on || localStorage.getItem("sw-bm-ok") === "1" ? "" : `<a class="card flat guia-tip setup-tip" href="#/favorito">${icon("bolt")}<span><b>Preencha formulários em 1 toque</b><small>Grátis e sem instalar nada, no ${MOBILE ? "celular" : "computador"}. Leva 1 minuto para ativar.</small></span>${icon("arrow")}</a>`}
+      ${EXT.on || localStorage.getItem("sw-bm-ok") === "1" ? "" : `<a class="card flat guia-tip setup-tip" href="#/favorito">${icon("bolt")}<span><b>Preencha formulários sem digitar</b><small>Grátis e sem instalar nada, no ${MOBILE ? "celular" : "computador"}. Leva 1 minuto para ativar.</small></span>${icon("arrow")}</a>`}
       ${tip ? `<a class="card flat guia-tip" href="#/guia">${icon("globe")}<span><b>${esc(tip.t)}</b><small>${esc(tip.d)}</small></span>${icon("arrow")}</a>` : ""}
       ${st.score >= 40 ? `<section class="hj" id="hoje" aria-labelledby="hj-h"><div class="hj-head"><h3 id="hj-h">Para você hoje</h3><a href="#/search">Buscar vagas</a></div>
         <div id="hoje-box" aria-busy="true">${skelCards(3)}</div></section>` : ""}

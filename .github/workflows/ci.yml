@@ -35,6 +35,8 @@ jobs:
       - run: node test/e2e/run.mjs && node test/e2e/envio-direto.mjs && node test/e2e/favorito.mjs
       # Formulários reais da sonda (Greenhouse novo, Ashby, formulário traduzido): o runner e o Preencher contra a marcação de verdade.
       - run: node test/e2e/forms-greenhouse.mjs && node test/e2e/forms-ashby.mjs && node test/e2e/forms-idiomas.mjs
+      # SmartRecruiters de várias páginas (dados → perguntas → revisão): cada página preenchida, nunca envia sozinho.
+      - run: node test/e2e/smartrecruiters.mjs
   primeira-vez:
     # Soltar o CV e pronto: 10 CVs de verdade (PDF, Word, foto), do arquivo ao 1º envio, e o celular (Compartilhar, passagem).
     runs-on: ubuntu-latest

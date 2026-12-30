@@ -463,7 +463,18 @@ export function pickOption(key, options, A = {}, label = "", ctx = {}) {
 // ---------- Resposta de cada campo (no navegador da pessoa, na hora de enviar) ----------
 // ctx = { profile, answers (respostas prontas), job: { company, title }, letter, texts: { [rótulo]: resposta salva }, answerQuestion? }
 // Devolve { fills: [{ n, ty, v, l, k, src }], missing: [{ need, l }], skipped: n }
-export function resolveSpec(spec, ctx = {}) {
+// Pergunta sim/não sem opções (campo de texto ou lista que só mostra as opções depois de aberta).
+const YN_KEYS = ["work_auth", "needs_sponsorship", "based_in_ireland", "relocate", "onsite_ok", "driving", "age_18", "criminal", "relatives", "gov_official", "restrictive_covenants", "outside_business", "export_control", "prev_employed_here", "background_check", "shifts_ok"];
+function ynOf(k, l, A, workedHere) {
+  if (!YN_KEYS.includes(k)) return null;
+  return k === "work_auth" ? (foreignOnly(l) ? A.work_abroad : A.work_auth) : k === "needs_sponsorship" ? (/future|now or/.test(norm(l)) ? A.sponsor_future || A.sponsor_now : A.sponsor_now) : k === "based_in_ireland" ? !foreignOnly(l)
+          : k === "criminal" ? (A.criminal === "no" ? false : null) : k === "prev_employed_here" ? workedHere
+          : ["relatives", "gov_official", "restrictive_covenants", "outside_business", "export_control"].includes(k) ? (A.declarations ? false : null) : A[k];
+}
+
+// O que vem do perfil e das respostas prontas para responder um formulário (usado pela lista oficial de perguntas e pelo
+// kit dos formulários sem lista, como SmartRecruiters).
+function specCtx(ctx = {}) {
   const P = ctx.profile || {}, A = ctx.answers || {}, per = P.personal || P;
   const [first, ...rest] = String(per.name || "").trim().split(/\s+/);
   const exp = P.experience || [];
@@ -485,6 +496,38 @@ export function resolveSpec(spec, ctx = {}) {
     work_auth_type: VISA_NAME[A.visa] || "", timezone: "GMT (Dublin)", conditional_followup: "N/A", how_heard: { job_board: "Job board", company_site: "Company website", linkedin: "LinkedIn", friend: "Friend" }[A.how_heard] || "",
     languages: langs.join(", "), native_language: (P.languages || []).filter((l) => typeof l === "object" && /native|nativ|materna|bilingual/i.test(l.level || "")).map((l) => (/portugu/i.test(l.name) ? "Portuguese" : /espanhol/i.test(l.name) ? "Spanish" : l.name))[0] || "", degree: edu.degree, profile_summary: String(P.summary || per.summary || "").trim(), visa_expiry: A.visa_expiry || "", pronouns: "Prefer not to say", eeo: "Prefer not to say",
   };
+  return { P, A, per, edu, langs, workedHere, city, eduText, text };
+}
+
+// ---------- Kit para formulários sem a lista oficial de perguntas (SmartRecruiters, Workday, sites de várias páginas) ----------
+// O app monta o kit (só dados, vai para a extensão ou para o favorito); na página, kitAnswer responde cada pergunta que
+// aparece, com a mesma regra da lista oficial. Nunca responde consentimento, diversidade nem texto livre: esses ficam para a
+// pessoa. Sem empresa da vaga, "já trabalhou aqui?" fica em branco (não dá para saber).
+export function answerKit({ profile = {}, answers = {}, job = null } = {}) {
+  const { langs, workedHere, city, eduText, text } = specCtx({ profile, answers, job: job || {} });
+  const { texts = {}, ...A } = answers;
+  const t = Object.fromEntries(Object.entries(text).filter(([k, v]) => v && !["first_name", "last_name", "preferred_name", "full_name", "email", "phone"].includes(k)));
+  return { v: 1, A, texts, t, cx: { workedHere: job?.company ? workedHere : null, languages: langs.length ? langs : ["English"], city, eduText } };
+}
+export function kitAnswer(kit, label, { options = [], required = false } = {}) {
+  if (!kit || !label) return null;
+  const l = norm(label);
+  const saved = kit.texts?.[l];
+  if (saved && (!options.length || options.includes(saved))) return { v: saved, k: "saved" };
+  const { key, tier } = classifyLabel(label);
+  if (!key || ["C", "E", "L"].includes(tier) || ["resume", "cover_letter", "conditional_followup"].includes(key)) return null;
+  if (/^if (you|yes|applicable)\b/.test(l) && !required) return null; // "Se precisar de visto, conte qual": só para quem precisa
+  if (options.length) {
+    const v = pickOption(key, options, kit.A || {}, label, { ...kit.cx, workedHere: kit.cx?.workedHere ?? undefined });
+    return v == null || (key === "prev_employed_here" && kit.cx?.workedHere == null) ? null : { v, k: key };
+  }
+  if (kit.t?.[key]) return { v: kit.t[key], k: key };
+  const b = key === "prev_employed_here" && kit.cx?.workedHere == null ? null : ynOf(key, label, kit.A || {}, kit.cx?.workedHere);
+  return typeof b === "boolean" ? { v: b ? "Yes" : "No", k: key } : null;
+}
+
+export function resolveSpec(spec, ctx = {}) {
+  const { P, A, edu, langs, workedHere, city, eduText, text } = specCtx(ctx);
   const fills = [], missing = [];
   let skipped = 0;
   const miss = (q, need) => missing.push({ need: need || needOf(q.k) || "texts", l: q.l });
@@ -521,9 +564,7 @@ export function resolveSpec(spec, ctx = {}) {
         v = (q.k === "consent_demographic" ? A.consent_demographic === true : q.k === "consent_recording" ? A.consent_recording === true : A.consent_privacy === true) ? true : null;
       } else if (["work_auth", "needs_sponsorship", "based_in_ireland", "relocate", "onsite_ok", "driving", "age_18", "criminal", "relatives", "gov_official", "restrictive_covenants", "outside_business", "export_control", "prev_employed_here", "background_check", "shifts_ok"].includes(q.k)) {
         // pergunta sim/não em texto livre
-        const b = q.k === "work_auth" ? (foreignOnly(q.l) ? A.work_abroad : A.work_auth) : q.k === "needs_sponsorship" ? (/future|now or/.test(norm(q.l)) ? A.sponsor_future || A.sponsor_now : A.sponsor_now) : q.k === "based_in_ireland" ? !foreignOnly(q.l)
-          : q.k === "criminal" ? (A.criminal === "no" ? false : null) : q.k === "prev_employed_here" ? workedHere
-          : ["relatives", "gov_official", "restrictive_covenants", "outside_business", "export_control"].includes(q.k) ? (A.declarations ? false : null) : A[q.k];
+        const b = ynOf(q.k, q.l, A, workedHere);
         v = typeof b === "boolean" ? (b ? "Yes" : "No") : null;
       }
       if (v == null || v === "") { if (q.r) miss(q); else skipped++; continue; }

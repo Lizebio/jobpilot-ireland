@@ -336,6 +336,7 @@
 
   // ---------- aviso na página ----------
   let bannerEl;
+  globalThis.__swBannerOff = () => { bannerEl?.remove(); bannerEl = null; };
   function banner(msg) {
     if (!bannerEl) {
       bannerEl = document.createElement("div");
@@ -441,7 +442,9 @@
         || [...document.querySelectorAll("input[type=file]")].find((i) => /resume|\bcv\b/i.test(boxOf(i)?.textContent || "") && !/autofill/i.test(boxOf(i)?.textContent || ""));
       if (cvIn && files?.cv && !cvIn.files?.length && await attach(cvIn, files.cv, files.cvName)) done.push("CV");
     } else if (SITE === "sr") {
-      // SmartRecruiters: sem a lista oficial de perguntas. Preenche pelo perfil (o mesmo do botão "Preencher") e a pessoa envia.
+      // SmartRecruiters: sem a lista oficial de perguntas. Preenche pelo perfil e pelo kit de respostas (o mesmo do botão
+      // "Preencher"); o formulário tem várias páginas e o page.js preenche cada uma quando a pessoa toca em Next.
+      globalThis.__swAssist = true;
       const rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null);
       done = rep?.done || [];
       // Dois campos de arquivo (foto/carta e CV): o CV vai no último, como no site. Se o perfil já anexou, não repete.
@@ -455,7 +458,8 @@
     watchUserSubmit();
     const btn = SITE === "gh" ? "Submit" : SITE === "wk" ? "Submit application" : SITE === "ab" ? "Submit Application" : "Enviar";
     if (res?.go === "review") {
-      banner(res.assist ? "Preenchemos o que deu. Confira tudo: aqui você clica em Enviar (Submit) no fim do formulário."
+      banner(SITE === "sr" ? "Preenchemos esta página. Confira e toque em Next (Próximo): a próxima página é preenchida sozinha. No fim, você clica em Submit."
+        : res.assist ? "Preenchemos o que deu. Confira tudo: aqui você clica em Enviar (Submit) no fim do formulário."
         : missing.length ? `Preenchemos quase tudo. Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn} no fim do formulário.`
           : res.rel ? `Preenchemos tudo. Confira e clique em ${btn} no fim do formulário.`
             : `Preenchemos tudo. Confira e clique em ${btn} no fim do formulário. É uma das suas primeiras candidaturas automáticas: depois disso o StampWise envia sozinho.`);

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "StampWise: preencher candidaturas",
   "short_name": "StampWise",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Preenche e envia candidaturas com o seu perfil, a carta e o CV em PDF do StampWise, quando você manda, e captura vagas de qualquer site.",
   "icons": {
     "16": "icons/16.png",
@@ -82,6 +82,7 @@
         "https://jobsireland.ie/*"
       ],
       "js": [
+        "answers.js",
         "common.js",
         "runner.js",
         "page.js"

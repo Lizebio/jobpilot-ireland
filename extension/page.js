@@ -4,7 +4,7 @@
   if (globalThis.__swPage) return;
   const SW = globalThis.SW;
   const PENDING_MAX_AGE = 2 * 60 * 60e3;
-  const state = { profile: null, pending: null, mine: new WeakMap(), busy: new WeakSet(), tasks: [], report: null, dismissed: false, lastUrl: location.href };
+  const state = { profile: null, pending: null, mine: new WeakMap(), busy: new WeakSet(), tasks: [], report: null, dismissed: false, lastUrl: location.href, kitDone: new WeakSet(), step: 1 };
 
   // ---------- descobrir o que cada campo pede ----------
   const norm = (s) => String(s || "").toLowerCase().replace(/[_[\]]+/g, " ").replace(/\s+/g, " ").trim();
@@ -154,31 +154,147 @@
   const isRequiredQ = (g) => { const t = g.closest("[data-field-path], fieldset, .field")?.querySelector("label, legend, [class*=title]"); return Boolean(t && (/_required_|required/.test(t.className) || /\*\s*$/.test(t.textContent.trim()))); };
   const mark = (el, ok) => { el.style.outline = ok ? "2px solid rgba(29,84,57,.55)" : "2px solid #e9b949"; el.style.outlineOffset = "2px"; };
 
+  // ---------- perguntas da vaga pelo kit de respostas (formulários sem a lista oficial: SmartRecruiters, Workday…) ----------
+  // O kit vem do app (respostas prontas + perfil). A mesma regra das vagas com lista oficial (SWOC.kitAnswer, de
+  // src/oneclick.js): visto, sponsorship, aviso prévio, pretensão, "já trabalhou aqui?". Consentimento, diversidade e texto
+  // livre ficam sempre para a pessoa.
+  const kitOf = () => (globalThis.SWOC?.kitAnswer && (state.pending?.kit || state.profile?.kit)) || null;
+  const OTHER_LIST = ".iti__country-list"; // lista de países do telefone (Greenhouse): nunca é a lista da pergunta
+  const SKIP_TXT = (n) => n.nodeType === 1 && (/^(STYLE|SCRIPT|NOSCRIPT|SVG|SELECT|OPTION|TEXTAREA)$/i.test(n.tagName) || n === host
+    || n.getAttribute?.("role") === "option" || n.getAttribute?.("role") === "listbox"
+    || (n.tagName === "LABEL" && (n.querySelector("input[type=radio], input[type=checkbox]") || /^(radio|checkbox)$/.test(rootOf(n).getElementById?.(n.htmlFor)?.type || ""))));
+  function deepText(n, out = []) {
+    if (n.nodeType === 3) { out.push(n.nodeValue); return out; }
+    if (SKIP_TXT(n)) return out;
+    if (n.shadowRoot) deepText(n.shadowRoot, out);
+    for (const c of n.childNodes || []) deepText(c, out);
+    return out;
+  }
+  const cleanQ = (t) => String(t || "").replace(/\s+/g, " ").replace(/\b\d+\s*\/\s*\d+\b/g, " ").replace(/[*\s]+$/, "").trim();
+  const up = (n) => n.parentElement || n.getRootNode?.().host || null;
+  function questionFor(el) {
+    const root = rootOf(el), byId = (id) => root.getElementById?.(id) || document.getElementById(id);
+    const ids = (a) => (el.getAttribute(a) || "").split(/\s+/).filter(Boolean).map((id) => byId(id)?.textContent || "").join(" ");
+    let t = "";
+    if (el.type === "radio" || el.type === "checkbox") {
+      t = el.closest("fieldset")?.querySelector("legend")?.textContent || "";
+      const g = el.closest("[role=radiogroup], [role=group]");
+      if (!t && g) t = g.getAttribute("aria-label") || (g.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map((id) => byId(id)?.textContent || "").join(" ");
+    } else {
+      if (el.id) { try { t = root.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || ""; } catch { /* id estranho */ } }
+      t ||= ids("aria-labelledby") || el.getAttribute("aria-label") || el.closest("label")?.textContent || "";
+    }
+    const raw = t;
+    if (!cleanQ(t)) for (let n = up(el), i = 0; n && i < 6 && n !== document.body; n = up(n), i++) { t = deepText(n).join(" "); if (cleanQ(t).length > 3) break; }
+    return { q: cleanQ(t).slice(0, 300), star: /\*\s*$/.test(String(raw || t).replace(/\b\d+\s*\/\s*\d+\b/g, "").trim()) };
+  }
+  const radioText = (r) => cleanQ((r.closest("label")?.textContent) || (r.id && rootOf(r).querySelector(`label[for="${CSS.escape(r.id)}"]`)?.textContent) || r.getAttribute("aria-label") || r.value);
+  const radioGroup = (el) => (el.name ? [...rootOf(el).querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]`)] : [el]);
+  // Lista com busca que não se apresenta como "combobox" (SmartRecruiters: campo com lupa que abre as opções).
+  const comboish = (el) => el.tagName === "INPUT" && (isList(el) || el.getAttribute("aria-haspopup") === "listbox" || el.hasAttribute("aria-expanded")
+    || [el.parentElement, el.parentElement?.parentElement, el.getRootNode?.().host].some((n) => n && /autocomplete|combo|select|dropdown|typeahead/i.test(`${n.tagName} ${typeof n.className === "string" ? n.className : ""}`)));
+  function optionEls(el) {
+    const lb = el.getAttribute("aria-controls") && (rootOf(el).getElementById?.(el.getAttribute("aria-controls")) || document.getElementById(el.getAttribute("aria-controls")));
+    if (lb) return [...lb.querySelectorAll("[role=option]")];
+    for (let n = el.parentElement || up(el), i = 0; n && i < 4; n = up(n), i++) {
+      const o = [...n.querySelectorAll("[role=option]"), ...(n.shadowRoot ? n.shadowRoot.querySelectorAll("[role=option]") : [])].filter((x) => !x.closest(OTHER_LIST));
+      if (o.length) return o;
+    }
+    const open = deepAll(`[role=listbox]:not(${OTHER_LIST})`).filter((m) => m.getClientRects().length && m.querySelector("[role=option]"));
+    return open.length === 1 ? [...open[0].querySelectorAll("[role=option]")] : [];
+  }
+  const press = (el) => { for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new (t.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, composed: true, button: 0, view: window })); };
+  const wait = (fn, ms) => new Promise((res) => { const t0 = Date.now(); const go = () => { const v = fn(); if (v || Date.now() - t0 > ms) res(v); else setTimeout(go, 150); }; go(); });
+  async function kitList(el, q, req, done, K) {
+    state.busy.add(el);
+    try {
+      el.focus(); press(el);
+      let opts = await wait(() => { const o = optionEls(el); return o.length ? o : null; }, 1500) || [];
+      if (!opts.length) { // lista que só mostra opções ao digitar: digita a resposta e escolhe a opção igual
+        const r0 = SWOC.kitAnswer(K, q, { required: req });
+        if (!r0) { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true })); return false; }
+        setValue(el, String(r0.v).slice(0, 40));
+        opts = await wait(() => { const o = optionEls(el); return o.length ? o : null; }, 3000) || [];
+      }
+      const r = opts.length && SWOC.kitAnswer(K, q, { options: opts.map((o) => cleanQ(o.textContent)), required: req });
+      const o = r && opts.find((x) => cleanQ(x.textContent) === r.v);
+      if (!o) {
+        setValue(el, ""); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+        if (req) { mark(el, false); if (state.report && !state.report.attention.includes(q.slice(0, 60))) state.report.attention.push(q.slice(0, 60)); }
+        return false;
+      }
+      o.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, composed: true })); o.click();
+      await new Promise((res) => setTimeout(res, 200));
+      mark(el, true); done.push(r.k); state.kitDone.add(el); render();
+      return true;
+    } finally { state.busy.delete(el); }
+  }
+  // Responde pelo kit o campo que as regras do perfil não cobrem. true = respondido (ou na fila, para listas).
+  function kitFill(el, done, seenRadio) {
+    const K = kitOf();
+    if (!K || el.type === "checkbox" || el.type === "file" || state.busy.has(el)) return false;
+    if (el.type === "radio") {
+      const g = radioGroup(el), key = el.name || el.id;
+      if (seenRadio.has(key)) return true;
+      seenRadio.add(key);
+      if (g.some((x) => x.checked)) return true;
+      const { q, star } = questionFor(el);
+      const r = q && SWOC.kitAnswer(K, q, { options: g.map(radioText), required: star || g.some(required) });
+      const pick = r && g.find((x) => radioText(x) === r.v);
+      if (!pick) return false;
+      pick.click(); mark(pick.closest("label") || pick, true); done.push(r.k);
+      return true;
+    }
+    const { q, star } = questionFor(el), req = star || required(el);
+    if (!q) return false;
+    if (el.tagName === "SELECT") {
+      if (el.selectedIndex > 0 && el.value) return true;
+      const r = SWOC.kitAnswer(K, q, { options: [...el.options].filter((o) => o.value !== "").map((o) => cleanQ(o.textContent)), required: req });
+      if (!r || !chooseOption(el, r.v)) return false;
+      mark(el, true); done.push(r.k); return true;
+    }
+    if (comboish(el)) {
+      if (hasPick(el) || state.kitDone.has(el)) return true;
+      state.tasks.push(state.chain = (state.chain || Promise.resolve()).then(() => kitList(el, q, req, done, K)).catch(() => false));
+      return true;
+    }
+    if (el.value) return true;
+    const r = SWOC.kitAnswer(K, q, { required: req });
+    if (!r) return false;
+    const max = +el.getAttribute("maxlength") || 0;
+    setValue(el, max > 0 ? String(r.v).slice(0, max) : String(r.v)); state.mine.set(el, r.v);
+    mark(el, true); done.push(r.k);
+    return true;
+  }
+
   function fill() {
     const P = state.profile || {}, pend = state.pending;
     const fs = fields();
     const lastT = rules(P, pend).find(([k]) => k === "last")[1];
     const R = rules(P, pend, fs.some((el) => lastT(labelOf(el), el)));
-    const done = [], attention = [], files = [];
+    const done = [], attention = [], files = [], seenRadio = new Set();
     state.tasks = [];
     for (const el of fs) {
       const d = labelOf(el);
       if (el.type === "file") {
         if (el.closest("[class*=autofill]")) continue; // "Autofill from resume" (Ashby) reescreveria o formulário
         if (/cover/.test(d)) { if (attach(el, pend?.coverPdf, pend?.coverName)) { files.push("carta"); mark(el, true); } }
-        else if (/resume|\bcv\b|curriculum|attach/.test(d) || fs.filter((x) => x.type === "file").length === 1) { if (attach(el, pend?.cv, pend?.cvName)) { files.push("CV"); mark(el, true); } }
+        // "Additional attachments" (página 2 do SmartRecruiters) não é o CV: o CV já foi na página 1.
+        else if (/additional|other (doc|file)|supporting|photo|picture|portfolio/.test(d)) continue;
+        else if (/resume|\bcv\b|curriculum|attach/.test(d) || (state.step === 1 && fs.filter((x) => x.type === "file").length === 1)) { if (attach(el, pend?.cv, pend?.cvName)) { files.push("CV"); mark(el, true); } }
         continue;
       }
       if (el.type === "checkbox") continue; // termos e consentimentos: sempre a pessoa
       const rule = R.find(([, test]) => test(d, el));
-      if (!rule || rule[0] === "skip" || rule[2] == null || rule[2] === "") {
+      if (!rule || rule[0] === "skip" || rule[2] == null || rule[2] === "" || (["sponsor", "authorized"].includes(rule[0]) && !isList(el) && el.tagName === "INPUT" && el.type !== "radio" && comboish(el))) {
+        if (kitFill(el, done, seenRadio)) continue;
         const empty = el.type === "radio" ? !rootOf(el).querySelector(`input[type=radio][name="${CSS.escape(el.name || "x")}"]:checked`) : !el.value;
         if (required(el) && empty) { mark(el, false); attention.push(d.split("|")[0].trim().slice(0, 60)); }
         continue;
       }
       const [key, , val] = rule;
       let ok = false;
-      if (el.type === "radio") ok = chooseRadio(el, val);
+      if (el.type === "radio") ok = chooseRadio(el, val) || kitFill(el, done, seenRadio);
       else if (el.tagName === "SELECT") ok = el.value && el.selectedIndex > 0 ? true : chooseOption(el, val);
       else if (isList(el)) { // lista com busca (react-select do Greenhouse, local do Ashby): escolhe na lista, nunca deixa texto solto
         if (hasPick(el)) ok = true;
@@ -186,7 +302,7 @@
         // Uma lista por vez: o site fecha a lista aberta quando o foco vai para outra.
         else { if (!state.busy.has(el)) { state.busy.add(el); state.tasks.push(state.chain = (state.chain || Promise.resolve()).then(() => pickList(el, key, val, done)).catch(() => false)); } continue; }
       }
-      else if (!el.value) { if (["sponsor", "authorized"].includes(key)) continue; setValue(el, val); state.mine.set(el, val); ok = true; }
+      else if (!el.value) { if (["sponsor", "authorized"].includes(key)) { kitFill(el, done, seenRadio); continue; } setValue(el, val); state.mine.set(el, val); ok = true; }
       else ok = true; // já tinha valor (digitado pela pessoa ou por nós): não mexe
       if (ok) { mark(el, true); if (!done.includes(key)) done.push(key); }
     }
@@ -195,12 +311,14 @@
       const q = questionOf(g), d = norm(q);
       if (g.querySelector("button[aria-pressed=true]")) continue;
       const rule = R.find(([k, test]) => ["sponsor", "authorized"].includes(k) && test(d, g));
-      const want = rule?.[2];
+      const K = kitOf(), kr = !rule?.[2] && K ? SWOC.kitAnswer(K, cleanQ(q), { options: ["Yes", "No"], required: isRequiredQ(g) }) : null;
+      const want = rule?.[2] || (kr && norm(kr.v));
       const b = want && [...g.querySelectorAll("button")].find((x) => norm(x.dataset.option || x.textContent) === want);
-      if (b) { b.click(); mark(g, true); if (!done.includes(rule[0])) done.push(rule[0]); }
+      if (b) { b.click(); mark(g, true); const k = rule?.[2] ? rule[0] : kr.k; if (!done.includes(k)) done.push(k); }
       else if (isRequiredQ(g)) { mark(g, false); attention.push(q.trim().slice(0, 60)); }
     }
     state.report = { done, attention: [...new Set(attention)], files: [...new Set(files)] };
+    Promise.allSettled(state.tasks).then(() => { if (state.report) { state.report.done = [...new Set(done)]; render(); } });
     render();
     return state.report;
   }
@@ -220,10 +338,17 @@
     .pill{border:0;border-radius:999px;padding:11px 16px;background:#123826;color:#f4f1ea;font-weight:700;font-size:13.5px;cursor:pointer;box-shadow:0 12px 30px -10px rgba(18,56,38,.6);display:flex;gap:8px;align-items:center}.pill i{font-style:normal;color:#e9b949}`;
   const LABEL = { first: "nome", last: "sobrenome", name: "nome", email: "e-mail", phone: "telefone", linkedin: "LinkedIn", github: "GitHub", website: "site", city: "cidade", country: "país", company: "empresa atual", title: "cargo atual", letter: "carta", sponsor: "patrocínio de visto", authorized: "direito de trabalhar" };
 
+  // Chaves do perfil pelo nome; perguntas da vaga respondidas pelo kit, pelo número.
+  const doneText = (keys) => {
+    const known = [...new Set(keys.filter((k) => LABEL[k]).map((k) => LABEL[k]))], other = new Set(keys.filter((k) => !LABEL[k])).size;
+    return [...known, other ? `${other} pergunta${other > 1 ? "s" : ""} da vaga` : ""].filter(Boolean).join(", ");
+  };
+  // Formulário de várias páginas (SmartRecruiters: dados, perguntas, revisão): a pessoa toca em Next e a próxima é preenchida.
+  const multiStep = () => state.step > 1 || location.hostname === "jobs.smartrecruiters.com";
   function hasForm() { return fields().filter((el) => el.type === "file" || el.type === "email" || /name|e-?mail|phone/.test(labelOf(el))).length >= 2; }
   function render() {
     if (state.dismissed) { host.remove(); return; }
-    const form = hasForm(), job = !form ? SW.extractJob() : null;
+    const form = hasForm() || (state.step > 1 && state.report && fields().length > 0), job = !form ? SW.extractJob() : null;
     const pend = state.pending;
     let html;
     if (!form && !(job && job.found)) { host.remove(); return; }
@@ -237,12 +362,12 @@
       const r = state.report;
       html = `<div class="card" role="region" aria-label="StampWise"><div class="head"><span class="logo">✓</span><b class="brand">Stamp<span>Wise</span></b><button class="x" id="x" aria-label="Fechar">×</button></div>
         ${pend ? `<p class="job">${esc(pend.title)}${pend.company ? ` · ${esc(pend.company)}` : ""}</p>` : ""}
-        ${r ? `${r.done.length ? `<div class="line"><span class="ok">✓</span><span>Preenchido: ${esc(r.done.map((k) => LABEL[k] || k).join(", "))}</span></div>` : ""}
+        ${r ? `${r.done.length ? `<div class="line"><span class="ok">✓</span><span>Preenchido: ${esc(doneText(r.done))}</span></div>` : ""}
           ${r.files.length ? `<div class="line"><span class="ok">✓</span><span>${esc(r.files.join(" e "))} em PDF anexado${r.files.length > 1 ? "s" : ""}</span></div>` : pend?.cv ? "" : `<div class="line"><span class="warn">!</span><span>Para anexar o CV sob medida, abra a vaga pelo StampWise (botão “Preencher com a extensão”).</span></div>`}
           ${r.attention.length ? `<div class="line"><span class="warn">!</span><span>${r.attention.length} pergunta${r.attention.length > 1 ? "s" : ""} para você, destacada${r.attention.length > 1 ? "s" : ""} em amarelo.</span></div>` : ""}`
         : `<p style="margin:0">Preencher este formulário com o seu perfil${pend?.cv ? ", a carta e o CV desta vaga" : ""}?</p>`}
         <div class="btns"><button class="b" id="fill">${r ? "Preencher de novo" : "Preencher"}</button></div>
-        <div class="foot">Confira tudo e clique em Enviar no formulário. O StampWise nunca envia sem você.</div></div>`;
+        <div class="foot">${multiStep() ? "Formulário de várias páginas: confira esta e toque em Next (Próximo). A próxima página é preenchida sozinha. No fim, você clica em Enviar." : "Confira tudo e clique em Enviar no formulário."} O StampWise nunca envia sem você.</div></div>`;
     }
     const sig = html.length + html.slice(0, 400) + JSON.stringify(state.report);
     if (sig === state.sig && host.isConnected) return;
@@ -285,11 +410,18 @@
   // Formulários de várias etapas (Workday, Ashby…) e páginas que mudam sem recarregar (LinkedIn).
   let t = null;
   new MutationObserver(async () => {
-    if (await globalThis.__swRunner) return;
+    if (await globalThis.__swRunner && !globalThis.__swAssist) return;
     clearTimeout(t);
     t = setTimeout(() => {
-      if (location.href !== state.lastUrl) { state.lastUrl = location.href; state.report = null; state.dismissed = false; }
-      if (state.report && state.pending && hasForm()) {
+      const moved = location.href !== state.lastUrl;
+      if (moved) {
+        state.lastUrl = location.href; state.report = null; state.dismissed = false; state.step++;
+        globalThis.__swBannerOff?.(); // o aviso da página anterior sai; o painel mostra o que foi feito nesta
+      }
+      // Página nova do mesmo formulário (ou perguntas que aparecem depois): preenche sozinha, como a primeira.
+      const asked = state.pending || globalThis.__swAssist; // a pessoa pediu para preencher esta candidatura (app ou fila)
+      if (asked && state.profile && !state.report && (moved || state.step > 1) && fields().length) fill();
+      else if (state.report && asked && (hasForm() || state.step > 1)) {
         const before = state.report.done.length + state.report.files.length;
         const r = fill();
         if (r.done.length + r.files.length === before) render();

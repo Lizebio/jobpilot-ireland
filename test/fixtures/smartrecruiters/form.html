@@ -1,31 +1,77 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Kitchen Porter - Aramark (simulado)</title></head>
 <body>
-<!-- Formulário simulado do SmartRecruiters (oneclick-ui): campos dentro de componentes com shadow DOM aberto, como no site. -->
+<!-- Formulário simulado do SmartRecruiters (oneclick-ui): campos dentro de componentes com shadow DOM aberto, como no site,
+     em 3 páginas que trocam sem recarregar (dados → /screening "Preliminary questions" → /review), como o formulário real da
+     AECOM (feedback real, 30/12: "ao abrir ele tem várias outras páginas"). A lista "visa sponsorship" é um campo com lupa
+     que só abre as opções com um toque de verdade, sem role=combobox. -->
 <h1>Kitchen Porter</h1>
-<oc-form>
-  <spl-input data-label="First name" data-ac="given-name" data-name="firstName"></spl-input>
-  <spl-input data-label="Last name" data-ac="family-name" data-name="lastName"></spl-input>
-  <spl-input data-label="Email" data-type="email" data-name="email"></spl-input>
-  <spl-input data-label="Phone number" data-type="tel" data-name="phoneNumber"></spl-input>
-  <spl-input data-label="City" data-name="location"></spl-input>
-  <spl-dropzone data-label="Photo (optional)" data-name="photo"></spl-dropzone>
-  <spl-dropzone data-label="Resume" data-name="resume"></spl-dropzone>
-  <spl-checkbox data-label="I agree to the privacy policy" data-name="consent"></spl-checkbox>
-  <spl-button data-label="Next"></spl-button>
-</oc-form>
+<oc-form></oc-form>
 <script>
   const mk = (tag, render) => customElements.define(tag, class extends HTMLElement { connectedCallback() { if (this.shadowRoot) return; render(this, this.attachShadow({ mode: "open" })); } });
-  mk("spl-input", (h, r) => { r.innerHTML = `<label for="i">${h.dataset.label} *</label><input id="i" required name="${h.dataset.name}" type="${h.dataset.type || "text"}" ${h.dataset.ac ? `autocomplete="${h.dataset.ac}"` : ""}>`; });
+  const req = (h) => (h.dataset.req ? " *" : "");
+  mk("spl-input", (h, r) => {
+    r.innerHTML = `<label for="i">${h.dataset.label}${req(h)}</label><input id="i" ${h.dataset.req ? "required" : ""} name="${h.dataset.name}" type="${h.dataset.type || "text"}" ${h.dataset.ac ? `autocomplete="${h.dataset.ac}"` : ""} ${h.dataset.max ? `maxlength="${h.dataset.max}"` : ""}>${h.dataset.max ? `<small>0/${h.dataset.max}</small>` : ""}`;
+  });
   mk("spl-dropzone", (h, r) => { r.innerHTML = `<label for="f">${h.dataset.label}</label><input id="f" type="file" name="${h.dataset.name}">`; });
   mk("spl-checkbox", (h, r) => { r.innerHTML = `<label><input type="checkbox" name="${h.dataset.name}"> ${h.dataset.label}</label>`; });
-  mk("spl-button", (h, r) => {
-    r.innerHTML = `<button type="button">${h.dataset.label}</button>`;
-    r.querySelector("button").onclick = () => {
-      const v = (sel) => [...document.querySelectorAll("spl-input, spl-dropzone, spl-checkbox")].map((e) => e.shadowRoot.querySelector("input")).find((i) => i.name === sel);
-      const q = new URLSearchParams({ first: v("firstName").value, email: v("email").value, cv: v("resume").files[0]?.name || "", consent: v("consent").checked });
-      fetch("/__sr_submit?" + q).then(() => { document.body.innerHTML = "<h1>Thank you for applying!</h1>"; });
-    };
+  // Pergunta Sim/Não: título solto num <div> (sem fieldset/legend), opções em <label> com o rádio dentro.
+  mk("spl-radio-group", (h, r) => {
+    r.innerHTML = `<div class="q"><div class="title">${h.dataset.label}${req(h)}</div>${["Yes", "No"].map((o) => `<label><input type="radio" name="${h.dataset.name}" value="${o}" ${h.dataset.req ? "required" : ""}> ${o}</label>`).join("")}</div>`;
   });
+  // Lista com lupa: abre só com toque de verdade (pointer + click), filtra ao digitar, escolher grava no campo.
+  mk("spl-autocomplete", (h, r) => {
+    r.innerHTML = `<label for="a">${h.dataset.label}${req(h)}</label><div class="box"><input id="a" type="text" name="${h.dataset.name}" autocomplete="off"><span class="icon">⌕</span></div><ul role="listbox" hidden></ul>`;
+    const input = r.querySelector("input"), ul = r.querySelector("ul");
+    let pointer = false;
+    const show = () => {
+      ul.hidden = false; const f = input.value.toLowerCase();
+      ul.innerHTML = ["Yes", "No"].filter((o) => !f || o.toLowerCase().startsWith(f)).map((o) => `<li role="option">${o}</li>`).join("");
+      ul.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => { input.value = li.textContent; h.dataset.v = li.textContent; ul.hidden = true; }));
+    };
+    input.addEventListener("pointerdown", () => { pointer = true; });
+    input.addEventListener("click", () => { if (pointer) show(); pointer = false; });
+    input.addEventListener("input", () => { if (!ul.hidden) show(); });
+  });
+  mk("spl-button", (h, r) => { r.innerHTML = `<button type="button">${h.dataset.label}</button>`; r.querySelector("button").onclick = () => window[h.dataset.go](); });
+
+  const form = document.querySelector("oc-form"), kept = {};
+  const val = (n) => [...form.querySelectorAll("*")].map((e) => e.shadowRoot?.querySelector(`[name="${n}"]`)).find(Boolean);
+  const base = location.pathname.replace(/\/(screening|review)$/, "");
+  function step1() {
+    form.innerHTML = `<spl-input data-req="1" data-label="First name" data-ac="given-name" data-name="firstName"></spl-input>
+      <spl-input data-req="1" data-label="Last name" data-ac="family-name" data-name="lastName"></spl-input>
+      <spl-input data-req="1" data-label="Email" data-type="email" data-name="email"></spl-input>
+      <spl-input data-req="1" data-label="Phone number" data-type="tel" data-name="phoneNumber"></spl-input>
+      <spl-input data-req="1" data-label="City" data-name="location"></spl-input>
+      <spl-dropzone data-label="Photo (optional)" data-name="photo"></spl-dropzone>
+      <spl-dropzone data-label="Resume" data-name="resume"></spl-dropzone>
+      <spl-checkbox data-label="I agree to the privacy policy" data-name="consent"></spl-checkbox>
+      <spl-button data-label="Next" data-go="toScreening"></spl-button>`;
+  }
+  window.toScreening = () => {
+    Object.assign(kept, { first: val("firstName").value, email: val("email").value, cv: val("resume").files[0]?.name || "", consent: val("consent").checked });
+    history.pushState({}, "", base + "/screening" + location.search);
+    form.innerHTML = `<h2>Preliminary questions</h2>
+      <spl-radio-group data-req="1" data-name="q_prev" data-label="Have you previously been employed by Aramark or a subsidiary of Aramark?"></spl-radio-group>
+      <spl-autocomplete data-req="1" data-name="q_visa" data-label="Will you now or in the future require visa sponsorship?"></spl-autocomplete>
+      <spl-input data-name="q_visa_det" data-max="200" data-label="If you currently require visa sponsorship, or will in the future, please provide details of your current visa status."></spl-input>
+      <spl-input data-name="q_salary" data-max="200" data-label="What are your salary expectations?"></spl-input>
+      <spl-input data-req="1" data-name="q_notice" data-max="200" data-label="What is your notice period?"></spl-input>
+      <spl-dropzone data-label="Additional attachments" data-name="extra"></spl-dropzone>
+      <spl-radio-group data-req="1" data-name="q_gov" data-label="Are you currently an employee of a government entity?"></spl-radio-group>
+      <spl-radio-group data-name="q_rel" data-label="Do you have relatives that are currently an employee of a government entity?"></spl-radio-group>
+      <spl-button data-label="Next" data-go="toReview"></spl-button>`;
+  };
+  window.toReview = () => {
+    const radio = (n) => [...form.querySelectorAll("spl-radio-group")].map((g) => g.shadowRoot.querySelector(`input[name="${n}"]:checked`)?.value).find(Boolean) || "";
+    Object.assign(kept, { prev: radio("q_prev"), visa: form.querySelector("spl-autocomplete").dataset.v || "", visaDet: val("q_visa_det").value, salary: val("q_salary").value,
+      notice: val("q_notice").value, gov: radio("q_gov"), rel: radio("q_rel"), extra: val("extra").files.length });
+    history.pushState({}, "", base + "/review" + location.search);
+    form.innerHTML = `<h2>Review your application</h2><p>Check your details before you submit.</p><spl-button data-label="Submit" data-go="submitIt"></spl-button>`;
+  };
+  window.submitIt = () => fetch("/__sr_submit?" + new URLSearchParams(kept)).then(() => { document.body.innerHTML = "<h1>Thank you for applying!</h1>"; });
+  window.__kept = kept;
+  step1();
 </script>
 </body></html>
