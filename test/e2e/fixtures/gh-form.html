@@ -31,6 +31,7 @@ function mount() {
       ${[["51", "Germany"], ["52", "Ireland"], ["53", "Spain"]].map(([v, l]) => `<div class="checkbox__wrapper"><input type="checkbox" required id="question_5[]_${v}" name="question_5[]" value="${v}"><label for="question_5[]_${v}">${l}</label></div>`).join("")}</fieldset>
     <div class="field"><label for="candidate-location">Location (City)*</label><input id="candidate-location" role="combobox" aria-autocomplete="list" aria-required="true" autocomplete="off"><input type="hidden" id="latitude" name="latitude"><div class="loc-menu" role="listbox"></div></div>
     <div class="field"><input type="checkbox" id="gdpr_consent" aria-required="true"><label for="gdpr_consent">I have read the Candidate Privacy Notice and consent to the processing of my data*</label></div>
+    <ul class="iti__country-list" id="iti-0__country-listbox" role="listbox" aria-label="List of countries" style="position:absolute;left:-9999px">${["Afghanistan", "Albania", "Yemen"].map((c) => `<li role="option" class="iti__country">${c}</li>`).join("")}</ul>
     <div id="errors"></div>
     <button type="submit">Submit application</button></form>`;
   // listas tipo react-select
@@ -51,8 +52,10 @@ function mount() {
       }
       shell.append(m); input.setAttribute("aria-expanded", "true");
     };
-    ctl.addEventListener("mousedown", open);
-    input.addEventListener("input", open);
+    // Como no formulário real (react-select do Greenhouse, medido na CarGurus): as perguntas só abrem com um toque
+    // de verdade no campo (pointer/click), não com um "mousedown" solto no contorno, e digitar não abre a lista.
+    if (id === "question_2") input.addEventListener("click", open);
+    else { ctl.addEventListener("mousedown", open); input.addEventListener("input", open); }
   }
   // cidade com sugestões que chegam depois de um tempo
   const loc = document.getElementById("candidate-location"), menu = document.querySelector(".loc-menu"), lat = document.getElementById("latitude");

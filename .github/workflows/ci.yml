@@ -32,7 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
-      - run: node test/e2e/run.mjs && node test/e2e/envio-direto.mjs
+      - run: node test/e2e/run.mjs && node test/e2e/envio-direto.mjs && node test/e2e/favorito.mjs
       # Formulários reais da sonda (Greenhouse novo, Ashby, formulário traduzido): o runner e o Preencher contra a marcação de verdade.
       - run: node test/e2e/forms-greenhouse.mjs && node test/e2e/forms-ashby.mjs && node test/e2e/forms-idiomas.mjs
   primeira-vez:

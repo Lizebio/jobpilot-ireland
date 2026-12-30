@@ -91,27 +91,41 @@
     return el.value === String(v);
   }
   const isCombo = (el) => el.getAttribute("role") === "combobox" || el.closest(".select__control, [class*=select__control]") || el.getAttribute("aria-autocomplete") === "list";
+  // Só a lista deste campo. O formulário novo do Greenhouse tem a lista de países do telefone (intl-tel-input,
+  // .iti__country-list) sempre na página: procurar "a primeira lista da página" pegava essa (Afghanistan…) e a pergunta
+  // ficava em "Select…" (feedback real, 30/12, CarGurus).
+  const OTHER_LIST = ".iti__country-list";
   const optionsNear = (el) => {
     const lb = el.getAttribute("aria-controls") && document.getElementById(el.getAttribute("aria-controls"));
-    const box = lb || boxOf(el)?.querySelector(".select__menu, [role=listbox]") || document.querySelector(".select__menu, [role=listbox]");
+    const own = boxOf(el)?.querySelector(`.select__menu, [class*=select__menu], [role=listbox]:not(${OTHER_LIST})`);
+    const open = [...document.querySelectorAll(`.select__menu, [class*=select__menu], [role=listbox]:not(${OTHER_LIST})`)].filter((m) => m.getClientRects().length);
+    const box = lb || own || (open.length === 1 ? open[0] : null);
     return box ? [...box.querySelectorAll("[role=option], .select__option")] : [];
   };
+  // Toque de verdade (pointer + mouse + click) no campo: a lista do Greenhouse (react-select) não abre só com "mousedown"
+  // no contorno, como abria antes. Medido no formulário real da CarGurus.
+  function press(el) {
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      const E = t.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      el.dispatchEvent(new E(t, { bubbles: true, cancelable: true, composed: true, button: 0, view: window, pointerType: "mouse" }));
+    }
+  }
   function selected(el) {
     const b = el.closest(".select, .select-shell, [class*=select__container]") || boxOf(el);
     return [...b.querySelectorAll(".select__single-value, .select__multi-value__label, [class*=singleValue], [class*=multiValue] [class*=label]")].map((x) => norm(x.textContent));
   }
   async function pickCombo(el, want, { type = want, match } = {}) {
     const ctl = el.closest(".select__control, [class*=control]") || el.parentElement;
-    ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    el.focus();
-    setNative(el, String(type).slice(0, 40));
+    el.focus(); press(el);
     const ok = match || ((o) => same(o.textContent, want));
-    let opt = await waitFor(() => optionsNear(el).find(ok), 2500);
-    if (!opt) { setNative(el, ""); ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); opt = await waitFor(() => optionsNear(el).find(ok), 1500); }
+    // Lista curta (Sim/Não): a opção já aparece ao abrir. Lista longa: digita para filtrar.
+    let opt = await waitFor(() => optionsNear(el).find(ok), 700);
+    if (!opt) { setNative(el, String(type).slice(0, 40)); opt = await waitFor(() => optionsNear(el).find(ok), 2500); }
+    if (!opt) { setNative(el, ""); press(el); if (!optionsNear(el).length) ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); opt = await waitFor(() => optionsNear(el).find(ok), 1500); }
     if (!opt) { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return false; }
     opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     opt.click();
-    await sleep(120);
+    await sleep(160);
     const picked = norm(opt.textContent);
     return selected(el).includes(picked) || (el.tagName === "INPUT" && el.type !== "text" && norm(el.value) === picked)
       || (SITE !== "gh" && el.tagName === "INPUT" && norm(el.value) === picked); // lista própria do Workable: o valor fica no campo
@@ -163,7 +177,7 @@
   }
   async function setLocation(el, v) {
     const city = String(v).split(",")[0].replace(/\s+\d+\w?$/, "").trim() || "Dublin"; // "Dublin 8" → "Dublin"
-    el.focus(); setNative(el, city);
+    el.focus(); press(el); setNative(el, city);
     const want = (o) => /ireland/i.test(o.textContent) && norm(o.textContent).includes(norm(city));
     const opt = await waitFor(() => optionsNear(el).find(want) || [...document.querySelectorAll("[role=option], .pac-item, [class*=option]")].find(want), 8000, 250);
     if (!opt) return false;
@@ -177,12 +191,15 @@
     if (!input || !b64) return false;
     const file = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type: "application/pdf" });
     const dt = new DataTransfer(); dt.items.add(file);
+    // O bloco do campo é guardado antes: o formulário novo do Greenhouse troca o campo de arquivo pelo nome do arquivo,
+    // e procurar o bloco depois (campo já fora da página) fazia esperar 20 s por arquivo (feedback real, 30/12).
+    const box = boxOf(input);
     input.files = dt.files;
     input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-    const box = boxOf(input);
-    const shown = await waitFor(() => box.textContent.includes(name) || (input.isConnected && input.files?.[0]?.name === name && !box.querySelector("[class*=error]")), 20000, 250);
-    if (!shown && !input.isConnected) { // o campo foi redesenhado: tenta soltar o arquivo na área de envio
+    const named = () => [...FORM().querySelectorAll("span, div, p, a, li, button")].some((e) => e.children.length === 0 && e.textContent.trim() === name);
+    const shown = await waitFor(() => (box?.isConnected && box.textContent.includes(name)) || named() || (input.isConnected && input.files?.[0]?.name === name && !box?.querySelector("[class*=error]")), 20000, 250);
+    if (!shown && !input.isConnected && box) { // o campo foi redesenhado: tenta soltar o arquivo na área de envio
       const drop = box.querySelector("[class*=drop], [class*=upload]") || box;
       drop.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
       return Boolean(await waitFor(() => box.textContent.includes(name), 8000, 250));
@@ -408,7 +425,9 @@
     // SmartRecruiters monta o formulário com componentes (shadow DOM aberto): procura dentro deles também.
     const ready = await waitFor(() => (SITE === "sr" ? deepAll(FIRST).length : document.querySelector(FIRST) && submitBtn()), 25000, 300);
     if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : challenge() ? "captcha" : "no_form" });
-    if (challenge()) return send({ ev: "error", why: "captcha" });
+    // Captcha na página: na fila automática, a pessoa resolve. Quando é a pessoa que envia (Abrir e preencher, favorito),
+    // preenche tudo do mesmo jeito e o captcha fica para ela no fim, como sempre.
+    if (challenge() && !item?.review) return send({ ev: "error", why: "captcha" });
     let done = [], bad = [];
     if (SITE === "ab" && item.fills?.length) ({ done, bad } = await fillAll(item, files)); // Ashby com respostas prontas (n = path do campo na API)
     else if (SITE === "ab") {

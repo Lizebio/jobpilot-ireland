@@ -1,7 +1,7 @@
 // Tela do StampWise: vagas salvas, candidaturas e detalhe da candidatura. Carregada sob demanda pelo app.js (screen("apps")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  autoHere, autoFixPt, fixAllPt, oneClick, sendApp, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
+  autoHere, autoFixPt, fixAllPt, formItem, oneClick, sendApp, $, $$, EXT, LOCAL, MOBILE, PDF_STOP, STATUS, STATUS_COLOR, addByLink, addManual, ago, api, applicationFiles, batchBar, bindBatch, bindJobList, busy, closeModal, confetti, cvEngine, cvPdfBytes, cvPrinted, docUrl, empty, esc, extPost, extSync, fail, hasPortuguese, icon, jobList, layout, markSeen, openModal, pdfName, pdfReady, pl, rankReady, refreshBadge, refreshMe, ring, safeUrl, saveProfile, shareP, state, termsGate, toDate, toast,
 } from "./app.js";
 
 // O quadro tem 4 grupos (não 9 colunas). Cada cartão mostra a situação exata; soltar num grupo usa a 1ª situação dele.
@@ -11,6 +11,7 @@ const BOARD = [
   ["talk", "Em conversa", ["screening", "interview", "offer", "hired"]],
   ["closed", "Encerradas", ["rejected", "ghosted", "withdrawn"]],
 ];
+const BM = () => localStorage.getItem("sw-bm-ok") === "1"; // favorito StampWise já testado neste aparelho
 const fmtDate = (d) => (d ? toDate(d).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const GATE_NOTE = ["off_field", "seniority", "english_level", "letter_short", "years", "pt_profile"];
 // Português: um botão só, que corrige tudo (e envia, quando a vaga sai em 1 clique). Fora isso, CV quase vazio: perfil.
@@ -115,7 +116,7 @@ async function openApplication(id) {
         : step(1, "Baixe o CV em PDF", `<div class="row gap-6">${ptCv ? `<button class="btn sm" id="cvpdf" disabled>${icon("file")} Baixar PDF</button>` : LOCAL ? `<button class="btn sm" id="cvpdf">${icon("file")} Baixar PDF</button>` : `<a class="btn sm" id="cvpdf" href="/cv/${a.id}.pdf?dl=1" download>${icon("file")} Baixar PDF</a>`}<a class="btn sm ghost" href="${docUrl(a.id, "cv")}" target="_blank" aria-label="Ver o CV (abre em outra aba)">Ver CV</a></div>`)}
       ${isF ? step(2, "Abra o projeto", safeUrl(j.url) ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir</a>` : `<span class="tiny muted">Na plataforma onde você viu</span>`)
         : step(2, "Copie a carta", `<div class="row gap-6"><button class="btn sm" id="copyl">${icon("copy")} Copiar</button><a class="btn sm ghost" href="${docUrl(a.id, "letter")}" target="_blank" aria-label="Carta em PDF (abre em outra aba)">Carta em PDF</a></div>`)}
-      ${step(3, a.send?.ok || emailed || (oc && EXT.on && EXT.queue) ? "Ou envie você mesmo" : "Envie no site da vaga", MOBILE && !EXT.on && !isF && !a.applied_at && ["draft", "ready"].includes(a.status) && (safeUrl(j.url) || mailto) ? `<div class="row gap-6"><a class="btn sm primary" id="celgo" href="#/turbo/celular/${a.id}">${icon("send")} Candidatar pelo celular</a>${safeUrl(j.url) ? `<a class="btn sm ghost" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : ""}</div><span class="tiny muted">Respostas prontas para copiar e o CV para anexar.</span>` : EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${esc(mailto)}">${icon("mail")} Enviar por e-mail</a>` : safeUrl(j.url) && !isF ? `<a class="btn sm" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
+      ${step(3, a.send?.ok || emailed || (oc && EXT.on && EXT.queue) ? "Ou envie você mesmo" : "Envie no site da vaga", MOBILE && !EXT.on && !isF && !a.applied_at && ["draft", "ready"].includes(a.status) && (safeUrl(j.url) || mailto) ? `<div class="row gap-6">${BM() && safeUrl(j.url) ? `<button class="btn sm primary" id="bmfill">${icon("bolt")} Abrir e preencher</button><a class="btn sm ghost" id="celgo" href="#/turbo/celular/${a.id}">Respostas para copiar</a>` : `<a class="btn sm primary" id="celgo" href="#/turbo/celular/${a.id}">${icon("send")} Candidatar pelo celular</a>`}${safeUrl(j.url) ? `<a class="btn sm ghost" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")} Abrir vaga</a>` : ""}</div><span class="tiny muted">${BM() ? "Na página da vaga, toque no favorito StampWise." : `Respostas prontas para copiar e o CV para anexar. <a href="#/favorito">Preencher sozinho com o favorito</a>`}</span>` : EXT.on && j.url && !isF && !mailto ? `<button class="btn sm primary" id="extfill">${icon("sparkle")} Abrir e preencher</button>` : mailto ? `<a class="btn sm" href="${esc(mailto)}">${icon("mail")} Enviar por e-mail</a>` : safeUrl(j.url) && !isF ? `<div class="row gap-6"><button class="btn sm primary" id="bmfill">${icon("bolt")} Abrir e preencher</button>${BM() ? "" : `<a class="tiny" href="#/favorito">Ativar o favorito (1 min)</a>`}</div>` : `<span class="tiny muted">${isF ? "Cole a proposta e envie" : "Pelo site onde você viu a vaga"}</span>`)}
       ${step(4, "Marque como enviada", a.applied_at ? `<span class="tag ok">${icon("check")} Feito</span>` : `<button class="btn sm primary" id="markap">${icon("check")} Marquei como enviada</button>`, Boolean(a.applied_at))}
     </div>`}
   ${a.applied_at && !isF ? `<div class="card ${a.followup_due ? "gold" : "flat"} px-16 py-14"><div class="row"><div class="flex-1 minw-200"><b>${icon("mail")} Follow-up</b><div class="small muted">${a.followup_due ? "Já passou uma semana sem resposta: é a hora certa de mandar um e-mail curto." : "Se não responderem em uma semana, mande um e-mail curto. A gente escreve para você."}</div></div>
@@ -154,12 +155,24 @@ async function openApplication(id) {
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
   };
   if ($("#celgo")) $("#celgo").onclick = (e) => { e.preventDefault(); location.hash = `#/turbo/celular/${a.id}`; closeModal(); };
+  // Sem extensão: abre o formulário e o favorito StampWise preenche (public/favorito.js).
+  if ($("#bmfill")) $("#bmfill").onclick = (e) => { if (!termsGate(e.currentTarget)) return; const w = window.open("about:blank", "_blank"); save().catch(() => {});
+    import("./favorito.js").then((m) => m.openForm({ ...a, cv_data: draft.cv || a.cv_data, cover_letter: L ? draft.letter : a.cover_letter }, w)); };
   if ($("#extfill")) $("#extfill").onclick = (e) => termsGate(e.currentTarget) && busy(e.target, async () => {
     // Abre já (evita o bloqueio de pop-up); a extensão espera os arquivos chegarem e preenche sozinha.
-    if (safeUrl(j.url)) window.open(safeUrl(j.url), "_blank");
+    // Abre já (no clique, senão o navegador bloqueia) e vai para o formulário quando as respostas ficam prontas.
+    const w = safeUrl(j.url) ? window.open("about:blank", "_blank") : null;
     extSync();
-    const files = await applicationFiles(a, draft.cv, draft.letter);
-    extPost({ type: "apply", data: { url: j.url, title: j.title, company: j.company || "", letter: draft.letter.body, letterSubject: draft.letter.subject, ...files } });
+    // Greenhouse, Workable e Ashby: as respostas do formulário (perguntas da empresa, cidade, carta) vão junto, e o
+    // preenchedor da fila cuida da página sem enviar (feedback real: a pergunta de híbrido e a cidade ficavam vazias).
+    let fills = null, url = safeUrl(j.url), files = null;
+    if (/^(gh|wk|ab)-/.test(String(j.external_id || ""))) {
+      const r = await formItem({ ...a, cv_data: draft.cv || a.cv_data, cover_letter: L ? draft.letter : a.cover_letter }, { allowOff: true }).catch(() => null);
+      if (r?.item) { files = r.item.files; if (r.item.url) url = r.item.url; if (r.item.fills?.length) fills = r.item.fills; }
+    }
+    files ||= await applicationFiles(a, draft.cv, draft.letter);
+    extPost({ type: "apply", data: { url, appId: a.id, title: j.title, company: j.company || "", letter: draft.letter.body, letterSubject: draft.letter.subject, fills, ...files } });
+    if (w) { try { w.location.href = url; } catch { window.open(url, "_blank"); } }
     toast("Abrimos a vaga: a extensão preenche e anexa. Confira e clique em Enviar.");
   });
   const tabs = {

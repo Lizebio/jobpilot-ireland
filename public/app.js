@@ -950,6 +950,7 @@ function frActs(got) {
     ${got ? `<button class="btn ${oc && (ext || !MOBILE) || MOBILE ? "" : "primary"} lg" id="fr-open">${icon("eye")} Ver o CV</button>` : ""}
     </div><div class="row fr-more">
     ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
+    ${!ext && localStorage.getItem("sw-bm-ok") !== "1" ? `<a class="btn ghost" id="fr-bm" href="#/favorito">${icon("bolt")} Preencher formulários em 1 toque (grátis)</a>` : ""}
     <a class="btn ghost" id="fr-turbo" href="#/${MOBILE ? "search" : "turbo"}">${icon(MOBILE ? "search" : "bolt")} ${MOBILE ? "Ver as vagas" : "Abrir o Modo Turbo"}</a></div>`;
   // Tocou no botão ao lado do aviso: aceite registrado (vale também para o PDF dentro da candidatura).
   const okTerms = () => { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; };
@@ -1298,6 +1299,11 @@ window.addEventListener("message", (e) => {
   const d = e.data;
   if (d.type === "hello") { EXT.queue = !!d.queue; EXT.sr = !!d.sr; EXT.daily = !!d.daily; EXT.ashby = !!d.ashby; if (!EXT.on) { EXT.on = true; EXT.version = d.version; extSync(); extPost({ type: "ready" }); } }
   else if (d.type === "captured") importCaptured(d.job);
+  // "Abrir e preencher": a pessoa clicou em Enviar no site e a página da empresa confirmou o recebimento.
+  else if (d.type === "sent-by-user" && d.appId) {
+    api(`/api/applications/${d.appId}`, { method: "PATCH", body: { status: "applied", auto: { st: "sent", at: new Date(d.at || Date.now()).toISOString(), proof: d.proof || null, byUser: true } } })
+      .then(() => { toast("Enviada. A página da empresa confirmou o recebimento."); refreshBadge(); }).catch(() => {});
+  }
   else if (d.type === "q-reply") { const ok = qWait.get(d.rid); if (ok) { qWait.delete(d.rid); ok(d.reply); } }
   else if (d.type === "q-state") { EXT.q = d.state; onQueue(); }
 });
@@ -1435,6 +1441,11 @@ async function route() {
   extSync();
   const wait = sessionStorage.getItem("sw-capture-wait");
   if (wait) { sessionStorage.removeItem("sw-capture-wait"); importCaptured(JSON.parse(wait)); }
+  // Favorito StampWise: a janelinha "Preencher esta vaga" (#/preencher?u=<endereço do formulário>).
+  if (location.hash.startsWith("#/preencher")) {
+    const u = new URLSearchParams(location.hash.split("?")[1] || "").get("u") || "";
+    return import("./favorito.js").then((m) => m.viewPreencher(u)).catch(fail);
+  }
   const [, view = "dashboard", arg] = location.hash.split("/");
   $("#sheet")?.classList.remove("open");
   // Troca de tela lenta (> 250 ms): esqueleto no formato da tela; se a tela não abrir, um erro com "Tentar de novo".
@@ -1455,6 +1466,7 @@ async function route() {
     else if (view === "turbo") await viewTurbo(arg);
     else if (view === "guia") await viewGuia();
     else if (view === "help") await viewHelp();
+    else if (view === "favorito") await import("./favorito.js").then((m) => m.viewFavorito());
     else if (view === "account") await viewAccount();
     else if (view === "admin" && state.me.isAdmin) await viewAdmin();
     else location.hash = "#/dashboard";
@@ -1702,5 +1714,5 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
-  ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
+  formItem, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

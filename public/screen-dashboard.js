@@ -1,7 +1,7 @@
 // Tela do StampWise: Início (painel). Carregada sob demanda pelo app.js (screen("dash")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  $, MOBILE, STATUS, STATUS_COLOR, ago, api, esc, firstName, hojeCtx, icon, layout, pl, profileEmpty, qWaiting, refreshBadge, ring, saveProfile, skelCards, sourceLabel, state, strength, toDate, toast, wstepKey,
+  $, EXT, MOBILE, STATUS, STATUS_COLOR, ago, api, esc, firstName, hojeCtx, icon, layout, pl, profileEmpty, qWaiting, refreshBadge, ring, saveProfile, skelCards, sourceLabel, state, strength, toDate, toast, wstepKey,
 } from "./app.js";
 
 // ---------- piloto automático ----------
@@ -90,6 +90,7 @@ async function viewDashboard() {
       <a class="ts${due.length ? "" : " zero"}" href="${due.length ? `#/pipeline/${due[0].id}` : "#/pipeline"}"><b>${due.length}</b><span>sem resposta</span></a></nav>` : ""}
     <div class="dash-main">
       <div class="card hero next"><div><span class="eyebrow">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
+      ${EXT.on || localStorage.getItem("sw-bm-ok") === "1" ? "" : `<a class="card flat guia-tip setup-tip" href="#/favorito">${icon("bolt")}<span><b>Preencha formulários em 1 toque</b><small>Grátis e sem instalar nada, no ${MOBILE ? "celular" : "computador"}. Leva 1 minuto para ativar.</small></span>${icon("arrow")}</a>`}
       ${tip ? `<a class="card flat guia-tip" href="#/guia">${icon("globe")}<span><b>${esc(tip.t)}</b><small>${esc(tip.d)}</small></span>${icon("arrow")}</a>` : ""}
       ${st.score >= 40 ? `<section class="hj" id="hoje" aria-labelledby="hj-h"><div class="hj-head"><h3 id="hj-h">Para você hoje</h3><a href="#/search">Buscar vagas</a></div>
         <div id="hoje-box" aria-busy="true">${skelCards(3)}</div></section>` : ""}

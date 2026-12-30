@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Formulário de treino · StampWise</title>
+  <style>
+    body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f1ea;color:#17160f;margin:0;padding:18px}
+    main{max-width:560px;margin:0 auto;background:#fff;border:1px solid #d8d0bd;border-radius:18px;padding:22px}
+    .tag{display:inline-block;background:#e9b949;color:#17160f;font-weight:700;font-size:13px;border-radius:999px;padding:3px 10px}
+    h1{font-size:22px;margin:10px 0 4px}p.sub{color:#4f4c43;margin:0 0 16px}
+    label{display:block;font-weight:600;font-size:14px;margin:14px 0 4px}
+    input,select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #c9c0ab;border-radius:10px;background:#fff}
+    textarea{min-height:110px}button{margin-top:18px;width:100%;border:0;border-radius:12px;padding:13px;font:700 16px system-ui,sans-serif;background:#1d5439;color:#fff}
+    .ok{display:none;margin-top:16px;background:#e3f1e8;border:1px solid #9cc9ad;border-radius:14px;padding:14px;font-weight:600}
+    .ok.on{display:block}.tip{background:#fdf3d6;border-radius:12px;padding:10px 12px;font-size:14px}
+  </style>
+</head>
+<body>
+  <main>
+    <span class="tag">Treino · nada é enviado</span>
+    <h1>Formulário de treino</h1>
+    <p class="sub">Uma página de mentira, só para testar o favorito. Nenhuma empresa recebe nada daqui.</p>
+    <p class="tip" id="tip">Agora toque no favorito <b>StampWise</b>.</p>
+    <form id="application-form" novalidate>
+      <label for="first_name">First Name *</label><input id="first_name" name="first_name" autocomplete="given-name" required>
+      <label for="last_name">Last Name *</label><input id="last_name" name="last_name" autocomplete="family-name" required>
+      <label for="email">Email *</label><input id="email" name="email" type="email" required>
+      <label for="phone">Phone</label><input id="phone" name="phone" type="tel">
+      <label for="city">City</label><input id="city" name="city">
+      <label for="linkedin">LinkedIn Profile</label><input id="linkedin" name="linkedin">
+      <label for="resume">Resume/CV</label><input id="resume" name="resume" type="file" accept=".pdf">
+      <label for="cover_letter_text">Cover Letter</label><textarea id="cover_letter_text" name="cover_letter_text"></textarea>
+      <button type="submit">Submit application</button>
+    </form>
+    <p class="ok" id="ok">✓ Funcionou! O favorito preencheu o formulário. Pode fechar esta aba e voltar para o StampWise.</p>
+  </main>
+  <script src="treino.js"></script>
+</body>
+</html>

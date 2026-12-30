@@ -22,7 +22,11 @@
     const d = e.data;
     if (d.type === "ready") { post({ type: "hello", version: V, queue: true, sr: true, ashby: true, daily: true }); sendCaptured(); pushQueue(); }
     else if (d.type === "profile" && d.profile) await chrome.storage.local.set({ profile: d.profile, appUrl: location.origin + location.pathname });
-    else if (d.type === "apply" && d.data) { await chrome.storage.local.set({ pending: { ...d.data, at: Date.now() } }); post({ type: "apply-ok" }); }
+    // Candidatura a preencher (com as respostas do formulário): só depois de um clique de verdade na página do app.
+    else if (d.type === "apply" && d.data) {
+      if (!navigator.userActivation?.hasBeenActive) return post({ type: "apply-ok", blocked: true });
+      await chrome.storage.local.set({ pending: { ...d.data, at: Date.now() } }); post({ type: "apply-ok" });
+    }
     else if (d.type === "captured-ok") {
       const { captured } = await chrome.storage.local.get("captured");
       if (captured && captured.id === d.id) await chrome.storage.local.remove("captured");
@@ -46,6 +50,8 @@
     if (area !== "local") return;
     if (ch.captured?.newValue) sendCaptured();
     if (ch.q) pushQueue();
+    // A pessoa enviou pelo "Abrir e preencher" e a página da empresa confirmou: o app marca como enviada.
+    if (ch.pendingSent?.newValue) { post({ type: "sent-by-user", ...ch.pendingSent.newValue }); chrome.storage.local.remove("pendingSent"); }
   });
   post({ type: "hello", version: V, queue: true, sr: true, ashby: true, daily: true });
 })();

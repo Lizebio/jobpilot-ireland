@@ -27,6 +27,7 @@ async function viewHelp() {
     ["O que é follow-up?", "Um e-mail curto para o recrutador perguntando sobre a vaga, uma semana depois de enviar. Mostra interesse e lembra o recrutador de você. O StampWise avisa a hora e escreve o texto."],
   ];
   layout("help", `<div class="pagehead"><div><span class="eyebrow">Ajuda</span><h1 class="mt-6">Como tirar o máximo do StampWise.</h1></div></div>
+  <a class="card flat guia-tip setup-tip" href="#/favorito">${icon("bolt")}<span><b>Preencher formulários em 1 toque, sem extensão</b><small>O favorito StampWise funciona no computador, no Android e no iPhone. Passo a passo com teste.</small></span>${icon("arrow")}</a>
   ${androidCard()}${MOBILE ? installCard() : ""}
   <div class="card" id="extensao"><div class="row"><h3 class="m-0">${icon("sparkle")} Extensão para Chrome e Edge</h3><span class="spacer"></span>${EXT.on ? `<span class="tag ok">${icon("check")} instalada</span>` : ""}</div>
     <p class="muted">Envia as candidaturas do Modo Turbo (formulários Greenhouse e Workable) numa janela separada, com as suas respostas prontas. Em outros sites, preenche o formulário para você conferir e enviar. E captura vagas do LinkedIn, Indeed e IrishJobs.</p>

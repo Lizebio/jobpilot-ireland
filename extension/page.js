@@ -126,8 +126,10 @@
     if (!typed) return false;
     state.busy.add(el);
     try {
-      (el.closest("[class*=control]") || el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      el.focus(); setValue(el, String(typed).slice(0, 40));
+      // Toque de verdade no campo (a lista do Greenhouse novo não abre só com "mousedown"), depois digita para filtrar.
+      el.focus();
+      for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new (t.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, composed: true, button: 0, view: window }));
+      setValue(el, String(typed).slice(0, 40));
       const box = el.closest("[data-field-path], .select, .field, fieldset") || el.parentElement;
       let opt = null;
       for (let i = 0; i < 40 && !opt; i++) {

@@ -166,9 +166,31 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   pump();
 });
 
+// "Abrir e preencher" do app com as respostas do formulário (Greenhouse, Workable, Ashby): a aba não é da fila, mas o
+// mesmo preenchedor da fila cuida dela, sem enviar (go: "review"). A pessoa confere e clica em Enviar.
+const sameForm = (a, b) => {
+  try {
+    const x = new URL(a), y = new URL(b);
+    if (x.hostname !== y.hostname) return false;
+    const id = (u) => u.searchParams.get("token") || u.searchParams.get("gh_jid") || (u.pathname.match(/\/(\d{5,})|\/([A-Z0-9]{8,12})(?:\/|$)/i) || []).slice(1).find(Boolean) || u.pathname;
+    return id(x) === id(y);
+  } catch { return false; }
+};
+async function pendingRunner(m, tab) {
+  const { pending } = await chrome.storage.local.get("pending");
+  const ok = pending?.fills?.length && Date.now() - pending.at < 2 * 60 * 60e3 && sameForm(pending.url, m.url || tab.url || "");
+  if (m.type === "runner-hello") {
+    if (!ok) return { mode: null };
+    const { cv, cvName, coverPdf, coverName } = pending;
+    return { mode: "fill", item: { id: "pending", fills: pending.fills, title: pending.title, review: true }, files: { cv, cvName, coverPdf, coverName } };
+  }
+  if (m.ev === "filled") return { go: "review", rel: true };
+  if (m.ev === "sent" && pending) chrome.storage.local.set({ pendingSent: { url: pending.url, appId: pending.appId || null, proof: m.proof || null, at: Date.now() } });
+  return { ok: true };
+}
 async function onRunner(m, tab) {
   const id = await itemOfTab(tab.id);
-  if (!id) return { ok: false };
+  if (!id) return pendingRunner(m, tab);
   if (m.type === "runner-hello") {
     const s = await load();
     const mode = Q.hello(s, id);
