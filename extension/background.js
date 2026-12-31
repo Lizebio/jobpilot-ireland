@@ -162,7 +162,8 @@ chrome.windows?.onRemoved.addListener(async (id) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const id = await itemOfTab(tabId);
   if (!id) return;
-  await withQ((s) => { const it = s.items.find((x) => x.id === id); if (it && !Q.DONE.includes(it.st) && !Q.WAIT_USER.includes(it.st)) Q.report(s, id, { ev: "error", why: "closed" }); });
+  // Formulário que a pessoa fechou enquanto conferia: não reabre sozinho (fica em "precisa de você").
+  await withQ((s) => { const it = s.items.find((x) => x.id === id); if (it && !Q.DONE.includes(it.st) && !Q.WAIT_USER.includes(it.st)) Q.report(s, id, { ev: "error", why: it.st === "review" && it.rel ? "closed_by_you" : "closed" }); });
   pump();
 });
 
@@ -216,6 +217,8 @@ async function onRunner(m, tab) {
 async function focusTab(tab) {
   // Algo precisa da pessoa: deixa a aba visível (sem roubar o foco do que ela está fazendo).
   chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  // A janela da fila abre sem foco: pede atenção (pisca na barra de tarefas) para a pessoa ver o captcha ou a pergunta.
+  if (tab.windowId) chrome.windows.update(tab.windowId, { drawAttention: true }).catch(() => {});
 }
 
 async function onApp(m) {
@@ -223,13 +226,13 @@ async function onApp(m) {
     // Só formulários que a extensão sabe preencher: Greenhouse e Workable (envio) e SmartRecruiters (a pessoa clica em Enviar).
     const items = (m.items || []).filter((x) => x?.id && x.key && QUEUE_URL.test(x.url || ""));
     for (const x of items) if (x.files) await chrome.storage.local.set({ [fileKey(x.id)]: x.files });
-    const r = await withQ((s) => Q.add(s, items.map(({ files, ...x }) => ({ ...x, hasFiles: !!files })), { cap: m.cap, auto: m.auto, tzo: m.tzo ?? new Date().getTimezoneOffset() }));
+    const r = await withQ((s) => Q.add(s, items.map(({ files, ...x }) => ({ ...x, hasFiles: !!files })), { cap: m.cap, auto: m.auto, trust: m.trust, tzo: m.tzo ?? new Date().getTimezoneOffset() }));
     for (const x of r.refused) if (!r.added.includes(x.id)) chrome.storage.local.remove(fileKey(x.id));
     pump();
     return { ok: true, ...r };
   }
   if (m.type === "q-pause") { await withQ((s) => { s.paused = !!m.paused; }); pump(); return { ok: true }; }
-  if (m.type === "q-auto") { await withQ((s) => { s.auto = !!m.auto; if (m.cap) s.cap = Math.max(1, Math.min(Q.CAP_MAX, m.cap)); }); return { ok: true }; }
+  if (m.type === "q-auto") { await withQ((s) => { s.auto = !!m.auto; if (typeof m.trust === "boolean") s.trust = m.trust; if (m.cap) s.cap = Math.max(1, Math.min(Q.CAP_MAX, m.cap)); }); return { ok: true }; }
   if (m.type === "q-resolve") { await withQ((s) => Q.resolve(s, m.id, m.how)); if (m.how !== "retry") closeTab(m.id); pump(); return { ok: true }; }
   if (m.type === "q-remove") { await withQ((s) => Q.remove(s, m.ids || [])); for (const id of m.ids || []) chrome.storage.local.remove(fileKey(id)); return { ok: true }; }
   if (m.type === "q-code") {

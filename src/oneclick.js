@@ -26,6 +26,16 @@ export const RULES = [
   [/pronoun/, "pronouns", "E"],
   [/^by agreeing here|certify|true and correct|true and complete/, "certify_true", "C"],
   [/accommodat|not the best solution for you/, "accommodation", "S"],
+  // Achados da reunião de 31/12 (202 formulários Greenhouse do feed): perguntas comuns que paravam o envio.
+  [/eu passport or work permit|which (stamp|permit) do you (hold|have)/, "work_auth_type", "S"],
+  [/data protection|information notice|application consent|by submitting (your|my) application/, "consent_privacy", "C"],
+  [/background check/, "background_check", "S"],
+  [/^[a-z0-9&\/. ]{2,40} employment history$/, "prev_employed_here", "S"],
+  [/keep my (cv|data|details)|contact me (in case|about) (of )?(new|future)/, "marketing", "S"],
+  [/^job location$/, "onsite_ok", "S"],
+  [/level of postgraduate|postgraduate study/, "postgrad", "P"],
+  [/see this role advertised|where did you (see|find)/, "how_heard", "S"],
+  [/how (actively|often) do you use ai/, "ai_usage", "S"],
   [/please state your current right to work|if you currently hold a visa/, "work_auth_type", "S"],
   [/export control|us person|(belarus|cuba|iran|north korea|syria|crimea)/, "export_control", "S"],
   [/^(are|do) you (currently |now |presently )?(legally )?(authori[sz]ed|authorised|eligible|have (the )?(legal )?(unrestricted )?right)|^(do you have|do you currently have) (legal )?work authori[sz]ation|^work authori[sz]ation$/, "work_auth", "S"],
@@ -338,7 +348,7 @@ export function classifySpec(spec) {
     if (q.k === "city" && opts.length && !opts.some((o) => IRISH.test(norm(o)) || /other|not listed/i.test(o))) mm = true;
     if (opts.length && q.t !== "L") {
       // Teste de viabilidade: existe alguma opção que algum perfil irlandês possa escolher?
-      const cx = { workedHere: false, languages: ["english"] };
+      const cx = { workedHere: false, languages: ["english"], city: "Dublin", native: "English", employed: true };
       if (pickOption(q.k, opts, PROBE, q.l, cx) == null && pickOption(q.k, opts, PROBE_ALT, q.l, { ...cx, workedHere: true }) == null) { unm.push(q.l.slice(0, 140)); continue; }
     }
     const n = needOf(q.k);
@@ -352,7 +362,7 @@ const PROBE_ALT = { ...PROBE, salary_year: 80000, consent_recording: false, onsi
 
 // ---------- Escolha de opção (listas suspensas, rádios, caixas) ----------
 const YES = /^(yes|y\b|sim|i agree|agree|i acknowledge|acknowledge|confirm(ed)?|i('| ha)ve read|i consent|i understand|i accept|accept)/i;
-const NO = /^(no\b|n\/a|none|not applicable|i have not|no,|no -|i do not)/i;
+const NO = /^(no\b|n\/a|none|not applicable|i have not|no,|no -|i do not|i (don'?t|do not) consent)/i;
 const DECLINE = /(don'?t|do not|prefer not|decline|not) (wish|to (answer|disclose|say|self[- ]identify))|prefer not|decline|not to disclose|rather not/i;
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const NOTICE_RE = { immediately: /immediate|now|0 (weeks?|days?)|none/i, "1 week": /1 week|one week|7 days/i, "2 weeks": /2 weeks|two weeks|14 days/i, "1 month": /1 month|one month|4 weeks|30 days/i, "2 months": /2 months|two months|8 weeks|60 days/i, "3 months": /3 months|three months|12 weeks|90 days/i };
@@ -386,6 +396,10 @@ export function pickOption(key, options, A = {}, label = "", ctx = {}) {
     case "work_auth_type": {
       const name = VISA_NAME[A.visa];
       if (!name) return null;
+      const stamp = { eu: /eu|eea|british|swiss/i, irish: /irish|eu|eea|british/i, stamp4: /stamp ?4/i, stamp1g: /stamp ?1g/i }[A.visa];
+      const hit = (stamp && find(stamp)) || (["irish", "eu", "stamp4"].includes(A.visa) ? find(/without any restrictions|no restrictions?\b/i) : null)
+        || (A.sponsor_now === false ? find(/valid work permit and (don'?t|do not) require/i) : A.sponsor_now === true ? find(/require (a )?sponsorship|require support/i) : null);
+      if (hit) return hit;
       return find(new RegExp(esc(name), "i")) ?? (A.visa === "eu" || A.visa === "irish" ? find(/eu|eea|european|citizen/i) : null)
         ?? (["irish", "eu", "stamp4"].includes(A.visa) ? find(/citizen or (have )?permanent|permanent (right|resident)|unlimited right|no restriction|any employer|^yes/i) : find(/temporary|valid visa|restricted|limited/i));
     }
@@ -408,7 +422,12 @@ export function pickOption(key, options, A = {}, label = "", ctx = {}) {
     case "accommodation": return find(/^no\b|n\/a|^none/i);
     case "marketing": return A.marketing ? yes() : no();
     case "comm_pref": return find(/^e-?mail/i);
-    case "onsite_ok": case "shifts_ok": case "job_travel": case "job_conditions": case "age_18": case "background_check": case "internship":
+    case "native_language": return ctx.native ? find(new RegExp("^" + esc(ctx.native) + "\\b", "i")) : null;
+    case "currently_employed": return yn(typeof ctx.employed === "boolean" ? ctx.employed : null);
+    case "postgrad": return /master|phd|doctor/.test(A.degree || "") ? find(/completed/i) : A.student ? find(/in progress/i) : A.degree ? find(/^n\/a|none|not applicable/i) : null;
+    case "onsite_ok": if (/^job location$/.test(lab)) return A.onsite_ok ? find(/^able to work at/i) : A.relocate ? find(/able to relocate/i) : null;
+    // fallthrough
+    case "shifts_ok": case "job_travel": case "job_conditions": case "age_18": case "background_check": case "internship":
       return yn(A[key]) ?? (A[key] === true && L.length === 1 ? L[0] : null);
     case "driving": return yn(A.driving);
     case "relocate": return find(/have no plans|not planning/i) ?? yn(A.relocate);
@@ -496,7 +515,8 @@ function specCtx(ctx = {}) {
     work_auth_type: VISA_NAME[A.visa] || "", timezone: "GMT (Dublin)", conditional_followup: "N/A", how_heard: { job_board: "Job board", company_site: "Company website", linkedin: "LinkedIn", friend: "Friend" }[A.how_heard] || "",
     languages: langs.join(", "), native_language: (P.languages || []).filter((l) => typeof l === "object" && /native|nativ|materna|bilingual/i.test(l.level || "")).map((l) => (/portugu/i.test(l.name) ? "Portuguese" : /espanhol/i.test(l.name) ? "Spanish" : l.name))[0] || "", degree: edu.degree, profile_summary: String(P.summary || per.summary || "").trim(), visa_expiry: A.visa_expiry || "", pronouns: "Prefer not to say", eeo: "Prefer not to say",
   };
-  return { P, A, per, edu, langs, workedHere, city, eduText, text };
+  const employed = exp.length ? !exp[0].end || /present|current|atual|hoje|now/i.test(String(exp[0].end)) : false;
+  return { P, A, per, edu, langs, workedHere, city, eduText, text, employed };
 }
 
 // ---------- Kit para formulários sem a lista oficial de perguntas (SmartRecruiters, Workday, sites de várias páginas) ----------
@@ -577,10 +597,10 @@ export function openPack({ profile = {}, answers = {}, job = null } = {}) {
 }
 
 export function answerKit({ profile = {}, answers = {}, job = null } = {}) {
-  const { langs, workedHere, city, eduText, text } = specCtx({ profile, answers, job: job || {} });
+  const { langs, workedHere, city, eduText, text, employed } = specCtx({ profile, answers, job: job || {} });
   const { texts = {}, ...A } = answers;
   const t = Object.fromEntries(Object.entries(text).filter(([k, v]) => v && !["first_name", "last_name", "preferred_name", "full_name", "email", "phone"].includes(k)));
-  return { v: 1, A, texts, t, o: openPack({ profile, answers, job }), cx: { workedHere: job?.company ? workedHere : null, languages: langs.length ? langs : ["English"], city, eduText } };
+  return { v: 1, A, texts, t, o: openPack({ profile, answers, job }), cx: { workedHere: job?.company ? workedHere : null, languages: langs.length ? langs : ["English"], city, eduText, native: text.native_language || null, employed } };
 }
 export function kitAnswer(kit, label, { options = [], required = false } = {}) {
   if (!kit || !label) return null;
@@ -607,7 +627,7 @@ export function kitAnswer(kit, label, { options = [], required = false } = {}) {
 }
 
 export function resolveSpec(spec, ctx = {}) {
-  const { P, A, edu, langs, workedHere, city, eduText, text } = specCtx(ctx);
+  const { P, A, edu, langs, workedHere, city, eduText, text, employed } = specCtx(ctx);
   const fills = [], missing = [];
   let skipped = 0;
   const miss = (q, need) => missing.push({ need: need || needOf(q.k) || "texts", l: q.l });
@@ -637,7 +657,7 @@ export function resolveSpec(spec, ctx = {}) {
         if (r?.answer && (!opts.length || opts.includes(r.answer))) { v = r.answer; src = r.source || "cv"; }
         else if (!opts.length && /^(textarea|input_text)$/.test(f.ty || "textarea") && (openKind(q.l) || (q.r && q.t === "L"))) { const o = openPack({ profile: P, answers: A, job: ctx.job })[openKind(q.l) || "gen"]; if (o) { v = o; src = "pack"; } }
       } else if (opts.length) {
-        v = pickOption(q.k, opts, A, q.l, { workedHere, languages: langs, dec: q.dec, city, eduText });
+        v = pickOption(q.k, opts, A, q.l, { workedHere, languages: langs, dec: q.dec, city, eduText, native: text.native_language || null, employed });
         src = q.t === "E" ? "eeo" : q.t === "P" ? "profile" : "answers";
       } else if (q.k in text) {
         v = text[q.k]; src = q.t === "P" ? "profile" : "answers";

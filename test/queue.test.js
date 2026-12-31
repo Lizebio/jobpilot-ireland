@@ -55,7 +55,7 @@ test("navegador fechado no meio: o que foi enviado nunca volta para a fila", () 
   const s = Q.init({ reviewed: 3, auto: true }); Q.add(s, items(2), { now: T0 });
   const a = Q.next(s, T0); Q.report(s, a.id, { ev: "filled", missing: [] }, T0); Q.report(s, a.id, { ev: "submitting" }, T0);
   Q.recover(s, T0 + 1e3);
-  assert.equal(a.st, "unconfirmed"); assert.equal(Q.hello(s, a.id), null);
+  assert.equal(a.st, "unconfirmed"); assert.equal(Q.hello(s, a.id), "verify", "só lê a página (confirmação = prova); nunca envia de novo");
   const s2 = Q.init(); Q.add(s2, items(1), { now: T0 }); const b = Q.next(s2, T0); Q.report(s2, b.id, { ev: "filled", missing: [] }, T0);
   Q.recover(s2, T0); assert.equal(b.st, "queued", "ainda não tinha enviado: pode tentar de novo");
 });
@@ -166,4 +166,19 @@ test("plataforma nova começa conferida pela pessoa; SmartRecruiters (1.8) tamb�
   assert.equal(Q.next(s2, T0).mode, "auto", "depois de 3 conferidas, envia sozinho");
   const s3 = Q.init({ reviewed: 0, rev: { smartrecruiters: 50 }, auto: true }); Q.add(s3, co(1, "C", 1, "sr").map((x) => ({ ...x, assist: true })), { now: T0 });
   assert.equal(Q.next(s3, T0).mode, "review", "item marcado assist (extensão antiga no app) nunca vai sozinho");
+});
+
+test("reunião 31/12: captcha depois do Enviar, item fora da vez que trava, envio desde a 1ª com permissão", () => {
+  const s = Q.init({ reviewed: 3, auto: true, gapMs: 0 }); Q.add(s, items(2), { now: T0 });
+  const a = Q.next(s, T0); Q.report(s, a.id, { ev: "filled", missing: [] }, T0); Q.report(s, a.id, { ev: "submitting" }, T0);
+  Q.report(s, a.id, { ev: "error", why: "captcha" }, T0 + 1);
+  assert.equal(a.st, "submitting", "captcha depois do clique: espera a pessoa e a prova");
+  assert.equal(Q.hello(s, a.id), "verify");
+  Q.report(s, a.id, { ev: "sent", proof: { text: "Thank you" } }, T0 + 2); assert.equal(a.st, "sent");
+  // fora da vez: aba sumiu sem avisar -> prazo vence e a fila segue
+  const b = Q.next(s, T0 + 3); Q.report(s, b.id, { ev: "error", why: "captcha" }, T0 + 3); Q.report(s, b.id, { ev: "filled", missing: [] }, T0 + 4);
+  assert.notEqual(s.cur, b.id);
+  Q.tick(s, T0 + 4 + Q.OPEN_MS + 1); assert.equal(b.st, "needs_you");
+  const t = Q.init({ auto: true }); Q.add(t, items(1, 50), { now: T0, trust: true });
+  assert.equal(Q.next(t, T0).mode, "auto", "a pessoa escolheu enviar desde a primeira");
 });

@@ -194,7 +194,7 @@ async function viewStart(step = "1") {
     if (auto) {
       $("#wacts").insertAdjacentHTML("afterbegin", `<button class="btn primary lg" id="wturbo">${icon("send")} Enviar com StampWise</button>`);
       $("#wgo").className = "btn lg";
-      $("#wturbo").onclick = (e) => busy(e.currentTarget, async () => { await pilotOn(); state.turboAuto = { roles, location: where }; location.hash = "#/turbo"; });
+      $("#wturbo").onclick = (e) => busy(e.currentTarget, async () => { await pilotOn(); state.turboAuto = { roles, location: where }; location.hash = "#/umclique"; });
     }
     $("#wgo").innerHTML = `${icon("search")} Ver ${r.jobs.length === 1 ? "a vaga" : `as ${r.jobs.length} vagas`}`;
   } catch { if ($("#wcount")) $("#wcount").innerHTML = `<p class="sub">Vamos às vagas.</p>`; }

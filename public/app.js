@@ -492,7 +492,7 @@ const WHAT = {
   dashboard: "Seu resumo do dia: o que fazer agora, vagas novas e o andamento das candidaturas.",
   umclique: "Só vagas que o StampWise envia sozinho: CV e carta feitos para cada uma, formulário preenchido e enviado.",
   search: "Todas as vagas reais da Irlanda para o seu perfil, de 0 a 100% de encaixe, com o jeito de candidatar em cada uma.",
-  pipeline: "Cada candidatura e em que pé está: preparada, enviada, entrevista, oferta. Com lembrete para cobrar a empresa.",
+  pipeline: "Em que pé está cada candidatura: preparada, enviada, entrevista, oferta. Com lembrete para cobrar a empresa.",
   profile: "Seu CV em dados: experiências, habilidades, idiomas, visto e as respostas prontas que vão nos formulários.",
   jobs: "Vagas que você guardou ou colou para ver depois.",
   turbo: "Para escolher você mesmo: outros cargos, outra cidade e o encaixe mínimo, e enviar várias de uma vez.",
@@ -501,6 +501,12 @@ const WHAT = {
   help: "Como instalar a extensão, como funciona cada parte e respostas para as dúvidas mais comuns.",
   account: "Seus dados, cópia de segurança, levar para outro aparelho e apagar tudo.",
 };
+// Tela com subtítulo (.sub): o "para que serve" vira o subtítulo (nada dito duas vezes). Sem subtítulo: uma linha a mais.
+function withWhat(view, html) {
+  if (view === "umclique" || !WHAT[view] || !/<\/h1>/.test(html)) return html;
+  const sub = /(<\/h1>\s*<p class="sub[^"]*">)[\s\S]*?(<\/p>)/;
+  return sub.test(html) ? html.replace(sub, (m, a, b) => `${a}${WHAT[view]}${b}`) : html.replace(/<\/h1>/, (m) => m + whatLine(view));
+}
 const whatLine = (view) => (WHAT[view] ? `<p class="what">${icon("info")} ${WHAT[view]}</p>` : "");
 const LAYOUT_VIEWS = new Set(["dashboard", "umclique", "search", "freelance", "jobs", "pipeline", "turbo", "guia", "help", "account", "admin", "profile"]);
 const staleView = (view) => { const cur = location.hash.split("/")[1] || "dashboard"; return LAYOUT_VIEWS.has(cur) && cur !== view; };
@@ -517,7 +523,7 @@ function layout(view, html) {
         <button class="btn ghost sm ml-auto" id="logout" title="Sair" aria-label="Sair">${icon("logout")}</button></div></div></aside>
     <header class="topbar">${SUBVIEW.has(view) ? `<button type="button" class="tb-back" aria-label="Voltar">${icon("back", "lg")}</button><span class="tb-title">${esc(VIEW_TITLE[view] || "")}</span>` : brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge b-0 pointer" data-upgrade>${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
-    <main id="main" tabindex="-1">${netBar()}${view === "umclique" || !/<\/h1>/.test(html) ? html : html.replace(/<\/h1>/, (m) => m + whatLine(view))}</main>
+    <main id="main" tabindex="-1">${netBar()}${withWhat(view, html)}</main>
     <nav class="tabbar" aria-label="Menu">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["umclique", "bolt", "1 clique"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "umclique" ? "tb-turbo" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
       <button id="moreb" aria-haspopup="dialog" aria-expanded="false" aria-controls="sheet" class="${["profile", "jobs", "turbo", "freelance", "guia", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
     <div class="sheet" id="sheet"><div role="dialog" aria-label="Mais opções"><span class="sheet-grab" aria-hidden="true"></span>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
@@ -959,14 +965,14 @@ function frActs(got) {
   const phone = got && MOBILE && !(oc && ext);
   box.innerHTML = `${terms}<div class="row">
     ${got && oc && ext ? `<button class="btn primary lg" id="fr-send">${icon("send")} Enviar este CV</button>` : ""}
-    ${got && oc && !ext && !MOBILE ? `<a class="btn primary lg" id="fr-ext" href="#/help">${icon("download")} Instalar a extensão e enviar</a>` : ""}
+    ${got && oc && !ext && !MOBILE ? `<a class="btn primary lg" id="fr-ext" href="#/help#extensao">${icon("download")} Instalar a extensão e enviar</a>` : ""}
     ${!got && !ext && !MOBILE ? `<a class="btn lg" id="fr-ext" href="#/help">${icon("download")} Instalar a extensão</a><a class="btn primary lg" href="#/search">${icon("search")} Ver as vagas</a>` : ""}
     ${phone ? `<button class="btn primary lg" id="fr-apply">${icon("send")} Candidatar agora</button>` : ""}
     ${got ? `<button class="btn ${oc && (ext || !MOBILE) || MOBILE ? "" : "primary"} lg" id="fr-open">${icon("eye")} Ver o CV</button>` : ""}
     </div><div class="row fr-more">
     ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
     ${!ext && localStorage.getItem("sw-bm-ok") !== "1" ? `<a class="btn ghost" id="fr-bm" href="#/favorito">${icon("bolt")} No iPhone: favorito que preenche num toque (grátis)</a>` : ""}
-    <a class="btn ghost" id="fr-turbo" href="#/${MOBILE ? "search" : "turbo"}">${icon(MOBILE ? "search" : "bolt")} ${MOBILE ? "Ver as vagas" : "Abrir o Modo Turbo"}</a></div>`;
+    <a class="btn ${ext && !got ? "primary lg" : "ghost"}" id="fr-turbo" href="#/umclique">${icon("bolt")} Ver as vagas de 1 clique</a></div>`;
   // Tocou no botão ao lado do aviso: aceite registrado (vale também para o PDF dentro da candidatura).
   const okTerms = () => { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; };
   if ($("#fr-send")) $("#fr-send").onclick = (e) => { okTerms(); busy(e.currentTarget, () => sendApp(got.a)); };
@@ -1078,7 +1084,7 @@ async function sendApp(a, opts = {}) {
   if (!autoHere()) return toast(NO_AUTO_MSG());
   const r = await formItem(a, opts);
   if (r.item) {
-    const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
+    const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto(), trust: qTrust() });
     if (q?.refused?.length) throw new Error(refusedText(q.refused[0].why));
     if (!$("#modal").hidden) { $("#modal").hidden = true; document.body.style.overflow = ""; }
     return toast("Na fila de envio. A extensão preenche e envia.", false, { action: "Acompanhar", onAction: () => (location.hash = "#/turbo/envios") });
@@ -1706,6 +1712,8 @@ const cvPrinted = (cv) => { if (!cv) return ""; const pick = (x) => (x == null ?
   return pick([cv.headline, cv.summary, cv.experience, cv.skills, cv.education, cv.projects, cv.certifications, cv.languages]); };
 const qCap = () => Math.min(30, Math.max(1, +localStorage.getItem("sw-cap") || 15));
 const qAuto = () => localStorage.getItem("sw-auto") !== "0";
+// "Enviar desde a primeira": escolha explícita da pessoa (desligada por padrão). Sem ela, as 3 primeiras de cada site são conferidas.
+const qTrust = () => localStorage.getItem("sw-trust") === "1";
 // A fila mora na extensão: uma só por navegador, para todas as contas dele. O id do item leva a conta
 // ("<conta>:<id da candidatura>", conta = resumo do e-mail), e cada conta só vê e só sincroniza os seus.
 // Itens antigos, sem ":", continuam de quem já os via (como antes). O "key" (vaga) não muda: nunca 2 envios da mesma vaga.
@@ -1749,5 +1757,5 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
-  formItem, answerKit, assistSends, WHAT, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
+  formItem, answerKit, assistSends, WHAT, qTrust, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

@@ -59,7 +59,7 @@ async function viewDashboard() {
     : { k: "1 passo seu", t: "Seu CV precisa de um ajuste", d: "Há pontos em português no perfil, e o CV sai em inglês. Fizemos um rascunho em inglês: confira e aceite.", a: `<a class="btn gold lg" href="#/pipeline/${b.id}">Ajustar o CV ${icon("arrow")}</a>` }; }
   else if (!s.applied) next = MOBILE
     ? { k: "Próximo passo", t: "Prepare seu primeiro CV sob medida", d: "Escolha uma vaga e o StampWise monta o CV e a carta em inglês, feitos para ela.", a: `<a class="btn gold lg" href="#/search">${icon("search")} Ver vagas ${icon("arrow")}</a>` }
-    : { k: "Próximo passo", t: "Envie as candidaturas que saem sozinhas", d: "Na maioria das vagas (formulários Greenhouse, Workable, SmartRecruiters e Ashby) o StampWise preenche todas as páginas e envia por você, com um CV feito para cada uma. A aba Vagas de 1 clique já traz essas vagas marcadas.", a: `<a class="btn gold lg" href="#/umclique">${icon("bolt")} Ver as vagas de 1 clique ${icon("arrow")}</a>` };
+    : { k: "Próximo passo", t: "Envie as candidaturas que saem sozinhas", d: "Na maioria das vagas o StampWise preenche o formulário e envia por você, com um CV feito para cada uma. A aba Vagas de 1 clique já traz essas vagas marcadas.", a: `<a class="btn gold lg" href="#/umclique">${icon("bolt")} Ver as vagas de 1 clique ${icon("arrow")}</a>` };
   else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana.` : "Prepare candidaturas para as melhores vagas", d: "Saem vagas novas todo dia. As de 1 clique já vêm marcadas: um toque e o StampWise envia.", a: `<a class="btn gold lg" href="#/umclique">${icon("bolt")} Vagas de 1 clique ${icon("arrow")}</a>` };
 
   const weeks = [];

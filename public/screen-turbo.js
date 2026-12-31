@@ -1,7 +1,7 @@
 // Tela do StampWise: Modo Turbo (escolher, preparar e enviar em lote; fila da extensão). Carregada sob demanda pelo app.js (screen("turbo")).
 // Saiu do app.js sem mudar comportamento; o que é comum a várias telas fica no app.js.
 import {
-  answerKit, assistSends, autoHere, fixAllPt, $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAppId, qAuto, qCap, qid, qItems, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
+  answerKit, assistSends, qTrust, ANDROID, SITE, autoHere, fixAllPt, $, $$, ANS, EXT, LOCAL, MOBILE, NEED_FIELDS, OC, PLACES, PREFS, ROLE_SUGGESTIONS, YN, ansForm, answersOf, api, applicationFiles, bindShareApp, busy, closeModal, companyKey, confetti, countUp, cvEngine, cvPrinted, docUrl, empty, esc, extProfile, extQ, fail, hasPortuguese, homePlaces, icon, isFree, laneJob, layout, local, normTitle, offField, openModal, pl, prefOwner, qAppId, qAuto, qCap, qid, qItems, qWaiting, rankReady, readAns, refreshMe, refusedText, ring, safeUrl, saveProfile, shareAppBtn, showUpgrade, state, termsGate, toDate, toast, turbo,
 } from "./app.js";
 
 // Necessidades que não são resposta: levam a pessoa ao lugar certo do perfil.
@@ -334,7 +334,7 @@ async function turboSend(apps) {
     try {
       const r = await formItem(a, { allowOff: true });
       if (!r.item) throw new Error(r.error || "Ainda falta resposta neste formulário.");
-      const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
+      const q = await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto(), trust: qTrust() });
       if (q?.refused?.length) throw new Error(refusedText(q.refused[0].why));
       c.className = "tcard ok"; c.querySelector(".tc-st").innerHTML = `${icon("check")} na fila`; c.querySelector(".tc-doc").innerHTML = "";
       toast("Na fila de envio.", false, { action: "Acompanhar", onAction: () => { history.replaceState(null, "", "#/turbo/envios"); turboLive(); } });
@@ -342,7 +342,7 @@ async function turboSend(apps) {
   };
   if (items.length) {
     try {
-      const r = await extQ("q-add", { items, cap: qCap(), auto: qAuto() });
+      const r = await extQ("q-add", { items, cap: qCap(), auto: qAuto(), trust: qTrust() });
       for (const x of r?.refused || []) { const c = $(`[data-a="${qAppId(x)}"]`); if (c) { c.className = "tcard err"; c.querySelector(".tc-st").textContent = x.why === "already_sent" ? "já enviada antes" : x.why === "company_limit" ? "já tem 2 nesta empresa no mês" : "já está na fila"; } }
     } catch (e) { return fail(e); }
     toast(`${pl(items.length, "candidatura", "candidaturas")} na fila de envio.`);
@@ -367,7 +367,7 @@ function textsModal(appId) {
       await saveProfile();
       const r = await formItem(a);
       if (!r.item) throw new Error(r.error || "Ainda falta: " + (r.missing || []).map((m) => m.l).join("; "));
-      await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto() });
+      await extQ("q-add", { items: [r.item], cap: qCap(), auto: qAuto(), trust: qTrust() });
       closeModal(); toast("Na fila de envio.");
       history.replaceState(null, "", "#/turbo/envios"); turboLive();
     });
@@ -464,7 +464,7 @@ async function viewUmClique() {
   const roles = (PREFS?.planRoles(state.profile || {}) || state.profile?.targetRoles || []).slice(0, 5);
   const home = homePlaces(state.profile || {})[0] ?? "";
   layout("umclique", `<div class="pagehead"><div><span class="eyebrow">${icon("bolt")} 1 clique</span><h1 class="mt-6">Vagas que saem em 1 clique</h1>
-      <p class="sub">Aqui só entram vagas que o StampWise envia sozinho: ele gera o CV e a carta para cada uma, preenche todas as páginas do formulário da empresa com o seu perfil e as suas respostas prontas e clica em Enviar. Só conta como enviada quando a empresa mostra a confirmação.</p></div>
+      <p class="sub">O StampWise gera o CV e a carta de cada vaga, preenche o formulário da empresa e envia. Só conta como enviada quando a empresa confirma.</p></div>
       <div class="row"><a class="btn" href="#/turbo/envios">${icon("clock")} Envios${qWaiting().length ? ` <span class="tag gold">${qWaiting().length}</span>` : ""}</a></div></div>
     <div class="turbo card" id="turbo"><div class="tscan"><div class="radar"><i></i><i></i><i></i></div><p>Procurando ${roles.length ? `<b>${roles.map(esc).join(", ")}</b>` : "vagas"} que saem em 1 clique…</p></div></div>`);
   if (!roles.length) {
@@ -488,21 +488,24 @@ function umList(outN) {
     const on = turbo.sel.has(j.id), capped = !on && per(j) >= 2;
     return `<label class="trow ${capped ? "dim" : ""}"><input type="checkbox" data-j="${j.id}" ${on ? "checked" : ""} ${capped ? "disabled" : ""}>${ring(j.match_score, 40)}
       <span class="tt"><b>${esc(j.title)}</b><small>${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}</small></span>
-      ${capped ? `<span class="tag">2 por empresa/mês</span>` : offField(j) ? `<span class="tag warn">outra área: marque se quiser</span>` : `<span class="tag ok">${icon("bolt")} 1 clique</span>`}</label>`;
+      ${capped ? `<span class="tag">2 por empresa/mês</span>` : offField(j) ? `<span class="tag warn">Outra área: só vai se você marcar</span>` : `<span class="tag ok">${icon("bolt")} 1 clique</span>`}</label>`;
   };
-  const howExt = MOBILE
-    ? `<div class="callout mx-0 my-12">${icon("laptop")}<div><b>O envio sozinho roda no computador.</b> Celular não aceita a extensão que preenche e envia. Abra o StampWise no Chrome do computador${LOCAL ? " (use Meus dados › Levar para outro aparelho)" : " com esta conta"} e toque em Enviar todas lá.<div class="row gap-6 mt-8"><button type="button" class="btn sm" data-topc>${icon("laptop")} Continuar no computador</button></div></div></div>`
-    : ext ? `<div class="callout gold mx-0 my-12">${icon("bolt")}<div><b>Falta só a extensão do StampWise.</b> ${EXT.on ? "Atualize para a versão nova: ela envia também SmartRecruiters e Ashby." : "Instale no Chrome ou no Edge (2 minutos, grátis) e volte aqui."} <a href="#/help">Como instalar</a></div></div>` : "";
+  const ff = ANDROID && SITE.firefoxAddonUrl;
+  const howExt = MOBILE && !EXT.on
+    ? (ff ? `<div class="callout gold mx-0 my-12">${icon("phone")}<div><b>No Android, o envio sozinho roda no Firefox.</b> Instale o Firefox e a extensão do StampWise nele (grátis), abra o StampWise lá e toque em Enviar todas.<div class="row gap-6 mt-8"><a class="btn sm primary" href="${esc(SITE.firefoxAddonUrl)}" target="_blank" rel="noopener">${icon("download")} Instalar no Firefox</a></div></div></div>`
+      : `<div class="callout mx-0 my-12">${icon("laptop")}<div><b>${ANDROID ? "No Android, o envio sozinho roda no Firefox com a extensão; neste navegador, só no computador." : "No iPhone, o envio sozinho roda no computador."}</b> Toque em Enviar todas aqui para gerar os CVs; eles são enviados quando você abrir o StampWise no Chrome do computador${LOCAL ? " (Meus dados › Levar para outro aparelho)" : " com esta conta"}.<div class="row gap-6 mt-8"><button type="button" class="btn sm" data-topc>${icon("laptop")} Continuar no computador</button></div></div></div>`)
+    : ext ? `<div class="callout gold mx-0 my-12">${icon("bolt")}<div><b>Falta só a extensão do StampWise.</b> ${EXT.on ? "Atualize para a versão nova: ela envia também SmartRecruiters e Ashby." : "Instale no Chrome ou no Edge (2 minutos, grátis): esta tela continua sozinha quando ela ligar."} <a href="#/help#extensao">Como instalar</a></div></div>` : "";
   $("#turbo").innerHTML = `${(turbo.warn || []).map((x) => `<div class="callout warn mb-12">${icon("bulb")}<div>${esc(x)}</div></div>`).join("")}
     <div class="tstat"><div class="hl"><b>${J.length}</b><span>${J.length === 1 ? "vaga sai" : "vagas saem"} em 1 clique</span></div><div><b id="tn">${turbo.sel.size}</b><span>marcadas para enviar</span></div></div>
     ${howExt}
     ${needHtml()}
-    ${J.length ? `<div class="row tbar"><button class="btn sm ghost" id="tnone">Desmarcar todas</button><button class="btn sm ghost" id="tall">Marcar de novo</button><span class="spacer"></span><span class="muted small">Já marcamos as que combinam com você (${turbo.min}%+), no máximo 2 por empresa no mês.</span></div>
-    <div class="tlist">${J.map(row).join("")}</div>` : `<p class="muted">Nenhuma vaga de 1 clique nova para ${esc((PREFS?.planRoles(state.profile || {}) || state.profile?.targetRoles || []).join(", "))} agora. Saem vagas novas todo dia; volte amanhã ou mude os cargos no Meu perfil.</p>`}
+    ${J.length ? `<div class="row tbar"><button class="btn sm ghost" id="tnone">Desmarcar todas</button><button class="btn sm ghost" id="tall">Marcar as que combinam</button><span class="spacer"></span><span class="muted small">Já marcamos as que combinam com você (${turbo.min}%+), no máximo 2 por empresa no mês.</span></div>
+    <div class="tlist">${J.map(row).join("")}</div>${turbo.sel.size ? "" : `<p class="callout mx-0 my-12">${icon("info")}<span>Nenhuma destas é da sua área. Marque uma acima se quiser enviar, ou <a href="#/turbo">procure outros cargos</a>.</span></p>`}` : `<p class="muted">Nenhuma vaga de 1 clique nova para ${esc((PREFS?.planRoles(state.profile || {}) || state.profile?.targetRoles || []).join(", "))} agora. Saem vagas novas todo dia; volte amanhã ou mude os cargos no Meu perfil.</p>`}
     ${outN ? `<p class="small muted mx-0 mt-14">${pl(outN, "outra vaga ficou", "outras vagas ficaram")} fora daqui porque precisam de você no site da empresa (captcha, LinkedIn ou Indeed, pergunta que só você responde ou formulário que o StampWise ainda não conhece). Elas estão em <a href="#/search">Vagas</a>, cada uma com o motivo.</p>` : ""}
     <div class="row tsettings"><label class="row small gap-6 m-0">Até <select id="tcap">${[5, 10, 15, 20, 30].map((n) => `<option ${n === qCap() ? "selected" : ""}>${n}</option>`).join("")}</select> envios por dia</label>
-      <label class="row small gap-6 m-0"><input type="checkbox" id="tauto" ${qAuto() ? "checked" : ""}> Enviar sem eu conferir (as 3 primeiras de cada site você confere e clica em Enviar)</label></div>
-    <div class="row tfoot"><a class="btn ghost" href="#/turbo">${icon("filter")} Outros cargos ou cidade</a><span class="spacer"></span><button class="btn primary lg" id="tgen">${icon("send")} ${MOBILE ? "Gerar os CVs" : "Enviar todas"} (${turbo.sel.size})</button></div>`;
+      <label class="check small m-0"><input type="checkbox" id="tauto" ${qAuto() ? "checked" : ""}> <span>Enviar sem eu conferir</span></label>
+      <label class="check small m-0"><input type="checkbox" id="ttrust" ${qTrust() ? "checked" : ""} ${qAuto() ? "" : "disabled"}> <span>Pode enviar desde a primeira de cada site (sem as 3 conferidas antes; eu vejo as provas em Envios)</span></label></div>
+    <div class="row tfoot"><a class="btn ghost" href="#/turbo">${icon("filter")} Outros cargos ou cidade</a><span class="spacer"></span><button class="btn primary lg" id="tgen">${icon("send")} Enviar todas (${turbo.sel.size})</button></div>`;
   countUp($("#turbo"));
   $("#tgen").disabled = !turbo.sel.size;
   $("#turbo").onchange = (e) => {
@@ -510,11 +513,22 @@ function umList(outN) {
     if (c) { c.checked ? turbo.sel.add(+c.dataset.j) : turbo.sel.delete(+c.dataset.j); return umList(outN); }
     if (e.target.id === "tcap") localStorage.setItem("sw-cap", e.target.value);
     if (e.target.id === "tauto") localStorage.setItem("sw-auto", e.target.checked ? "1" : "0");
+    if (e.target.id === "ttrust") localStorage.setItem("sw-trust", e.target.checked ? "1" : "0");
+    // A fila que já está na extensão passa a seguir a escolha na hora.
+    if (["tauto", "ttrust", "tcap"].includes(e.target.id)) { extQ("q-auto", { auto: qAuto(), trust: qTrust(), cap: qCap() }).catch(() => {}); if (e.target.id === "tauto") umList(outN); }
   };
   $("#tall") && ($("#tall").onclick = () => { turboSelectDefault(); umList(outN); });
   $("#tnone") && ($("#tnone").onclick = () => { turbo.sel.clear(); umList(outN); });
-  $("#tgen").onclick = (e) => termsGate(e.currentTarget) && turboGenerate();
+  // Autorizações ainda sem resposta: o mesmo toque em Enviar todas abre as perguntas e, salvas, o envio segue sozinho.
+  $("#tgen").onclick = (e) => {
+    const A = answersOf(), auth = ["consent_privacy", "declarations", "consent_demographic"].filter((k) => typeof A[k] !== "boolean");
+    if (auth.length) { turbo.umGo = true; return answerModal(auth.join(",")); }
+    if (termsGate(e.currentTarget)) turboGenerate();
+  };
   $("#turbo").onclick = (e) => { const b = e.target.closest("[data-ans-need]"); if (b) answerModal(b.dataset.ansNeed); };
+  if (turbo.umGo) { turbo.umGo = false; if (turbo.sel.size) setTimeout(() => $("#tgen")?.click(), 50); }
+  // Extensão instalada com a tela aberta: a tela se atualiza sozinha.
+  if (!EXT.on && !MOBILE && ext) { clearInterval(turbo.extPoll); turbo.extPoll = setInterval(() => { if (!location.hash.startsWith("#/umclique")) return clearInterval(turbo.extPoll); if (EXT.on) { clearInterval(turbo.extPoll); toast("Extensão ligada. Suas vagas de 1 clique:"); viewUmClique(); } }, 1500); }
 }
 // Vagas que entram no 1 clique depois de uma resposta da pessoa (salário, aviso prévio…): respondida uma vez, vale para todas.
 function needHtml() {

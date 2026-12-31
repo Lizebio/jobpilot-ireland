@@ -24,20 +24,20 @@ try {
     await pg.waitForFunction(() => document.querySelector("#turbo .tlist, #turbo .tstat, #turbo a[href='#/profile/base']"), null, { timeout: 30000 });
     const v = await pg.evaluate(() => ({
       h1: document.querySelector("h1")?.textContent, rows: [...document.querySelectorAll("#turbo .trow")].map((r) => r.textContent.replace(/\s+/g, " ")),
-      checked: document.querySelectorAll("#turbo .trow input:checked").length, free: [...document.querySelectorAll("#turbo .trow")].filter((r) => !/outra área|2 por empresa/.test(r.textContent)).length, btn: document.querySelector("#tgen")?.textContent.replace(/\s+/g, " ").trim(),
+      checked: document.querySelectorAll("#turbo .trow input:checked").length, free: [...document.querySelectorAll("#turbo .trow")].filter((r) => !/outra área|2 por empresa/i.test(r.textContent)).length, btn: document.querySelector("#tgen")?.textContent.replace(/\s+/g, " ").trim(),
       tags: [...document.querySelectorAll("#turbo .trow .tag")].map((t) => t.textContent.trim()), steps: !!document.querySelector(".tsteps"), sub: document.querySelector(".pagehead .sub")?.textContent || "",
     }));
     R.check(/1 clique/.test(v.h1), `título: ${v.h1}`, "tela");
     R.check(v.rows.length > 0, `mostra vagas de 1 clique (${v.rows.length})`, "tela");
-    R.check(v.tags.every((t) => /1 clique|2 por empresa|outra área/.test(t)), `só vagas de 1 clique na lista (${[...new Set(v.tags)].join(", ")})`, "tela");
+    R.check(v.tags.every((t) => /1 clique|2 por empresa|outra área/i.test(t)), `só vagas de 1 clique na lista (${[...new Set(v.tags)].join(", ")})`, "tela");
     R.check(v.checked === v.free && /Enviar todas/.test(v.btn), `já vêm marcadas as que combinam (${v.checked} de ${v.free}; outra área só se a pessoa marcar) e um botão só: “${v.btn}”`, "tela");
     R.check(!v.steps, "sem passos para escolher (isso fica no Modo Turbo)", "tela");
-    R.check(/envia sozinho/.test(v.sub) && /confirmação/.test(v.sub), "explica o que acontece e quando conta como enviada", "tela");
+    R.check(/envia/.test(v.sub) && /confirma/.test(v.sub), "explica o que acontece e quando conta como enviada", "tela");
     if (shot) await pg.screenshot({ path: `${shot}/umclique-pc.png`, fullPage: false });
     // cada tela diz para que serve
     for (const [h, re] of [["#/search", /vagas reais/i], ["#/pipeline", /candidatura/i], ["#/profile", /respostas prontas/i], ["#/turbo", /escolher você mesmo/i]]) {
-      await pg.goto(site.url + h); await pg.waitForSelector("p.what", { timeout: 15000 }).catch(() => {});
-      const w = await pg.locator("p.what").first().textContent().catch(() => "");
+      await pg.goto(site.url + h); await pg.waitForFunction((h) => location.hash === h && !document.querySelector("#turbo .tstat"), h).catch(() => {}); await pg.waitForTimeout(1200); await pg.waitForSelector("p.what, .pagehead .sub", { timeout: 15000 }).catch(() => {});
+      const w = await pg.locator("p.what, .pagehead .sub").first().textContent().catch(() => "");
       R.check(re.test(w || ""), `${h}: diz para que serve (“${(w || "").trim().slice(0, 70)}…”)`, "o que faz");
     }
     await pg.goto(site.url + "#/help"); await pg.waitForSelector("#partes");

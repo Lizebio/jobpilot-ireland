@@ -226,3 +226,18 @@ test("rótulos curtos de fatos do perfil vão para o perfil, não para resposta 
   assert.equal(key("Native language"), "native_language");
   assert.equal(key("Working eligibility status in Ireland"), "work_auth_type");
 });
+
+test("reunião 31/12: perguntas comuns do Greenhouse que paravam o envio", async () => {
+  const { classifyLabel: c, pickOption: p } = await import("../src/oneclick.js");
+  assert.equal(c("InterSystems Employment History").key, "prev_employed_here");
+  assert.equal(p("prev_employed_here", ["I have never worked at InterSystems", "I have worked at InterSystems"], {}, "InterSystems Employment History", { workedHere: false }), "I have never worked at InterSystems");
+  assert.equal(p("native_language", ["Arabic", "English", "Portuguese"], {}, "What is your native language", { native: "Portuguese" }), "Portuguese");
+  assert.equal(p("native_language", ["Arabic", "English"], {}, "What is your native language", {}), null);
+  assert.equal(p("work_auth_type", ["I have an EU/British/EEA/Swiss passport", "I have a Stamp 4 work permit"], { visa: "stamp4" }, "Do you have an EU passport or work permit for Ireland?"), "I have a Stamp 4 work permit");
+  assert.equal(c("Data Protection Information Notice").key, "consent_privacy");
+  assert.equal(p("consent_privacy", ["Acknowledge/Opt-in"], {}), null, "sem autorização da pessoa, nunca");
+  assert.equal(p("consent_privacy", ["Acknowledge/Opt-in"], { consent_privacy: true }), "Acknowledge/Opt-in");
+  assert.equal(p("marketing", ["I consent to be contacted about future roles", "I don't consent to be contacted about future roles"], { marketing: false }, "Keep my CV on file"), "I don't consent to be contacted about future roles");
+  assert.equal(p("currently_employed", ["Yes", "No"], {}, "", { employed: true }), "Yes");
+  assert.equal(p("postgrad", ["Masters completed", "Masters in progress", "N/A"], { degree: "bachelor" }), "N/A");
+});

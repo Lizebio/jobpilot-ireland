@@ -135,13 +135,13 @@ input[type="range"] { padding: 0; border: 0; accent-color: var(--forest-2); box-
 .shell > main { position: relative; min-width: 0; background: var(--paper); margin: 10px 10px 10px 0; border-radius: var(--r-lg); min-height: calc(100vh - 20px);
   padding: 36px max(clamp(20px, 4vw, 48px), calc((100% - 1120px) / 2)) 80px; }
 .topbar, .tabbar, .sheet { display: none; }
-.parts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 12px 0 0; }
+.parts { display: grid; grid-template-columns: 170px 1fr; gap: 8px 14px; margin: 12px 0 0; }
 .parts dt { font-weight: 700; }
 .parts dt a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .parts dd { align-self: center; }
 .parts dd { margin: 0; color: var(--ink-2); }
 @media (max-width: 560px) { .parts { grid-template-columns: 1fr; gap: 2px; } .parts dd { margin-bottom: 8px; } }
-.what { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 4px; font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); max-width: 64ch; }
+.what { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 4px; font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); max-width: 72ch; }
 .what svg { flex: none; margin-top: 2px; width: 15px; height: 15px; opacity: .75; }
 .pagehead { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
 .pagehead > div:first-child { flex: 1; min-width: min(240px, 100%); }
@@ -450,7 +450,7 @@ th { color: var(--ink-3); font-weight: 500; font-size: var(--t-xs); font-family:
 .radar i:nth-child(2) { animation-delay: .6s; }
 .radar i:nth-child(3) { animation-delay: 1.2s; }
 @keyframes radar { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
-.tstat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.tstat { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 18px; }
 .tstat > div { padding: 16px 18px; border-radius: var(--r); background: var(--paper-2); }
 .tstat b { display: block; font-family: var(--display); font-weight: 700; font-size: var(--t-3xl); letter-spacing: -.03em; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
 .tstat span { font-size: var(--t-sm); color: var(--ink-3); }
@@ -558,7 +558,7 @@ th { color: var(--ink-3); font-weight: 500; font-size: var(--t-xs); font-family:
   .topbar .word b { font-size: var(--t-base); }
   .topbar .word small { display: none; }
   .topbar .mark { width: 26px; height: 26px; }
-  .topbar .avatar { width: 30px; height: 30px; }
+  .topbar .avatar { width: 40px; height: 40px; }
   .tb-back { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -12px; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 12px; }
   .tb-back:active { background: rgba(255, 255, 255, .12); }
   .tb-title { font-weight: 640; font-size: var(--t-base); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -626,7 +626,17 @@ th { color: var(--ink-3); font-weight: 500; font-size: var(--t-xs); font-family:
   .tlist { max-height: none; }
   .trow { grid-template-columns: auto auto minmax(0, 1fr); }
   .trow > .tag { grid-column: 3; justify-self: start; margin-top: -4px; }
-  .tfoot { position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); background: var(--surface); margin: 18px -16px 0; padding: 12px 16px; z-index: 5; }
+  .tfoot { position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); background: var(--surface); margin: 18px -16px 0; padding: 8px 16px; z-index: 5; }
+  #turbo .tfoot .btn.ghost { display: none; }
+  #turbo .tfoot #tgen { width: 100%; justify-content: center; }
+  .turbo .btn.sm { min-height: 44px; }
+  .trow input[type=checkbox] { width: 24px; height: 24px; }
+  .tsettings { flex-direction: column; align-items: stretch; gap: 4px; }
+  .tsettings .check { align-items: flex-start; }
+  .tsettings .check input { flex: none; margin-top: 2px; }
+  /* Abas roláveis: a borda direita esmaece para mostrar que tem mais (ex.: Respostas prontas). */
+  .tabs { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  .tabs button { min-height: 44px; }
   .rb { grid-template-columns: 110px minmax(0, 1fr) 42px; }
   .seg-wide { grid-template-columns: minmax(0, 1fr); }
 }

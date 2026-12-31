@@ -59,8 +59,9 @@
   };
 
   // items: [{ id, key, url, title, company, fills, hasFiles }]
-  Q.add = (s, items, { cap, auto, tzo, now = Date.now() } = {}) => {
+  Q.add = (s, items, { cap, auto, trust, tzo, now = Date.now() } = {}) => {
     if (cap) s.cap = Math.max(1, Math.min(Q.CAP_MAX, Math.round(cap)));
+    if (typeof trust === "boolean") s.trust = trust; // opção explícita da pessoa: envia desde a 1ª, sem as 3 conferidas
     if (typeof auto === "boolean") s.auto = auto;
     if (Number.isFinite(tzo) && Math.abs(tzo) <= 14 * 60) s.tzo = tzo;
     const added = [], refused = [];
@@ -94,7 +95,7 @@
     let it = null, best = -1;
     for (const x of pend) if (x.st === "queued") { const p = Q.prio(x, now); if (p > best) { best = p; it = x; } }
     if (!it) return null;
-    it.st = "opening"; it.tries++; it.mode = s.auto && !it.assist && revOf(s, it.ats) >= Q.REVIEW_FIRST ? "auto" : "review";
+    it.st = "opening"; it.tries++; it.mode = s.auto && !it.assist && revOf(s, it.ats) >= (s.trust ? 0 : Q.REVIEW_FIRST) ? "auto" : "review";
     it.deadline = now + Q.OPEN_MS; it.openedAt = now; it.why = undefined; it.rel = undefined;
     s.cur = it.id;
     return it;
@@ -105,7 +106,7 @@
   Q.hello = (s, id) => {
     const it = item(s, id);
     if (!it) return null;
-    if (it.st === "submitting") return "verify";
+    if (it.st === "submitting" || (it.st === "unconfirmed" && it.submittedAt)) return "verify";
     if (it.st === "needs_code") return "code";
     if (["opening", "filling"].includes(it.st)) return "fill";
     if (["armed", "review"].includes(it.st)) return it.submittedAt ? "verify" : "fill";
@@ -130,7 +131,7 @@
         if (it.mode === "auto") { it.st = "armed"; it.deadline = now + Q.OPEN_MS; } else {
           it.st = "review"; it.deadline = now + Q.REVIEW_MS;
           // Fora das 3 primeiras desta plataforma (ou sempre-manual): fica aberto esperando a pessoa e a fila segue.
-          if (it.assist || !s.auto || revOf(s, it.ats) >= Q.REVIEW_FIRST) { it.rel = true; finish(s, it, now); }
+          if (it.assist || !s.auto || revOf(s, it.ats) >= (s.trust ? 0 : Q.REVIEW_FIRST)) { it.rel = true; finish(s, it, now); }
         }
         break;
       case "submitting":
@@ -147,6 +148,8 @@
         break;
       case "code": it.st = "needs_code"; it.deadline = now + Q.CODE_MS; it.why = "security_code"; finish(s, it, now); break;
       case "error":
+        // Captcha depois do clique em Enviar: a pessoa resolve e a página de confirmação ainda conta como prova.
+        if (it.submittedAt && r.why === "captcha") { it.st = "submitting"; it.why = "captcha"; it.deadline = now + 15 * 60e3; finish(s, it, now); break; }
         it.why = r.why || "error"; it.detail = r.detail || ""; it.failedAt = now;
         it.st = it.submittedAt ? (r.why === "validation" ? "needs_you" : "unconfirmed") : r.why === "closed" ? "queued" : "needs_you";
         if (r.why === "closed" && it.tries >= 2) it.st = "needs_you";
@@ -164,6 +167,8 @@
       if (it.submittedAt) { it.st = "unconfirmed"; it.why = "timeout"; } else { it.why = it.st === "review" ? "review_timeout" : "timeout"; it.st = "needs_you"; it.failedAt = now; }
       finish(s, it, now); changed.push(it.id);
     }
+    // Item que voltou a andar fora da vez (captcha resolvido, Enviar da pessoa) e cuja aba sumiu: não trava a fila.
+    for (const x of s.items) if (x.id !== s.cur && ["opening", "filling", "armed", "submitting"].includes(x.st) && x.deadline && now > x.deadline) { x.st = x.submittedAt ? "unconfirmed" : "needs_you"; x.why = "timeout"; if (!x.submittedAt) x.failedAt = now; changed.push(x.id); }
     for (const x of s.items) if (x.st === "needs_code" && x.deadline && now > x.deadline) { x.st = "unconfirmed"; x.why = "code_timeout"; changed.push(x.id); }
     for (const x of s.items) if (x.st === "review" && x.rel && x.id !== s.cur && x.deadline && now > x.deadline && !x.submittedAt) { x.st = "needs_you"; x.why = "review_timeout"; changed.push(x.id); }
     // Falha técnica (nada foi enviado): volta para a fila 1 vez, sozinha.
