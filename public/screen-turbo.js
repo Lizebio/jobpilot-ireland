@@ -401,7 +401,7 @@ function turboLive() {
   };
   box.innerHTML = `${turboSteps(4)}
     <div class="tstat"><div class="hl"><b>${n(["sent"])}</b><span>enviadas</span></div><div><b>${n(["queued", "opening", "filling", "armed", "submitting"])}</b><span>na fila</span></div><div><b>${qWaiting().length}</b><span>esperando você</span></div></div>
-    <div class="row tbar"><span class="muted small">Hoje: ${q.sentToday || 0} de ${q.cap || qCap()} envios · ${q.reviewed >= 3 ? (q.auto ? "envio automático ligado" : "você confere cada envio") : `faltam ${3 - (q.reviewed || 0)} conferidas por você antes do automático`}</span><span class="spacer"></span>
+    <div class="row tbar"><span class="muted small">Hoje: ${q.sentToday || 0} de ${q.cap || qCap()} envios · ${liveMode(q, items)}</span><span class="spacer"></span>
       ${q.paused ? `<button class="btn sm primary" id="qpause" data-p="0">${icon("send")} Continuar</button>` : `<button class="btn sm" id="qpause" data-p="1">Pausar</button>`}</div>
     ${items.length ? `<div class="tgrid">${items.map(card).join("")}</div>` : empty("bolt", "Nada na fila", "Escolha vagas no Modo Turbo e toque em Gerar CVs e enviar.", `<a class="btn primary" href="#/turbo">${icon("bolt")} Começar</a>`)}
     <p class="tiny muted">Os envios abrem numa janela separada do navegador; pode continuar usando o computador. Fechar essa janela pausa a fila. “Enviada” só aparece com a página de confirmação da empresa.</p>`;
@@ -453,6 +453,15 @@ async function turboQueue(ids) {
   show();
 }
 
+// Linha de status da fila, por site: cada um (Greenhouse, Workable, SmartRecruiters, Ashby) tem as suas 3 conferidas.
+const SITE_NAME = { greenhouse: "Greenhouse", workable: "Workable", smartrecruiters: "SmartRecruiters", ashby: "Ashby" };
+function liveMode(q, items = []) {
+  if (!q.auto) return "você confere cada envio";
+  if (q.trust || qTrust()) return "envio automático ligado desde a primeira";
+  const ats = [...new Set(items.filter((x) => !["sent", "skipped", "removed"].includes(x.st)).map((x) => x.ats || "greenhouse"))];
+  const left = ats.map((a) => [a, 3 - (a === "greenhouse" ? q.reviewed || 0 : q.rev?.[a] || 0)]).filter(([, n]) => n > 0);
+  return left.length ? `antes do automático: ${left.map(([a, n]) => `${SITE_NAME[a] || a} ${pl(n, "conferida", "conferidas")}`).join(", ")}` : "envio automático ligado";
+}
 // ---------- Aba "1 clique": só as vagas que o StampWise envia sozinho ----------
 // Sem passos: busca pelos cargos do perfil, já marca as que cabem (encaixe mínimo, outra área fora, no máximo 2 por empresa
 // no mês) e um botão só envia todas. Quem quiser escolher cargo, cidade e encaixe usa o Modo Turbo.

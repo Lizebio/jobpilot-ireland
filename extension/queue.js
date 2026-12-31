@@ -53,7 +53,7 @@
   Q.companyCount = (s, co, now = Date.now()) => {
     if (!co) return 0;
     const since = now - Q.CO_DAYS * 864e5, keys = new Set();
-    for (const [k, v] of Object.entries(s.ledger)) if (v.at >= since && (v.co ?? coOf(s.items.find((x) => x.key === k)?.company)) === co) keys.add(k);
+    for (const [k, v] of Object.entries(s.ledger)) if (v.at >= since && !v.pending && (v.co ?? coOf(s.items.find((x) => x.key === k)?.company)) === co) keys.add(k);
     for (const x of s.items) if (coOf(x.company) === co && !["skipped", "removed", "failed"].includes(x.st) && (x.st !== "sent" || (x.sentAt || 0) >= since)) keys.add(x.key);
     return keys.size;
   };
@@ -151,6 +151,9 @@
         // Captcha depois do clique em Enviar: a pessoa resolve e a página de confirmação ainda conta como prova.
         if (it.submittedAt && r.why === "captcha") { it.st = "submitting"; it.why = "captcha"; it.deadline = now + 15 * 60e3; finish(s, it, now); break; }
         it.why = r.why || "error"; it.detail = r.detail || ""; it.failedAt = now;
+        // O site recusou o formulário (erro de validação na tela): nada foi enviado. O livro fica provisório, para a
+        // pessoa poder corrigir e tentar de novo e para não contar no limite por empresa. Nunca reenvia sozinho.
+        if (it.submittedAt && r.why === "validation" && s.ledger[it.key]) s.ledger[it.key].pending = true;
         it.st = it.submittedAt ? (r.why === "validation" ? "needs_you" : "unconfirmed") : r.why === "closed" ? "queued" : "needs_you";
         if (r.why === "closed" && it.tries >= 2) it.st = "needs_you";
         finish(s, it, now);
@@ -209,13 +212,16 @@
     if (!it) return null;
     if (how === "sent") { it.st = "sent"; it.byUser = true; it.sentAt = now; s.ledger[it.key] = { at: now, id, ok: true, co: coOf(it.company) }; }
     else if (how === "skip") it.st = "skipped";
-    else if (how === "retry" && !it.submittedAt && !s.ledger[it.key]) { it.st = "queued"; it.why = undefined; }
+    else if (how === "retry" && (!it.submittedAt && !s.ledger[it.key] || it.why === "validation" && s.ledger[it.key]?.pending)) {
+      if (it.submittedAt) { delete s.ledger[it.key]; it.submittedAt = undefined; }
+      it.st = "queued"; it.why = undefined;
+    }
     return it;
   };
   Q.remove = (s, ids) => { s.items = s.items.filter((x) => !ids.includes(x.id) || (!DONE.includes(x.st) && x.st !== "failed" && !WAIT_USER.includes(x.st) && x.st !== "queued")); };
 
   // O que o app recebe (sem respostas nem arquivos).
-  Q.view = (s) => ({ paused: s.paused, cap: s.cap, sentToday: s.sentToday, reviewed: s.reviewed, rev: s.rev || {}, auto: s.auto, cur: s.cur,
+  Q.view = (s) => ({ paused: s.paused, cap: s.cap, sentToday: s.sentToday, reviewed: s.reviewed, rev: s.rev || {}, auto: s.auto, trust: !!s.trust, cur: s.cur,
     items: s.items.map(({ fills, ...x }) => x) });
 
   globalThis.SWQ = Q;

@@ -17,7 +17,9 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
-**Versão atual:** 1.9.0 (captcha depois do Enviar não perde o envio: a confirmação ainda conta como prova; fila não trava com item fora da vez; opção explícita “enviar desde a primeira”; formulário que a pessoa fechou não reabre; a janela pede atenção quando precisa da pessoa; mais perguntas do Greenhouse respondidas.)
+**Versão atual:** 1.9.1 (formulário recusado pelo site pode ser corrigido e tentado de novo; linha de status por site.)
+
+**1.9.0:** (captcha depois do Enviar não perde o envio: a confirmação ainda conta como prova; fila não trava com item fora da vez; opção explícita “enviar desde a primeira”; formulário que a pessoa fechou não reabre; a janela pede atenção quando precisa da pessoa; mais perguntas do Greenhouse respondidas.)
 
 **1.8.2:** (captcha: a pessoa resolve só a verificação e a extensão continua sozinha, preenche, passa as páginas e envia; pacote de respostas cobre perguntas de situação — conflito, cliente difícil, pressão, pontos fracos — sempre pela forma de agir, sem inventar história.)
 

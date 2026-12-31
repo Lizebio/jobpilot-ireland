@@ -182,3 +182,12 @@ test("reunião 31/12: captcha depois do Enviar, item fora da vez que trava, envi
   const t = Q.init({ auto: true }); Q.add(t, items(1, 50), { now: T0, trust: true });
   assert.equal(Q.next(t, T0).mode, "auto", "a pessoa escolheu enviar desde a primeira");
 });
+
+test("site recusou o formulário (validação): nada foi enviado, a pessoa pode tentar de novo; nunca sozinho", () => {
+  const s = Q.init({ reviewed: 3, auto: true, gapMs: 0 }); Q.add(s, items(1, 70), { now: T0 });
+  const a = Q.next(s, T0); Q.report(s, a.id, { ev: "filled", missing: [] }, T0); Q.report(s, a.id, { ev: "submitting" }, T0);
+  Q.report(s, a.id, { ev: "error", why: "validation", detail: "Phone is invalid" }, T0 + 1);
+  assert.equal(a.st, "needs_you"); assert.ok(s.ledger[a.key].pending);
+  Q.tick(s, T0 + 1e9); assert.equal(a.st, "needs_you", "não volta sozinho");
+  Q.resolve(s, a.id, "retry", T0 + 2); assert.equal(a.st, "queued"); assert.ok(!s.ledger[a.key]);
+});
