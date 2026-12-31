@@ -24,7 +24,8 @@ test("o que é só da pessoa fica em branco", () => {
   assert.equal(ask("If you currently require visa sponsorship, or will in the future, please provide details of your current visa status.", [], false), null);
   assert.equal(ask("Gender", ["Male", "Female", "Prefer not to say"]), null); // diversidade: sempre a pessoa
   assert.equal(ask("I consent to the processing of my personal data", ["Yes"]), null); // consentimento: sempre a pessoa
-  assert.equal(ask("Tell us why you want to join AECOM"), null); // texto livre
+  assert.match(ask("Tell us why you want to join AECOM") || "", /AECOM/); // pergunta aberta: pacote de respostas (desde 31/12)
+  assert.equal(ask("Describe a time you resolved a conflict with a supervisor"), null); // texto livre que não é do pacote: a pessoa
   const noJob = answerKit({ profile, answers });
   assert.equal(kitAnswer(noJob, "Have you previously been employed by AECOM?", { options: ["Yes", "No"] }), null, "sem a vaga não dá para saber");
   const unsure = answerKit({ profile, answers: { visa: "stamp4" }, job: { company: "AECOM" } });
@@ -37,4 +38,17 @@ test("resposta salva pela pessoa vale primeiro; kit é só dado (vai para a exte
   assert.deepEqual(JSON.parse(json), kit);
   assert.ok(!/Rafael/.test(json), "o kit não leva nome nem contato (esses vêm do perfil da extensão)");
   assert.ok(json.length < 4000, `kit pequeno (${json.length})`);
+});
+
+test("perguntas abertas: pacote em inglês só com fatos do perfil e da vaga; o texto da pessoa vence", async () => {
+  const { answerKit, kitAnswer } = await import("../src/oneclick.js");
+  const profile = { personal: { location: "Dublin 8" }, experience: [{ role: "Barista", company: "Bean Co", start: "2022" }, { role: "Atendente de loja", company: "Loja X", start: "2019", end: "2021" }], skills: ["Latte art", "Atendimento ao cliente"], languages: ["Portuguese", "English"] };
+  const k = answerKit({ profile, answers: {}, job: { title: "Retail Assistant", company: "Acme" } });
+  const why = kitAnswer(k, "Why do you want to join Acme?")?.v || "";
+  assert.match(why, /Retail Assistant/); assert.match(why, /Acme/); assert.match(why, /Barista at Bean Co/);
+  assert.doesNotMatch(kitAnswer(k, "Tell us about yourself").v, /Atendimento|Atendente/, "nada em português");
+  assert.equal(kitAnswer(k, "What is your favourite colour?"), null, "pergunta desconhecida continua parando");
+  assert.equal(kitAnswer(k, "Why do you want to join Acme?", { options: ["A", "B"] }), null, "só em campo de texto");
+  const own = answerKit({ profile, answers: { open_why: "I love {empresa}." }, job: { company: "Acme" } });
+  assert.equal(kitAnswer(own, "Why are you interested in this role?").v, "I love Acme.");
 });

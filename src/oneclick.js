@@ -503,11 +503,56 @@ function specCtx(ctx = {}) {
 // O app monta o kit (só dados, vai para a extensão ou para o favorito); na página, kitAnswer responde cada pergunta que
 // aparece, com a mesma regra da lista oficial. Nunca responde consentimento, diversidade nem texto livre: esses ficam para a
 // pessoa. Sem empresa da vaga, "já trabalhou aqui?" fica em branco (não dá para saber).
+// ---------- Pacote de respostas abertas ("Why do you want to join us?", "Tell us about yourself"…) ----------
+// Texto em inglês montado só com fatos do perfil (cargos, empresas, anos, idiomas, cidade, habilidades) e da vaga.
+// A pessoa pode trocar cada um em Meu perfil › Respostas prontas ({empresa} e {cargo} viram os da vaga).
+export const OPEN_KINDS = [
+  ["why", /\bwhy\b.*\b(join|work|us|company|team|apply|applying|interested|role|position|job|this)\b|what (attracts|excites|interests|motivates) you|interest(s|ed)? you (about|in)|motivat/],
+  ["about", /tell (us|me) (a bit |a little |more )?about (yourself|you)|introduce yourself|about yourself|describe yourself|summari[sz]e (yourself|your background)/],
+  ["fit", /strength|good fit|right (fit|person|candidate)|why should we|what (makes|would make) you|suitable|qualif(y|ies|ications)|stand out/],
+  ["exp", /(relevant|previous|past|your) (work )?experience|experience (in|with|working)/],
+  ["other", /anything else|additional (information|comments|details)|is there anything|other information|comments\??$/],
+];
+export const OPEN_KEYS = { why: "open_why", about: "open_about", fit: "open_fit", exp: "open_exp", other: "open_other" };
+const PT_RE = /[ãõçáéíóúâêô]|\b(atendimento|vendas|cliente|gest[aã]o|trabalho|equipe|comunica[cç][aã]o)\b/i;
+export function openKind(label) {
+  const l = norm(label);
+  for (const [k, re] of OPEN_KINDS) if (re.test(l)) return k;
+  return null;
+}
+export function openPack({ profile = {}, answers = {}, job = null } = {}) {
+  const P = profile || {}, per = P.personal || P, exp = (P.experience || []).filter((e) => e?.role);
+  const en = (x) => x && !PT_RE.test(String(x)) ? String(x).trim() : "";
+  const last = exp[0] || {}, role = en(last.role), co = en(last.company);
+  const yrs = (() => { const ys = exp.flatMap((e) => [parseInt(e.start), parseInt(e.end) || new Date().getFullYear()]).filter((n) => n > 1950); return ys.length ? Math.max(1, Math.max(...ys) - Math.min(...ys)) : 0; })();
+  const skills = (P.skills || []).map((x) => en(typeof x === "string" ? x : x?.name)).filter(Boolean).slice(0, 3);
+  const langs = (P.languages || []).map((l) => en(typeof l === "string" ? l : l?.name)).filter(Boolean);
+  const city = String(per.location || "Dublin").split(",")[0].replace(/\s+\d+$/, "").trim() || "Dublin";
+  const jt = job?.title ? String(job.title).trim() : "this role", jc = job?.company ? String(job.company).trim() : "your company";
+  const was = role ? `my experience as ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role}${co ? ` at ${co}` : ""}` : "my work experience";
+  const sk = skills.length ? ` My strongest skills are ${skills.length > 1 ? skills.slice(0, -1).join(", ") + " and " + skills.at(-1) : skills[0]}.` : "";
+  const lg = langs.length > 1 ? ` I speak ${langs.slice(0, -1).join(", ")} and ${langs.at(-1)}.` : "";
+  const def = {
+    why: `I'm applying for the ${jt} position at ${jc} because it builds on ${was}, and I want to keep growing my career in ${city}. I'm reliable, quick to learn and I enjoy working with a team, and I'd be glad to contribute to ${jc}.`,
+    about: `I'm ${role ? `${/^[aeiou]/i.test(role) ? "an" : "a"} ${role}` : "a motivated professional"}${yrs ? ` with ${yrs} year${yrs > 1 ? "s" : ""} of work experience` : ""}, based in ${city}.${sk}${lg} I'm reliable, quick to learn and comfortable working in a team.`,
+    fit: `${was[0].toUpperCase() + was.slice(1)} gave me a good base for the ${jt} position.${sk} I'm reliable, quick to learn and I work well with others.`,
+    exp: exp.length ? `${exp.slice(0, 3).map((e) => [en(e.role), en(e.company)].filter(Boolean).join(" at ")).filter(Boolean).join("; ")}.${yrs ? ` In total, ${yrs} year${yrs > 1 ? "s" : ""} of work experience.` : ""} The details are in my CV.` : "",
+    other: "Thank you for considering my application. I'm available for an interview at your convenience.",
+  };
+  const out = {};
+  for (const k of Object.keys(def)) {
+    const own = String(answers?.[OPEN_KEYS[k]] || "").trim();
+    const v = own ? own.replace(/\{empresa\}/gi, jc).replace(/\{cargo\}/gi, jt) : def[k];
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
 export function answerKit({ profile = {}, answers = {}, job = null } = {}) {
   const { langs, workedHere, city, eduText, text } = specCtx({ profile, answers, job: job || {} });
   const { texts = {}, ...A } = answers;
   const t = Object.fromEntries(Object.entries(text).filter(([k, v]) => v && !["first_name", "last_name", "preferred_name", "full_name", "email", "phone"].includes(k)));
-  return { v: 1, A, texts, t, cx: { workedHere: job?.company ? workedHere : null, languages: langs.length ? langs : ["English"], city, eduText } };
+  return { v: 1, A, texts, t, o: openPack({ profile, answers, job }), cx: { workedHere: job?.company ? workedHere : null, languages: langs.length ? langs : ["English"], city, eduText } };
 }
 export function kitAnswer(kit, label, { options = [], required = false } = {}) {
   if (!kit || !label) return null;
@@ -515,6 +560,8 @@ export function kitAnswer(kit, label, { options = [], required = false } = {}) {
   const saved = kit.texts?.[l];
   if (saved && (!options.length || options.includes(saved))) return { v: saved, k: "saved" };
   const { key, tier } = classifyLabel(label);
+  // Pergunta aberta ("Why do you want to join us?"): o pacote de respostas, só em campo de texto.
+  if (!options.length && (tier === "L" || !key) && kit.o) { const k = openKind(label); if (k && kit.o[k]) return { v: kit.o[k], k: "open_" + k }; }
   if (!key || ["C", "E", "L"].includes(tier) || ["resume", "cover_letter", "conditional_followup"].includes(key)) return null;
   if (/^if (you|yes|applicable)\b/.test(l) && !required) return null; // "Se precisar de visto, conte qual": só para quem precisa
   if (options.length) {
@@ -555,6 +602,7 @@ export function resolveSpec(spec, ctx = {}) {
         const saved = ctx.texts?.[norm(q.l)];
         const r = saved ? { answer: saved, source: "saved" } : ctx.answerQuestion?.({ label: q.l, type: f.ty, options: opts }, P, ctx.job, ctx.letter);
         if (r?.answer && (!opts.length || opts.includes(r.answer))) { v = r.answer; src = r.source || "cv"; }
+        else if (!opts.length && openKind(q.l)) { const o = openPack({ profile: P, answers: A, job: ctx.job })[openKind(q.l)]; if (o) { v = o; src = "pack"; } }
       } else if (opts.length) {
         v = pickOption(q.k, opts, A, q.l, { workedHere, languages: langs, dec: q.dec, city, eduText });
         src = q.t === "E" ? "eeo" : q.t === "P" ? "profile" : "answers";

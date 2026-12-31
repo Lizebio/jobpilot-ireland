@@ -46,7 +46,7 @@ test("polaridade: autorização x sponsorship, por situação de visto", () => {
 test("sem respostas prontas nada é preenchido por padrão: fica faltando", () => {
   for (const { spec } of specs) {
     const r = resolveSpec(spec, ctx({}));
-    for (const f of r.fills) assert.ok(["profile", "cv", "letter", "eeo"].includes(f.src) || f.k === "country_residence" || f.k === "referred" || f.k === "accommodation" || f.k === "conditional_followup" || f.k === "based_in_ireland" || f.k === "city" || f.k === "timezone" || f.k === "work_country" || f.k === "work_city" || f.k === "comm_pref" || f.k === "marketing",
+    for (const f of r.fills) assert.ok(["profile", "cv", "letter", "eeo", "pack"].includes(f.src) || f.k === "country_residence" || f.k === "referred" || f.k === "accommodation" || f.k === "conditional_followup" || f.k === "based_in_ireland" || f.k === "city" || f.k === "timezone" || f.k === "work_country" || f.k === "work_city" || f.k === "comm_pref" || f.k === "marketing",
       `${f.k} (${f.l}) não pode vir de padrão: ${f.v}`);
   }
   const withWork = specs.find((s) => s.spec.q.some((q) => q.r && q.k === "needs_sponsorship"));

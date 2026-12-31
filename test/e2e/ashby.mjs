@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { queueKey, ashbyApplyUrl } from "../../src/oneclick.js";
+import { queueKey, ashbyApplyUrl, answerKit } from "../../src/oneclick.js";
 import { SAMPLE_PROFILE } from "../../public/sample-profile.js";
 import { cvPdfBytes, pdfName } from "../../public/cv-pdf.js";
 
@@ -80,7 +80,7 @@ try {
     window.postMessage({ source: "stampwise-app", type: "ready" }, location.origin);
     setTimeout(() => done(null), 3000);
   }));
-  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.8.0", `a extensão 1.8.0 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
+  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.8.1", `a extensão 1.8.1 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
 
   // ---------- 1. Ashby, preenchida para você ----------
   const reply = await ask("q-add", { items: [item], cap: 10, auto: true });
@@ -109,17 +109,18 @@ try {
   ok(submits.length === 1 && submits[0].cv === files.cvName && /successfully submitted/i.test(q.items.find((x) => x.id === "ab1")?.proof?.text || ""), "o site recebeu o CV; a prova guarda o texto da confirmação");
 
   // ---------- 1b. Extensão 1.8: Ashby em 1 clique (item sem assist, como o app novo manda) ----------
-  // A pergunta própria da empresa (“Why Wayflyer?”, texto livre e obrigatória) só a pessoa responde: a vaga para e chama a
-  // pessoa, sem enviar. Nada de inventar resposta.
+  // A pergunta aberta (“Why do you want to join …?”) vai com o pacote de respostas (texto em inglês só com fatos do perfil e
+  // da vaga): a vaga sai sozinha e só conta como enviada com a confirmação.
   const p2 = "https://jobs.ashbyhq.com/otherco/7a1b2c3d-0000-4000-8000-000000000001";
-  const r2 = await ask("q-add", { items: [{ ...item, id: "ab2", assist: false, company: "OtherCo", key: queueKey({ url: p2 }), url: ashbyApplyUrl(p2) }], cap: 10, auto: true });
+  const r2 = await ask("q-add", { items: [{ ...item, id: "ab2", assist: false, company: "OtherCo", kit: answerKit({ profile: { ...P, personal: { location: "Dublin 8" } }, answers: {}, job: { title: "Customer Success Manager", company: "OtherCo" } }), key: queueKey({ url: p2 }), url: ashbyApplyUrl(p2) }], cap: 10, auto: true });
   ok(r2?.added?.length === 1, `fila aceita a vaga do Ashby sem assist (${JSON.stringify(r2?.refused || r2)})`);
   ok(await until(async () => ["needs_you", "sent", "unconfirmed"].includes((await sw.evaluate(async () => (await chrome.storage.local.get("q")).q)).items.find((x) => x.id === "ab2")?.st), 40000), "a fila termina a vaga");
   q = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
   const it2 = q.items.find((x) => x.id === "ab2");
   ok(!it2.assist && it2.mode === "auto", `Ashby agora vai no modo automático (${it2.mode})`);
-  ok(it2.st === "needs_you" && /why/i.test((it2.missing || []).join(" ")), `pergunta que só a pessoa sabe: para e chama a pessoa (${it2.st}: ${(it2.missing || []).join(" | ")})`);
-  ok(submits.length === 1, "e nada é enviado");
+  ok(it2.st === "sent", `enviada sozinha, com a confirmação (${it2.st}${it2.missing?.length ? ": falta " + it2.missing.join(" | ") : ""})`);
+  ok(submits.length === 2 && /Customer Success Manager/.test(submits[1].why || "") && /OtherCo/.test(submits[1].why || ""), `“Why…?” respondida pelo pacote: ${(submits[1]?.why || "").slice(0, 90)}…`);
+  ok(submits[1]?.consent === "false", "consentimento continua sem marcar");
   await ask("q-remove", { ids: ["ab2"] }); // a parte 2 conta a fila do zero
 
   // ---------- 2. Resumo diário ----------

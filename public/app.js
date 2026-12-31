@@ -1376,6 +1376,13 @@ const ANS = [
     ["consent_recording", YN, "Aceito que entrevistas sejam gravadas ou transcritas, quando a empresa perguntar", "Não = responde “não consinto”."],
     ["consent_demographic", YN, "Autorizo enviar as respostas de diversidade (sempre “prefiro não informar”)", "Algumas empresas (MongoDB, Datadog, Twilio…) exigem esta caixa. Sem ela, essas vagas ficam fora do envio automático."],
   ]],
+  ["Perguntas abertas (texto pronto, em inglês)", [
+    ["open_why", "long", "“Why do you want to join us?”", "Em branco: usamos um texto montado com o seu perfil e a vaga. Pode escrever o seu; {empresa} e {cargo} viram os da vaga."],
+    ["open_about", "long", "“Tell us about yourself”"],
+    ["open_fit", "long", "“What makes you a good fit?” / “Your strengths”"],
+    ["open_exp", "long", "“Describe your relevant experience”"],
+    ["open_other", "long", "“Anything else you'd like us to know?”"],
+  ]],
 ];
 // Chave de "necessidade" (NEED_LABEL) → campos do painel.
 let NEED_FIELDS = OC.NEED_FIELDS_OF || { work: ["work_auth", "sponsor_now", "sponsor_future"], salary: ["salary_year", "salary_hour"], start_date: ["notice"] };
@@ -1385,9 +1392,10 @@ function ansForm(needs = null) {
   return ANS.map(([title, fields]) => {
     const fs = fields.filter(([k]) => !want || want.has(k));
     if (!fs.length) return "";
-    return `${needs ? "" : `<h3 class="mx-0 mt-22 mb-8">${title}</h3>`}<div class="grid g2">${fs.map(([k, kind, label, hint]) => {
+    return `${needs ? "" : `<h3 class="mx-0 mt-22 mb-8">${title}</h3>`}<div class="grid ${fs[0][1] === "long" ? "" : "g2"}">${fs.map(([k, kind, label, hint]) => {
       const v = A[k];
-      const input = Array.isArray(kind)
+      const input = kind === "long" ? `<textarea data-ans="${k}" rows="4" placeholder="${esc(OC?.openPack?.({ profile: state.profile, answers: {}, job: { title: "{cargo}", company: "{empresa}" } })?.[k.slice(5)] || "")}">${esc(v ?? "")}</textarea>`
+        : Array.isArray(kind)
         ? `<select data-ans="${k}"><option value="">Escolha…</option>${kind.map(([val, l]) => `<option value="${val}" ${String(v) === val ? "selected" : ""}>${l}</option>`).join("")}</select>`
         : `<input data-ans="${k}" type="${kind === "num" ? "number" : "text"}" ${kind === "num" ? 'min="0" step="any"' : ""} value="${esc(v ?? "")}">`;
       return `<div><label>${label}</label>${input}${hint ? `<span class="tiny muted">${hint}</span>` : ""}</div>`;

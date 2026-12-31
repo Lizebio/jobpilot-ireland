@@ -17,7 +17,7 @@
 <script>
   document.getElementById("go").addEventListener("click", () => {
     const f = document.getElementById("ab");
-    const q = new URLSearchParams({ name: f._systemfield_name.value, email: f._systemfield_email.value, cv: f._systemfield_resume.files[0]?.name || "", autofill: document.getElementById("af").files.length });
+    const q = new URLSearchParams({ name: f._systemfield_name.value, email: f._systemfield_email.value, cv: f._systemfield_resume.files[0]?.name || "", autofill: document.getElementById("af").files.length, why: f.why.value, consent: String(f.consent.checked) });
     fetch("/__ab_submit?" + q).then(() => { document.body.innerHTML = "<h2>Your application was successfully submitted.</h2><p>We'll be in touch.</p>"; });
   });
 </script>
