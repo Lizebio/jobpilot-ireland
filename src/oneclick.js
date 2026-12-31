@@ -507,6 +507,17 @@ function specCtx(ctx = {}) {
 // Texto em inglês montado só com fatos do perfil (cargos, empresas, anos, idiomas, cidade, habilidades) e da vaga.
 // A pessoa pode trocar cada um em Meu perfil › Respostas prontas ({empresa} e {cargo} viram os da vaga).
 export const OPEN_KINDS = [
+  ["conflict", /conflict|disagree|difficult (colleague|coworker|co-worker|manager|supervisor|person)/],
+  ["customer", /(difficult|angry|unhappy|upset|challenging) (customer|client|guest)|customer (service|complaint)|(excellent|great|good) (customer|guest) (service|experience)/],
+  ["pressure", /pressure|stress|busy (period|shift|time)|tight deadline|multitask|prioriti[sz]e/],
+  ["challenge", /challenge|problem you (solved|faced)|difficult (situation|task)|overcame|mistake|fail(ed|ure)/],
+  ["team", /team ?work|work(ing)? (in|as part of|with) a team|collaborat/],
+  ["weak", /weakness|area(s)? (of|for) (improvement|development)|improve on/],
+  ["achieve", /achievement|accomplish|proud/],
+  ["goals", /goal|five years|5 years|career (plan|aspiration)|where do you see/],
+  ["leave", /why (are you|did you) (leave|leaving|looking)|reason for leaving/],
+  ["words", /(three|3) words/],
+  ["hobby", /hobb|interests outside|free time|outside (of )?work/],
   ["why", /\bwhy\b.*\b(join|work|us|company|team|apply|applying|interested|role|position|job|this)\b|what (attracts|excites|interests|motivates) you|interest(s|ed)? you (about|in)|motivat/],
   ["about", /tell (us|me) (a bit |a little |more )?about (yourself|you)|introduce yourself|about yourself|describe yourself|summari[sz]e (yourself|your background)/],
   ["fit", /strength|good fit|right (fit|person|candidate)|why should we|what (makes|would make) you|suitable|qualif(y|ies|ications)|stand out/],
@@ -514,6 +525,20 @@ export const OPEN_KINDS = [
   ["other", /anything else|additional (information|comments|details)|is there anything|other information|comments\??$/],
 ];
 export const OPEN_KEYS = { why: "open_why", about: "open_about", fit: "open_fit", exp: "open_exp", other: "open_other" };
+// Perguntas de situação ("conte uma vez em que…"): resposta pela forma de agir, nunca uma história inventada.
+const OPEN_FIXED = {
+  conflict: "When I disagree with someone at work, I stay calm, listen to understand their point of view and focus on the facts and on what is best for the team and the customer. If we still can't agree, I involve my manager early so the issue is solved quickly and respectfully.",
+  customer: "I listen carefully, stay polite and calm, and make sure the customer feels heard. I apologise for the inconvenience, explain clearly what I can do, solve it or bring in my manager when needed, and follow up so the customer leaves satisfied.",
+  pressure: "I keep calm under pressure by organising my tasks by priority, focusing on one thing at a time and communicating with my team so nothing is missed. Busy periods don't change the quality of my work or how I treat people.",
+  challenge: "When I face a problem, I first make sure I understand it, ask for information or help when needed, and then act step by step. I also learn from it so the same problem doesn't happen again.",
+  team: "I enjoy working in a team. I'm reliable, I communicate clearly, I help colleagues when they are busy and I'm open to feedback. I believe a good team makes the work better for everyone, including the customer.",
+  weak: "Sometimes I spend more time than needed making sure a task is perfect. I've been improving this by prioritising better and checking with my manager what level of detail is needed.",
+  achieve: "I'm proud of building my career in a new country and a new language, learning quickly and earning the trust of my managers and colleagues.",
+  goals: "I want to grow with a company where I can keep learning, take on more responsibility over time and build a long-term career in Ireland.",
+  leave: "I'm looking for a new opportunity where I can grow, learn and contribute more, and this role is a good match for my experience and goals.",
+  words: "Reliable, hard-working and friendly.",
+  hobby: "Outside work I enjoy spending time with friends, exploring Ireland and learning new things.",
+};
 const PT_RE = /[ãõçáéíóúâêô]|\b(atendimento|vendas|cliente|gest[aã]o|trabalho|equipe|comunica[cç][aã]o)\b/i;
 export function openKind(label) {
   const l = norm(label);
@@ -538,7 +563,10 @@ export function openPack({ profile = {}, answers = {}, job = null } = {}) {
     fit: `${was[0].toUpperCase() + was.slice(1)} gave me a good base for the ${jt} position.${sk} I'm reliable, quick to learn and I work well with others.`,
     exp: exp.length ? `${exp.slice(0, 3).map((e) => [en(e.role), en(e.company)].filter(Boolean).join(" at ")).filter(Boolean).join("; ")}.${yrs ? ` In total, ${yrs} year${yrs > 1 ? "s" : ""} of work experience.` : ""} The details are in my CV.` : "",
     other: "Thank you for considering my application. I'm available for an interview at your convenience.",
+    ...OPEN_FIXED,
   };
+  // Reserva para qualquer outra pergunta aberta obrigatória: honesta (não inventa fato) e oferece detalhar na entrevista.
+  def.gen = `${def.about} I'd be happy to give more details about this at interview.`;
   const out = {};
   for (const k of Object.keys(def)) {
     const own = String(answers?.[OPEN_KEYS[k]] || "").trim();
@@ -561,7 +589,12 @@ export function kitAnswer(kit, label, { options = [], required = false } = {}) {
   if (saved && (!options.length || options.includes(saved))) return { v: saved, k: "saved" };
   const { key, tier } = classifyLabel(label);
   // Pergunta aberta ("Why do you want to join us?"): o pacote de respostas, só em campo de texto.
-  if (!options.length && (tier === "L" || !key) && kit.o) { const k = openKind(label); if (k && kit.o[k]) return { v: kit.o[k], k: "open_" + k }; }
+  if (!options.length && (tier === "L" || !key) && kit.o) {
+    // Reserva só para pergunta de verdade (termina em "?" ou começa com why/what/how/describe…), nunca para um campo de dado.
+    const asks = tier === "L" || /\?\s*\*?$/.test(String(label).trim()) || /^(why|what|how|describe|tell|explain|share|please (describe|tell|explain|share))\b/.test(l);
+    const k = openKind(label) || (required && asks ? "gen" : null);
+    if (k && kit.o[k]) return { v: kit.o[k], k: "open_" + k };
+  }
   if (!key || ["C", "E", "L"].includes(tier) || ["resume", "cover_letter", "conditional_followup"].includes(key)) return null;
   if (/^if (you|yes|applicable)\b/.test(l) && !required) return null; // "Se precisar de visto, conte qual": só para quem precisa
   if (options.length) {
@@ -602,7 +635,7 @@ export function resolveSpec(spec, ctx = {}) {
         const saved = ctx.texts?.[norm(q.l)];
         const r = saved ? { answer: saved, source: "saved" } : ctx.answerQuestion?.({ label: q.l, type: f.ty, options: opts }, P, ctx.job, ctx.letter);
         if (r?.answer && (!opts.length || opts.includes(r.answer))) { v = r.answer; src = r.source || "cv"; }
-        else if (!opts.length && openKind(q.l)) { const o = openPack({ profile: P, answers: A, job: ctx.job })[openKind(q.l)]; if (o) { v = o; src = "pack"; } }
+        else if (!opts.length && /^(textarea|input_text)$/.test(f.ty || "textarea") && (openKind(q.l) || (q.r && q.t === "L"))) { const o = openPack({ profile: P, answers: A, job: ctx.job })[openKind(q.l) || "gen"]; if (o) { v = o; src = "pack"; } }
       } else if (opts.length) {
         v = pickOption(q.k, opts, A, q.l, { workedHere, languages: langs, dec: q.dec, city, eduText });
         src = q.t === "E" ? "eeo" : q.t === "P" ? "profile" : "answers";

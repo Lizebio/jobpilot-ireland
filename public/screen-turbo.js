@@ -520,11 +520,16 @@ function umList(outN) {
 function needHtml() {
   const by = {};
   (turbo.umNeeds || []).forEach((j) => laneJob(j).needs.forEach((k) => (by[k] = (by[k] || 0) + 1)));
-  const keys = Object.keys(by).filter((k) => !NEED_PLACE[k]), place = Object.keys(by).filter((k) => NEED_PLACE[k]);
-  if (!keys.length && !place.length) return "";
+  // Autorizações que quase todo formulário exige (privacidade, declarações, diversidade). Nunca vêm marcadas: a pessoa
+  // autoriza uma vez aqui e o StampWise passa por elas em todas as vagas (marketing e newsletter, nunca).
+  const A = answersOf(), auth = ["consent_privacy", "declarations", "consent_demographic"].filter((k) => typeof A[k] !== "boolean");
+  const authHtml = auth.length ? `<div class="callout mx-0 my-12">${icon("shield")}<div><b>Autorize uma vez e as caixas obrigatórias passam sozinhas.</b> Quase todo formulário exige aceitar o aviso de privacidade e confirmar que as informações são verdadeiras. Sem a sua autorização, essas vagas param na caixa. Caixas de marketing e newsletter nunca são marcadas.
+    <div class="row gap-6 mt-8"><button type="button" class="btn sm primary" data-ans-need="${auth.join(",")}">Autorizar (${auth.length} ${auth.length > 1 ? "perguntas" : "pergunta"})</button></div></div></div>` : "";
+  const keys = Object.keys(by).filter((k) => !NEED_PLACE[k] && !auth.includes(k)), place = Object.keys(by).filter((k) => NEED_PLACE[k]);
+  if (!keys.length && !place.length) return authHtml;
   const n = turbo.umNeeds.length;
   return `<div class="callout gold mx-0 my-12">${icon("bolt")}<div><b>Mais ${pl(n, "vaga entra", "vagas entram")} no 1 clique com ${pl(keys.length + place.length, "resposta sua", "respostas suas")}.</b> ${[...keys, ...place].map((k) => esc(OC.NEED_LABEL[k] || k)).join(", ")}. Você responde uma vez e vale para todas as vagas.
-    <div class="row gap-6 mt-8">${keys.length ? `<button type="button" class="btn sm primary" data-ans-need="${keys.join(",")}">Responder agora</button>` : ""}${place.map((k) => `<a class="btn sm" href="${NEED_PLACE[k][0]}">${NEED_PLACE[k][1]}</a>`).join("")}</div></div></div>`;
+    <div class="row gap-6 mt-8">${keys.length ? `<button type="button" class="btn sm primary" data-ans-need="${keys.join(",")}">Responder agora</button>` : ""}${place.map((k) => `<a class="btn sm" href="${NEED_PLACE[k][0]}">${NEED_PLACE[k][1]}</a>`).join("")}</div></div></div>` + authHtml;
 }
 
 export { formItem, textsModal, turboLive, turboScan, turboSend, viewTurbo, viewUmClique };

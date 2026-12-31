@@ -17,7 +17,9 @@ Ao publicar uma versão nova, aumente `version` em `extension/manifest.json` ant
 
 **Nome:** StampWise: preencher candidaturas (vem do manifest)
 
-**Versão atual:** 1.8.1 (perguntas abertas como “Why do you want to join us?” e “Tell us about yourself” respondidas com o pacote de respostas: texto em inglês montado só com o perfil e a vaga, editável em Meu perfil.)
+**Versão atual:** 1.8.2 (captcha: a pessoa resolve só a verificação e a extensão continua sozinha, preenche, passa as páginas e envia; pacote de respostas cobre perguntas de situação — conflito, cliente difícil, pressão, pontos fracos — sempre pela forma de agir, sem inventar história.)
+
+**1.8.1:** (perguntas abertas como “Why do you want to join us?” e “Tell us about yourself” respondidas com o pacote de respostas: texto em inglês montado só com o perfil e a vaga, editável em Meu perfil.)
 
 **1.8.0:** (envio em 1 clique também nos formulários SmartRecruiters e Ashby: a extensão percorre as
 páginas sozinha, responde as perguntas da vaga com as respostas prontas e clica em Enviar; só conta como enviada com a

@@ -52,7 +52,9 @@ try {
   await ctx.route("https://jobs.smartrecruiters.com/**", (r) => {
     const u = new URL(r.request().url());
     if (u.pathname === "/__sr_submit") { submits.push(Object.fromEntries(u.searchParams)); return r.fulfill({ status: 200, body: "ok" }); }
-    return r.fulfill({ contentType: "text/html; charset=utf-8", body: FORM });
+    // Vaga 4: um captcha aparece na página 2 (como o DataDome no site real); some quando "a pessoa resolve" (o teste tira).
+    const cap = /744000000000004/.test(u.pathname) ? `<script>addEventListener("load",()=>{const go=window.toScreening;window.toScreening=()=>{go();const f=document.createElement("iframe");f.title="captcha";f.id="cap";f.style.cssText="width:300px;height:80px;display:block";document.body.prepend(f);};});</script>` : "";
+    return r.fulfill({ contentType: "text/html; charset=utf-8", body: FORM.replace("</body>", cap + "</body>") });
   });
   const isExt = (w) => w.url().startsWith("chrome-extension://");
   const sw = ctx.serviceWorkers().find(isExt) || await ctx.waitForEvent("serviceworker", { predicate: isExt });
@@ -114,6 +116,18 @@ try {
   ok(itC?.st === "needs_you", `para e chama a pessoa (${itC?.st} ${itC?.why || ""} ${itC?.detail || ""})`);
   ok(/Aramark/.test(itC?.detail || "") && /Falta você responder/.test(await shadowTxt(fC)), "diz qual pergunta falta, na fila e na página");
   ok(submits.length === 2, "nada enviado");
+  await sw.evaluate(async () => { const { q } = await chrome.storage.local.get("q"); q.items = q.items.filter((x) => x.id !== "srC"); await chrome.storage.local.set({ q }); });
+
+  console.log("== D. Captcha no meio: a pessoa resolve só ele e o resto é sozinho");
+  await sw.evaluate(async () => { const { q } = await chrome.storage.local.get("q"); q.rev = { smartrecruiters: 5 }; await chrome.storage.local.set({ q }); });
+  await add([mk("srD", 4, { company: "Compass" })]);
+  const fD = await formOf(4);
+  const itD1 = await waitSt("srD", ["needs_you", "sent"]);
+  ok(itD1?.st === "needs_you" && itD1.why === "captcha", `para no captcha e chama a pessoa (${itD1?.st} ${itD1?.why || ""})`);
+  ok(/Resolva só ela/.test(await shadowTxt(fD)) && submits.length === 2, "o aviso pede só a verificação; nada enviado ainda");
+  await fD.evaluate(() => document.getElementById("cap").remove()); // a pessoa resolveu
+  const itD = await waitSt("srD", ["sent", "unconfirmed"]);
+  ok(itD?.st === "sent" && submits.length === 3 && submits[2].visa === "No", `depois da verificação, continua e envia sozinho, sem outro clique (${itD?.st})`);
 } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }
 ok(!outside.some((u) => /smartrecruiters/.test(u)), `nenhum site de vaga de verdade foi acessado${outside.length ? ": " + outside.slice(0, 3).join(" ") : ""}`);
 ok(!errs.length, `sem erros no navegador${errs.length ? ": " + errs.join(" · ") : ""}`);

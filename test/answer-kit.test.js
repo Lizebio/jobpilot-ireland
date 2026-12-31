@@ -25,7 +25,8 @@ test("o que é só da pessoa fica em branco", () => {
   assert.equal(ask("Gender", ["Male", "Female", "Prefer not to say"]), null); // diversidade: sempre a pessoa
   assert.equal(ask("I consent to the processing of my personal data", ["Yes"]), null); // consentimento: sempre a pessoa
   assert.match(ask("Tell us why you want to join AECOM") || "", /AECOM/); // pergunta aberta: pacote de respostas (desde 31/12)
-  assert.equal(ask("Describe a time you resolved a conflict with a supervisor"), null); // texto livre que não é do pacote: a pessoa
+  assert.match(ask("Describe a time you resolved a conflict with a supervisor") || "", /listen/); // situação: pela forma de agir
+  assert.equal(ask("Employee ID"), null); // campo de dado desconhecido: nunca o texto de reserva
   const noJob = answerKit({ profile, answers });
   assert.equal(kitAnswer(noJob, "Have you previously been employed by AECOM?", { options: ["Yes", "No"] }), null, "sem a vaga não dá para saber");
   const unsure = answerKit({ profile, answers: { visa: "stamp4" }, job: { company: "AECOM" } });

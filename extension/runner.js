@@ -468,7 +468,11 @@
     const go = res?.go === "submit" ? "submit" : "review";
     globalThis.__swWalking = true;
     let w;
-    try { w = missing.length ? { stop: "missing", missing } : await srWalk(go); } finally { globalThis.__swWalking = false; }
+    try {
+      w = missing.length ? { stop: "missing", missing } : await srWalk(go);
+      // Captcha no meio das páginas: a pessoa resolve e o passeio continua de onde parou.
+      for (let n = 0; w.stop === "captcha" && go === "submit" && n < 3 && await human(); n++) w = await srWalk(go);
+    } finally { globalThis.__swWalking = false; }
     if (w.stop) {
       const msg = w.stop === "missing" ? `Falta você responder: ${w.missing.slice(0, 3).join("; ")}. Responda aqui e toque em Next; depois clique em Submit.`
         : w.stop === "captcha" ? "O site pediu uma verificação de segurança. Resolva aqui e continue: as próximas páginas já estão com as suas respostas."
@@ -485,7 +489,7 @@
       return;
     }
     await sleep(700 + Math.random() * 900);
-    if (challenge()) { banner("O site pediu uma verificação de segurança. Resolva aqui e clique em Submit."); watchSrSubmit(); return send({ ev: "error", why: "captcha" }); }
+    if (challenge() && !await human()) { watchSrSubmit(); return; }
     const ok = await send({ ev: "submitting" });
     if (!ok?.ok) return;
     w.fin.click();
@@ -504,13 +508,23 @@
     }, true);
   }
 
+  // Captcha: nunca mexemos no desafio. A pessoa resolve só ele (a aba vem para a frente e a fila avisa) e o StampWise
+  // continua sozinho dali: preenche, passa as páginas e envia, sem ela precisar clicar em mais nada. Espera até 15 min.
+  async function human(detail = "") {
+    banner("O site pediu uma verificação de segurança (“não sou um robô”). Resolva só ela: o StampWise continua e envia sozinho.");
+    send({ ev: "error", why: "captcha", detail }).catch(() => {});
+    const ok = await waitFor(() => !challenge() && (!turnstile() || turnstileToken()), 15 * 60e3, 1000);
+    if (ok) { banner("Verificação feita. Continuando sozinho…"); await sleep(600); }
+    return !!ok;
+  }
+
   async function fillAndGo(item, files) {
     // SmartRecruiters monta o formulário com componentes (shadow DOM aberto): procura dentro deles também.
     const ready = await waitFor(() => (SITE === "sr" ? deepAll(FIRST).length : document.querySelector(FIRST) && submitBtn()), 25000, 300);
     if (!ready) return send({ ev: "error", why: codeInputs().length ? "security_code" : challenge() ? "captcha" : "no_form" });
     // Captcha na página: na fila automática, a pessoa resolve. Quando é a pessoa que envia (Abrir e preencher, favorito),
     // preenche tudo do mesmo jeito e o captcha fica para ela no fim, como sempre.
-    if (challenge() && !item?.review) return send({ ev: "error", why: "captcha" });
+    if (challenge() && !item?.review && !await human()) return;
     let done = [], bad = [], srMissing = [];
     if (SITE === "ab" && item.fills?.length) ({ done, bad } = await fillAll(item, files)); // Ashby com respostas prontas (n = path do campo na API)
     else if (SITE === "ab") {
@@ -562,10 +576,7 @@
     // Turnstile: espera o token que ele entrega sozinho. Sem token, a pessoa resolve (nunca mexemos no desafio).
     if (turnstile() && !turnstileToken()) {
       beat();
-      if (!await waitFor(() => turnstileToken(), 20000, 500)) {
-        banner(`O site pediu uma verificação de segurança. Resolva aqui e clique em ${btn}.`);
-        return send({ ev: "error", why: "captcha", detail: "turnstile" });
-      }
+      if (!await waitFor(() => turnstileToken(), 20000, 500) && !await human("turnstile")) return;
     }
     const ok = await send({ ev: "submitting" });
     if (!ok?.ok) return;
