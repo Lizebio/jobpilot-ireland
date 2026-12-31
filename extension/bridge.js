@@ -20,7 +20,7 @@
   window.addEventListener("message", async (e) => {
     if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-app") return;
     const d = e.data;
-    if (d.type === "ready") { post({ type: "hello", version: V, queue: true, sr: true, ashby: true, daily: true }); sendCaptured(); pushQueue(); }
+    if (d.type === "ready") { post({ type: "hello", version: V, queue: true, sr: true, srSend: true, ashby: true, daily: true }); sendCaptured(); pushQueue(); }
     else if (d.type === "profile" && d.profile) await chrome.storage.local.set({ profile: d.profile, appUrl: location.origin + location.pathname });
     // Candidatura a preencher (com as respostas do formulário): só depois de um clique de verdade na página do app.
     else if (d.type === "apply" && d.data) {
@@ -53,5 +53,5 @@
     // A pessoa enviou pelo "Abrir e preencher" e a página da empresa confirmou: o app marca como enviada.
     if (ch.pendingSent?.newValue) { post({ type: "sent-by-user", ...ch.pendingSent.newValue }); chrome.storage.local.remove("pendingSent"); }
   });
-  post({ type: "hello", version: V, queue: true, sr: true, ashby: true, daily: true });
+  post({ type: "hello", version: V, queue: true, sr: true, srSend: true, ashby: true, daily: true });
 })();

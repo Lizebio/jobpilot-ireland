@@ -1,7 +1,7 @@
 // StampWise: app de página única, sem build. Rotas por hash (#/painel etc.).
 import { esc, icon, brandLockup, logoMark } from "./ui.js";
 import { safeUrl } from "./safe.js";
-import { landingHtml, oneclickShare, applyFeedAge } from "./landing.js";
+import { landingHtml, oneclickShare, oneclickCount, applyFeedAge } from "./landing.js";
 import { mountAuth } from "./auth.js";
 import * as errlog from "./errlog.js";
 let navM = null; // public/nav.js, carregado logo depois da abertura
@@ -406,7 +406,7 @@ function renderLanding() {
     if (!m?.count) return;
     applyFeedAge(app, m); // feed parado: mostra a data, não "hoje" (QA-19)
     app.querySelectorAll("[data-feed-count]").forEach((el) => (el.textContent = `${m.count.toLocaleString("pt-BR")}`));
-    if (m.oneclick) app.querySelectorAll("[data-feed-oneclick]").forEach((el) => (el.textContent = m.oneclick.toLocaleString("pt-BR")));
+    if (m.oneclick) app.querySelectorAll("[data-feed-oneclick]").forEach((el) => (el.textContent = oneclickCount(m).toLocaleString("pt-BR")));
     if (m.oneclick) app.querySelectorAll("[data-feed-share]").forEach((el) => (el.textContent = oneclickShare(m)));
   }).catch(() => {});
   const nav = app.querySelector(".lp-nav"); if (nav) { const on = () => nav.classList.toggle("scrolled", scrollY > 10); addEventListener("scroll", on, { passive: true }); on(); }
@@ -482,18 +482,33 @@ function setNetwork(online, info = {}) {
   if (!online) main.insertAdjacentHTML("afterbegin", netBar());
 }
 const NAV = [
-  ["dashboard", "home", "Início"], ["turbo", "bolt", "Modo Turbo"], ["search", "search", "Buscar vagas"], ["pipeline", "board", "Candidaturas"], ["profile", "user", "Meu perfil"],
-  ["jobs", "bookmark", "Vagas salvas"], ...(LOCAL ? [] : [["freelance", "briefcase", "Freelance"]]), ["guia", "globe", "Guia Irlanda"], ["help", "help", "Ajuda"],
+  ["dashboard", "home", "Início"], ["umclique", "bolt", "Vagas de 1 clique"], ["search", "search", "Buscar vagas"], ["pipeline", "board", "Candidaturas"], ["profile", "user", "Meu perfil"],
+  ["jobs", "bookmark", "Vagas salvas"], ["turbo", "send", "Modo Turbo"], ...(LOCAL ? [] : [["freelance", "briefcase", "Freelance"]]), ["guia", "globe", "Guia Irlanda"], ["help", "help", "Ajuda"],
 ];
 // Telas que usam layout(). Uma tela que termina de carregar depois que a pessoa já foi para outra
 // (ex.: fechar uma janela redesenha a tela antiga enquanto o Turbo já abriu) é descartada sem tocar no DOM.
-const LAYOUT_VIEWS = new Set(["dashboard", "search", "freelance", "jobs", "pipeline", "turbo", "guia", "help", "account", "admin", "profile"]);
+// "Para que serve esta tela", numa frase, embaixo do título de cada tela, no menu do computador (ao passar o mouse) e em Ajuda.
+const WHAT = {
+  dashboard: "Seu resumo do dia: o que fazer agora, vagas novas e o andamento das candidaturas.",
+  umclique: "Só vagas que o StampWise envia sozinho: CV e carta feitos para cada uma, formulário preenchido e enviado.",
+  search: "Todas as vagas reais da Irlanda para o seu perfil, de 0 a 100% de encaixe, com o jeito de candidatar em cada uma.",
+  pipeline: "Cada candidatura e em que pé está: preparada, enviada, entrevista, oferta. Com lembrete para cobrar a empresa.",
+  profile: "Seu CV em dados: experiências, habilidades, idiomas, visto e as respostas prontas que vão nos formulários.",
+  jobs: "Vagas que você guardou ou colou para ver depois.",
+  turbo: "Para escolher você mesmo: outros cargos, outra cidade e o encaixe mínimo, e enviar várias de uma vez.",
+  freelance: "Trabalhos por projeto (freela) de sites como o Freelancer.com.",
+  guia: "Visto, PPS, impostos e direitos de quem trabalha na Irlanda, explicado em português.",
+  help: "Como instalar a extensão, como funciona cada parte e respostas para as dúvidas mais comuns.",
+  account: "Seus dados, cópia de segurança, levar para outro aparelho e apagar tudo.",
+};
+const whatLine = (view) => (WHAT[view] ? `<p class="what">${icon("info")} ${WHAT[view]}</p>` : "");
+const LAYOUT_VIEWS = new Set(["dashboard", "umclique", "search", "freelance", "jobs", "pipeline", "turbo", "guia", "help", "account", "admin", "profile"]);
 const staleView = (view) => { const cur = location.hash.split("/")[1] || "dashboard"; return LAYOUT_VIEWS.has(cur) && cur !== view; };
 function layout(view, html) {
   if (state.me && staleView(view)) throw Object.assign(new Error("tela antiga"), { stale: true });
   document.body.classList.remove("is-landing");
   const extra = [["account", "account", LOCAL ? "Meus dados" : "Conta"], ...(state.me.isAdmin ? [["admin", "shield", "Admin"]] : [])];
-  const link = (k, ic, l, cls = "nav") => `<a href="#/${k}" class="${cls} ${k === view ? "on" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}">${icon(ic)}<span>${l}</span></a>`;
+  const link = (k, ic, l, cls = "nav") => `<a href="#/${k}" class="${cls} ${k === view ? "on" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}"${WHAT[k] ? ` title="${esc(WHAT[k])}"` : ""}>${icon(ic)}<span>${l}</span></a>`;
   const brand = `<a class="brand" href="#/dashboard">${brandLockup()}</a>`;
   const p = plan();
   app.innerHTML = `<a class="skip" href="#main" id="skipmain">Pular para o conteúdo</a><div class="shell">
@@ -502,9 +517,9 @@ function layout(view, html) {
         <button class="btn ghost sm ml-auto" id="logout" title="Sair" aria-label="Sair">${icon("logout")}</button></div></div></aside>
     <header class="topbar">${SUBVIEW.has(view) ? `<button type="button" class="tb-back" aria-label="Voltar">${icon("back", "lg")}</button><span class="tb-title">${esc(VIEW_TITLE[view] || "")}</span>` : brand}<span class="spacer"></span>${billing() ? (p.tier === "pro" ? `<span class="pro-badge">${icon("star")} Pro</span>` : `<button class="free-badge b-0 pointer" data-upgrade>${p.creditsLeft} grátis</button>`) : ""}
       <a class="avatar" href="#/account" aria-label="Conta">${firstName().slice(0, 1) || "?"}</a></header>
-    <main id="main" tabindex="-1">${netBar()}${html}</main>
-    <nav class="tabbar" aria-label="Menu">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["turbo", "bolt", "Turbo"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "turbo" ? "tb-turbo" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
-      <button id="moreb" aria-haspopup="dialog" aria-expanded="false" aria-controls="sheet" class="${["profile", "jobs", "freelance", "guia", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
+    <main id="main" tabindex="-1">${netBar()}${view === "umclique" || !/<\/h1>/.test(html) ? html : html.replace(/<\/h1>/, (m) => m + whatLine(view))}</main>
+    <nav class="tabbar" aria-label="Menu">${[["dashboard", "home", "Início"], ["search", "search", "Vagas"], ["umclique", "bolt", "1 clique"], ["pipeline", "board", "Candidaturas"]].map(([k, ic, l]) => `<a href="#/${k}" class="${k === view ? "on" : ""} ${k === "umclique" ? "tb-turbo" : ""}"${k === view ? ' aria-current="page"' : ""} data-nav="${k}">${icon(ic, "lg")}<span>${l}</span></a>`).join("")}
+      <button id="moreb" aria-haspopup="dialog" aria-expanded="false" aria-controls="sheet" class="${["profile", "jobs", "turbo", "freelance", "guia", "help", "account", "admin"].includes(view) ? "on" : ""}">${icon("more", "lg")}<span>Mais</span></button></nav>
     <div class="sheet" id="sheet"><div role="dialog" aria-label="Mais opções"><span class="sheet-grab" aria-hidden="true"></span>${[NAV[4], ...NAV.slice(5)].map((n) => link(...n)).join("")}${extra.map((n) => link(...n)).join("")}<a class="nav" href="#" id="logout2">${icon("logout")}<span>Sair</span></a></div></div></div>`;
   // iPhone/Safari: o navegador apaga os dados do site em 7 dias sem uso. Aviso honesto + cópia (persist.js).
   if (LOCAL) { const main = $("#main"); persistP().then((P) => view === "dashboard" && P.mountNotice(main, { hasData: !profileEmpty(state.profile), exportData: () => local.exportData(), openModal, toast, icon })).catch(() => {}); }
@@ -950,7 +965,7 @@ function frActs(got) {
     ${got ? `<button class="btn ${oc && (ext || !MOBILE) || MOBILE ? "" : "primary"} lg" id="fr-open">${icon("eye")} Ver o CV</button>` : ""}
     </div><div class="row fr-more">
     ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
-    ${!ext && localStorage.getItem("sw-bm-ok") !== "1" ? `<a class="btn ghost" id="fr-bm" href="#/favorito">${icon("bolt")} Preencher formulários sem digitar (grátis)</a>` : ""}
+    ${!ext && localStorage.getItem("sw-bm-ok") !== "1" ? `<a class="btn ghost" id="fr-bm" href="#/favorito">${icon("bolt")} No iPhone: favorito que preenche num toque (grátis)</a>` : ""}
     <a class="btn ghost" id="fr-turbo" href="#/${MOBILE ? "search" : "turbo"}">${icon(MOBILE ? "search" : "bolt")} ${MOBILE ? "Ver as vagas" : "Abrir o Modo Turbo"}</a></div>`;
   // Tocou no botão ao lado do aviso: aceite registrado (vale também para o PDF dentro da candidatura).
   const okTerms = () => { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; };
@@ -1042,8 +1057,12 @@ async function saveProfile() {
 // Plataformas com envio automático ligado hoje (o feed diz: { greenhouse, workable }).
 // Chave de envio por plataforma, como o app entende: Greenhouse ligado até alguém desligar; Workable só se ligado; o resto, não.
 const autoNorm = (a) => new Proxy({}, { get: (_, k) => (k === "greenhouse" ? a?.greenhouse !== false : k === "workable" ? a?.workable === true : k === "smartrecruiters" ? a?.smartrecruiters === true : k === "ashby" ? a?.ashby === true : false) });
-const autoOn = (ats) => (ats === "greenhouse" ? turbo.auto?.greenhouse !== false : ats === "workable" ? turbo.auto?.workable === true : false);
-const oneClick = (j) => { const ap = j?.apply || {}; return ap.oc === "form" && autoOn(ap.ats) && !ap.mm; };
+const autoOn = (ats) => (ats === "greenhouse" ? turbo.auto?.greenhouse !== false : ["workable", "smartrecruiters", "ashby"].includes(ats) ? turbo.auto?.[ats] === true : false);
+// SmartRecruiters e Ashby: 1 clique com a extensão 1.8+ (ela percorre as páginas e confere a página de "obrigado").
+// Sem extensão também contam (a instalada hoje já é a nova); com uma extensão antiga, ficam "preenchidas para você".
+const ASSIST_SEND = ["smartrecruiters", "ashby"];
+const assistSends = () => (!EXT.on || EXT.srSend ? ASSIST_SEND : []);
+const oneClick = (j) => { const ap = j?.apply || {}; return !ap.mm && autoOn(ap.ats) && (ap.oc === "form" || (ap.oc === "assist" && assistSends().includes(ap.ats))); };
 const canSendNow = (j) => oneClick(j) && !j.application && EXT.on && EXT.queue && (j.match_score || 0) >= 60 && laneJob(j).lane === "ready";
 const ocTag = (j) => (oneClick(j) && !j.application ? `<span class="tag oc" title="${MOBILE ? "O envio automático roda no computador, com a extensão" : "O StampWise preenche e envia o formulário por você"}">${icon("bolt")} ${MOBILE ? "1 clique no computador" : "envio em 1 clique"}</span>` : ""); // QA-M4: no celular o title não aparece
 const NO_AUTO_MSG = () => (ANDROID && SITE.firefoxAddonUrl ? "No Android, o envio automático roda no Firefox com a extensão do StampWise (veja em Ajuda). No computador, no Chrome com a extensão." : "O envio automático roda no computador, no Chrome com a extensão do StampWise.");
@@ -1303,7 +1322,7 @@ function extQ(type, data = {}) {
 window.addEventListener("message", (e) => {
   if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-ext") return;
   const d = e.data;
-  if (d.type === "hello") { EXT.queue = !!d.queue; EXT.sr = !!d.sr; EXT.daily = !!d.daily; EXT.ashby = !!d.ashby; if (!EXT.on) { EXT.on = true; EXT.version = d.version; extSync(); extPost({ type: "ready" }); } }
+  if (d.type === "hello") { EXT.queue = !!d.queue; EXT.sr = !!d.sr; EXT.srSend = !!d.srSend; EXT.daily = !!d.daily; EXT.ashby = !!d.ashby; if (!EXT.on) { EXT.on = true; EXT.version = d.version; extSync(); extPost({ type: "ready" }); } }
   else if (d.type === "captured") importCaptured(d.job);
   // "Abrir e preencher": a pessoa clicou em Enviar no site e a página da empresa confirmou o recebimento.
   else if (d.type === "sent-by-user" && d.appId) {
@@ -1428,7 +1447,7 @@ addEventListener("unhandledrejection", (e) => { if (e.reason?.stale) e.preventDe
 // Leitor de tela e teclado: a cada tela nova, o título da aba diz onde a pessoa está e o foco vai para o título
 // da tela (antes caía no <body> e nada era anunciado). Só quando a troca veio da pessoa (hashchange ou um passo).
 const TITLE0 = document.title;
-const VIEW_TITLE = { dashboard: "Início", hoje: "Início", search: "Buscar vagas", jobs: "Vagas salvas", freelance: "Vagas salvas", pipeline: "Candidaturas", turbo: "Modo Turbo", profile: "Meu perfil", guia: "Guia Irlanda", help: "Ajuda", account: LOCAL ? "Meus dados" : "Conta", admin: "Admin", start: "Montar o perfil", novo: "Lendo seu CV", pronto: "Pronto" };
+const VIEW_TITLE = { dashboard: "Início", hoje: "Início", search: "Buscar vagas", jobs: "Vagas salvas", freelance: "Vagas salvas", pipeline: "Candidaturas", turbo: "Modo Turbo", umclique: "Vagas de 1 clique", profile: "Meu perfil", guia: "Guia Irlanda", help: "Ajuda", account: LOCAL ? "Meus dados" : "Conta", admin: "Admin", start: "Montar o perfil", novo: "Lendo seu CV", pronto: "Pronto" };
 let navFocus = false;
 function focusH1(root = $("#main") || app) {
   if (!$("#modal").hidden) return;
@@ -1470,6 +1489,7 @@ async function route() {
     else if (view === "jobs") await viewJobs();
     else if (view === "pipeline") await viewPipeline(arg);
     else if (view === "turbo") await viewTurbo(arg);
+    else if (view === "umclique") await screen("turbo").then((m) => m.viewUmClique());
     else if (view === "guia") await viewGuia();
     else if (view === "help") await viewHelp();
     else if (view === "favorito") await import("./favorito.js").then((m) => m.viewFavorito());
@@ -1655,6 +1675,7 @@ function laneJob(j) {
   if (!LOCAL && j.apply_email && !["manual", "import", "extension"].includes(j.source)) return { lane: "ready", via: "email" }; // vaga à mão: o servidor não envia
   if (ap.mm) return { lane: "out", why: "Pede alguém de fora da Irlanda ou outro idioma" };
   // Preenchida para você (SmartRecruiters): a extensão preenche e você confere e clica em Enviar. Nunca conta como 1 clique.
+  if (ap.oc === "assist" && autoNorm(turbo.auto)[ap.ats] && assistSends().includes(ap.ats)) return !EXT.on || !EXT.queue ? { lane: "ext", via: "form" } : { lane: "ready", via: "form" };
   if (ap.oc === "assist" && OC.laneOf({ ...ap, apply_email: null }, { ext: true, auto: autoNorm(turbo.auto) }).lane === "assist") return { lane: "assist", via: "assist", noExt: !(EXT.on && EXT.sr) };
   const autoAts = ap.ats === "greenhouse" || (ap.ats === "workable" && turbo.auto?.workable === true);
   if (ap.oc !== "form" || !autoAts) {
@@ -1720,5 +1741,5 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
-  formItem, answerKit, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
+  formItem, answerKit, assistSends, WHAT, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

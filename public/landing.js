@@ -23,10 +23,21 @@ export function canSell({ local = false, appUrl = "", passes = [], paymentLink =
   return Boolean(pay && String(contactEmail).trim() && String(legalName).trim());
 }
 
-// "cerca de 1 em cada 3", a partir dos números do dia (meta.json: count e oneclick).
+// Vagas que saem em 1 clique: Greenhouse e Workable (oneclick) mais SmartRecruiters e Ashby (assist), que a extensão 1.8
+// também envia, percorrendo as páginas. Só as plataformas ligadas no feed (meta.auto).
+export function oneclickCount(meta) {
+  if (!meta?.oneclick) return 0;
+  const on = meta.auto ? ["smartrecruiters", "ashby"].some((a) => meta.auto[a] === true) : false;
+  return meta.oneclick + (on ? meta.assist || 0 : 0);
+}
+// "cerca de 1 em cada 3" / "cerca de 8 em cada 10", a partir dos números do dia (meta.json: count, oneclick, assist, auto).
 export function oneclickShare(meta) {
-  const n = meta?.count && meta?.oneclick ? Math.round(meta.count / meta.oneclick) : 0;
-  return !n ? "uma parte das" : n <= 1 ? "quase todas as" : `cerca de 1 em cada ${n}`;
+  const one = oneclickCount(meta);
+  if (!meta?.count || !one) return "uma parte das";
+  const r = one / meta.count;
+  if (r >= 0.95) return "quase todas as";
+  if (r >= 0.55) return `cerca de ${Math.round(r * 10)} em cada 10`;
+  return `cerca de 1 em cada ${Math.round(meta.count / one)}`;
 }
 
 // Feed parado (QA-19): "abertas em 23/12" no lugar de "hoje", e a data da última atualização no lugar de "toda manhã".
@@ -42,7 +53,7 @@ export function fillFeedNumbers(html, meta) {
   if (!meta?.count) return html;
   html = html.replace(/(<b data-feed-count>)[^<]*(<\/b>)/g, `$1${meta.count.toLocaleString("pt-BR")}$2`);
   if (meta.oneclick) {
-    html = html.replace(/(<b data-feed-oneclick>)[^<]*(<\/b>)/g, `$1${meta.oneclick.toLocaleString("pt-BR")}$2`);
+    html = html.replace(/(<b data-feed-oneclick>)[^<]*(<\/b>)/g, `$1${oneclickCount(meta).toLocaleString("pt-BR")}$2`);
     html = html.replace(/(<span data-feed-share>)[^<]*(<\/span>)/g, `$1${oneclickShare(meta)}$2`);
   }
   return html;
@@ -54,7 +65,7 @@ export function landingHtml({ firefoxAddonUrl = "", price = "a partir de €4,90
   const share = `<span data-feed-share>uma parte das</span>`;
   const cta = `<button class="btn primary lg" data-go="start">Começar grátis ${icon("arrow")}</button>`;
   const faq = [
-    ["Ele se candidata sozinho?", `Em parte das vagas, sim. Nas vagas com formulário Greenhouse ou Workable (hoje ${share} vagas do feed; em hotelaria e varejo são menos), a extensão do StampWise no Chrome do computador abre o formulário numa janela separada, preenche com o seu perfil e as suas respostas, anexa o CV e a carta daquela vaga e envia. As 3 primeiras você confere antes. “Enviada” só aparece com a página de confirmação da empresa. Captcha, código do seu e-mail ou pergunta nova: ele para e pergunta.${local ? "" : " Vagas que pedem o CV por e-mail podem ser enviadas pelo servidor."} Nas outras, ele prepara o CV e a carta e você envia pelo site da empresa.`],
+    ["Ele se candidata sozinho?", `Na maioria das vagas, sim. Nas vagas com formulário Greenhouse, Workable, SmartRecruiters ou Ashby (hoje ${share} vagas do feed, inclusive quase toda a hotelaria e o varejo), você toca em Enviar todas e a extensão do StampWise, no computador ou no Android, abre o formulário numa janela separada, preenche todas as páginas com o seu perfil e as suas respostas, anexa o CV e a carta daquela vaga e envia. As 3 primeiras você confere antes. “Enviada” só aparece com a página de confirmação da empresa. Captcha, código do seu e-mail ou pergunta nova: ele para e pergunta.${local ? "" : " Vagas que pedem o CV por e-mail podem ser enviadas pelo servidor."} Nas outras, ele prepara o CV e a carta e você envia pelo site da empresa.`],
     ["Funciona no celular?", firefoxAddonUrl ? "Sim. Busca, CVs e candidaturas funcionam em qualquer celular. O envio automático roda no computador (Chrome ou Edge) e no Android pelo Firefox, com a extensão do StampWise. No iPhone, você envia pelo site da empresa com as respostas prontas para copiar." : "Sim, para buscar vagas, preparar CVs e acompanhar as candidaturas. O envio automático roda no computador, porque depende da extensão do Chrome."],
     ["O StampWise é uma agência de emprego?", "Não. Ele não representa empresas, não seleciona ninguém e não promete entrevista. Ele prepara e envia as suas candidaturas, do jeito que você pedir, com os seus dados."],
     ["O StampWise inventa experiência no meu CV?", "Nunca. Ele escolhe, reorganiza e reescreve só o que você contou. Quando a vaga pede algo que você não tem, aparece como “faltando” para você decidir."],
@@ -98,7 +109,7 @@ export function landingHtml({ firefoxAddonUrl = "", price = "a partir de €4,90
 
   <section class="lp-sec turbo-sec" id="turbo">
     <div><span class="eyebrow">Envio automático</span><h2 class="lp-h2">Escolha as vagas. O StampWise envia.</h2>
-      <p class="lead">No computador, com a extensão do Chrome, o StampWise lê o formulário de cada vaga e separa as que ele consegue preencher inteiras com o seu perfil e as suas respostas. Hoje são <b data-feed-oneclick>centenas de</b> vagas, ${share} do feed. Em hotelaria e varejo são menos. As outras ficam separadas, com o motivo.</p>
+      <p class="lead">No computador, com a extensão do Chrome, o StampWise lê o formulário de cada vaga e separa as que ele consegue preencher inteiras com o seu perfil e as suas respostas. Hoje são <b data-feed-oneclick>centenas de</b> vagas, ${share} do feed, na aba “Vagas de 1 clique”. As outras (captcha, LinkedIn, Indeed, perguntas que só você responde) ficam separadas, com o motivo.</p>
       <ul class="ap-points">${["Um CV e uma carta feitos para cada vaga, nunca o mesmo para todas", "As 3 primeiras você confere antes de enviar", "“Enviada” só com a página de confirmação da empresa", "15 por dia por padrão (você escolhe de 5 a 30, no Modo Turbo) e no máximo 2 por empresa por mês", "Nunca no LinkedIn nem no Indeed"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul></div>
     <div class="ts-demo" aria-hidden="true">
       <div class="ts-head"><b>Fila do dia</b><span class="tag">Exemplo</span></div>

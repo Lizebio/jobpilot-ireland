@@ -1,11 +1,11 @@
-// SmartRecruiters "preenchida para você", de ponta a ponta, num Chrome de verdade com a extensão carregada.
-// Formulário simulado (test/fixtures/smartrecruiters/form.html, campos dentro de shadow DOM como no site); nada sai para a internet.
+// SmartRecruiters em 1 clique (extensão 1.8), de ponta a ponta, num Chrome de verdade com a extensão carregada.
+// Formulário simulado de 3 páginas (test/fixtures/smartrecruiters/form.html: dados → "Preliminary questions" → revisão, com
+// campos dentro de shadow DOM como no site; feedback real de 30/12, AECOM). Nada sai para a internet.
 // Uso: node test/e2e/smartrecruiters.mjs
-// Confere: a extensão abre o formulário, preenche pelo perfil, anexa o CV no último campo de arquivo,
-// não marca consentimento e NUNCA clica em enviar. Só a pessoa envia.
-// Formulário de várias páginas (feedback real, 30/12, AECOM): depois que a pessoa toca em Next, a página de perguntas
-// ("Preliminary questions") é preenchida sozinha pelo kit de respostas: sponsorship na lista com lupa, aviso prévio,
-// pretensão, servidor público e parentes. "Já trabalhou na empresa?" fica para a pessoa quando a fila não sabe a empresa.
+//  A. Envio sozinho (plataforma já conferida 3 vezes): preenche cada página com o perfil e o kit de respostas, toca em Next,
+//     clica em Submit e só conta como enviada com a página de "obrigado". Consentimento nunca é marcado.
+//  B. Uma das 3 primeiras: percorre as páginas sozinho e para no Submit; a pessoa clica e o envio é registrado.
+//  C. Pergunta que só a pessoa sabe ("já trabalhou aqui?" sem a empresa no kit): a vaga para e chama a pessoa, sem enviar.
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -32,18 +32,21 @@ const APP = `http://localhost:${app.address().port}/`;
 const P = SAMPLE_PROFILE;
 const name = P.personal?.name || P.name || "Mariana Costa";
 const answers = { ...VISA_DEFAULTS.stamp4, visa: "stamp4", notice: "1 month", salary_year: 30000, declarations: true };
-const kit = answerKit({ profile: { ...P, ireland: { visaStatus: "stamp4" } }, answers }); // o mesmo que o app manda (extProfile), sem a vaga
+const prof = { ...P, ireland: { visaStatus: "stamp4" } };
+const kit = answerKit({ profile: prof, answers }); // o que o app manda no perfil (sem a vaga)
+const jobKit = answerKit({ profile: prof, answers, job: { company: "Aramark", title: "Kitchen Porter" } }); // o que vai com cada vaga
 const extProfile = { name, email: "mariana@example.com", phone: "+353 85 123 4567", location: "Dublin 8, Ireland", visa: "stamp4", experience: P.experience, kit };
 const cv = Buffer.from(cvPdfBytes({ headline: "Kitchen Porter", summary: P.summary, skills: P.skills, experience: P.experience, education: P.education, languages: P.languages }, P)).toString("base64");
 const files = { cv, cvName: pdfName(name) };
-const posting = "https://jobs.smartrecruiters.com/Aramark/744000000000001-kitchen-porter";
-const item = { id: "sr1", key: queueKey({ url: posting }), url: srApplyUrl(posting), title: "Kitchen Porter", company: "Aramark", fills: [], files, assist: true };
+const mk = (id, n, extra = {}) => { const posting = `https://jobs.smartrecruiters.com/Aramark/74400000000000${n}-kitchen-porter`;
+  return { id, key: queueKey({ url: posting }), url: srApplyUrl(posting), title: "Kitchen Porter", company: "Aramark", fills: [], files, kit: jobKit, ...extra }; };
 
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(TMP, "chrome-")), {
   channel: "chromium", headless: true, viewport: { width: 1200, height: 900 }, proxy: { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1" },
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
 });
 const errs = [], outside = [], submits = [];
+const shadowTxt = (p) => p.evaluate(() => [...document.documentElement.children].map((x) => x.shadowRoot?.textContent || "").join(" "));
 try {
   await ctx.route((u) => !["localhost", "127.0.0.1"].includes(u.hostname), (r) => { outside.push(r.request().url()); r.abort(); });
   await ctx.route("https://jobs.smartrecruiters.com/**", (r) => {
@@ -54,78 +57,67 @@ try {
   const isExt = (w) => w.url().startsWith("chrome-extension://");
   const sw = ctx.serviceWorkers().find(isExt) || await ctx.waitForEvent("serviceworker", { predicate: isExt });
   await new Promise((r) => setTimeout(r, 2000));
-  // Envio automático ligado e plataforma já "conferida": mesmo assim o SmartRecruiters nunca vai sozinho.
-  await sw.evaluate((p) => chrome.storage.local.set({ profile: p, q: { gapMs: 0, rev: { smartrecruiters: 9 } } }), extProfile);
   const forms = []; ctx.on("page", (p) => { p.on("pageerror", (e) => errs.push("form: " + e.message)); forms.push(p); });
-
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => errs.push(e.message));
   await pg.goto(APP);
-  const hello = await pg.waitForFunction(() => document.documentElement.dataset.stampwiseExt, null, { timeout: 8000 }).then(() => true).catch(() => false);
-  ok(hello, "a ponte da extensão reconhece o app em localhost");
-  const sr = await pg.evaluate(() => new Promise((done) => {
-    window.addEventListener("message", (e) => { if (e.data?.source === "stampwise-ext" && e.data.type === "hello") done(!!e.data.sr); });
+  ok(await pg.waitForFunction(() => document.documentElement.dataset.stampwiseExt, null, { timeout: 8000 }).then(() => true).catch(() => false), "a ponte da extensão reconhece o app em localhost");
+  const hello = await pg.evaluate(() => new Promise((done) => {
+    window.addEventListener("message", (e) => { if (e.data?.source === "stampwise-ext" && e.data.type === "hello") done(e.data); });
     window.postMessage({ source: "stampwise-app", type: "ready" }, location.origin);
     setTimeout(() => done(null), 3000);
   }));
-  ok(sr === true, "a extensão 1.3 avisa o app que preenche o SmartRecruiters (sr: true)");
-  const reply = await pg.evaluate((items) => new Promise((done) => {
-    window.addEventListener("message", (e) => { if (e.data?.source === "stampwise-ext" && e.data.type === "q-reply" && e.data.rid === 9) done(e.data.reply); });
-    window.postMessage({ source: "stampwise-app", type: "q-add", rid: 9, items, cap: 10, auto: true }, location.origin);
-  }), [item]);
-  ok(reply?.added?.length === 1, `a fila aceita a vaga do SmartRecruiters (${JSON.stringify(reply?.refused || reply)})`);
+  ok(hello?.srSend === true, "a extensão 1.8 avisa o app que envia SmartRecruiters (srSend)");
+  let rid = 10;
+  const add = (items) => pg.evaluate(([items, rid]) => new Promise((done) => {
+    window.addEventListener("message", (e) => { if (e.data?.source === "stampwise-ext" && e.data.type === "q-reply" && e.data.rid === rid) done(e.data.reply); });
+    window.postMessage({ source: "stampwise-app", type: "q-add", rid, items, cap: 10, auto: true }, location.origin);
+  }), [items, rid++]);
+  const qItem = async (id) => (await sw.evaluate(async () => (await chrome.storage.local.get("q")).q)).items.find((x) => x.id === id);
+  const formOf = async (n) => { for (let i = 0; i < 150; i++) { const f = forms.find((x) => !x.isClosed() && x.url().includes(`74400000000000${n}`)); if (f) return f; await pg.waitForTimeout(200); } return null; };
+  const waitSt = async (id, sts, ms = 60000) => { const t0 = Date.now(); let it; while (Date.now() - t0 < ms) { it = await qItem(id); if (sts.includes(it?.st)) return it; await pg.waitForTimeout(400); } return it; };
 
-  let f1 = null;
-  for (let i = 0; i < 150 && !f1; i++) { f1 = forms.find((x) => !x.isClosed() && x.url().includes("744000000000001")); if (!f1) await pg.waitForTimeout(200); }
-  ok(!!f1 && /oga=true/.test(f1.url()), "a extensão abre o formulário (link ?oga=true)");
-  await f1.waitForFunction(() => /Preenchemos/.test([...document.documentElement.children].map((x) => x.shadowRoot?.textContent || "").join(" ")), null, { timeout: 30000 });
-  const got = await f1.evaluate(() => {
-    const ins = [...document.querySelectorAll("spl-input, spl-dropzone, spl-checkbox")].map((e) => e.shadowRoot.querySelector("input"));
-    const v = (n) => ins.find((i) => i.name === n);
-    return { first: v("firstName").value, last: v("lastName").value, email: v("email").value, phone: v("phoneNumber").value, city: v("location").value,
-      photo: v("photo").files.length, resume: v("resume").files[0]?.name, consent: v("consent").checked, banner: [...document.documentElement.children].map((x) => x.shadowRoot?.textContent || "").join(" ") };
-  });
-  ok(got.first === "Mariana" && got.last === "Costa" && got.email === "mariana@example.com", `preenche nome e e-mail dentro do shadow DOM (${got.first} ${got.last}, ${got.email})`);
-  ok(got.phone === "+353 85 123 4567" && got.city === "Dublin 8, Ireland", "preenche telefone e cidade");
-  ok(got.resume === files.cvName && got.photo === 0, "anexa o CV no último campo de arquivo (não no da foto)");
-  ok(!got.consent, "consentimento nunca vem marcado");
-  ok(/Confira/.test(got.banner) && /Next/.test(got.banner), `o aviso pede para conferir e tocar em Next (${got.banner.slice(0, 90)})`);
-  await f1.waitForTimeout(4000);
-  ok(submits.length === 0, "nada é enviado sozinho, mesmo com o envio automático ligado");
+  console.log("== A. Envio sozinho (SmartRecruiters já conferida 3 vezes)");
+  await sw.evaluate((p) => chrome.storage.local.set({ profile: p, q: { gapMs: 0, auto: true, rev: { smartrecruiters: 3 } } }), extProfile);
+  const rA = await add([mk("srA", 1)]);
+  ok(rA?.added?.length === 1, `a fila aceita a vaga (${JSON.stringify(rA?.refused || rA)})`);
+  const fA = await formOf(1);
+  ok(!!fA && /oga=true/.test(fA.url()), "a extensão abre o formulário (link ?oga=true)");
+  const itA = await waitSt("srA", ["sent", "needs_you", "unconfirmed"]);
+  ok(itA?.st === "sent" && /thank you/i.test(itA?.proof?.text || ""), `enviada e confirmada pela página de “obrigado” (${itA?.st}${itA?.why ? ": " + itA.why + " " + (itA.detail || "") : ""})`);
+  const sA = submits[0] || {};
+  ok(sA.first === "Mariana" && sA.email === "mariana@example.com" && sA.cv === files.cvName, `página 1: nome, e-mail e CV (${sA.first} ${sA.email} ${sA.cv})`);
+  ok(sA.visa === "No" && sA.notice === "1 month" && sA.salary === "€30,000 per year", `página 2: sponsorship=${sA.visa}, aviso=${sA.notice}, pretensão=${sA.salary}`);
+  ok(sA.prev === "No" && sA.gov === "No" && sA.rel === "No", `“já trabalhou na Aramark?”=${sA.prev} (pelo CV), governo=${sA.gov}, parentes=${sA.rel}`);
+  ok(sA.consent === "false" && sA.visaDet === "" && sA.extra === "0", "consentimento não marcado, “se precisa de visto” em branco, CV não repetido");
+  ok(submits.length === 1, "um envio só");
 
-  // Página 2: a pessoa toca em Next; as perguntas são respondidas sozinhas.
-  const btn = (p) => p.evaluate(() => document.querySelector("spl-button").shadowRoot.querySelector("button").click());
-  await btn(f1);
-  await f1.waitForFunction(() => location.pathname.endsWith("/screening") && document.querySelector("spl-autocomplete")?.dataset.v, null, { timeout: 20000 }).catch(() => {});
-  await f1.waitForTimeout(1500);
-  const q2 = await f1.evaluate(() => {
-    const g = (n) => [...document.querySelectorAll("spl-radio-group")].map((x) => x.shadowRoot.querySelector(`input[name="${n}"]:checked`)?.value).find(Boolean) || "";
-    const v = (n) => [...document.querySelectorAll("spl-input")].map((x) => x.shadowRoot.querySelector(`[name="${n}"]`)).find(Boolean)?.value || "";
-    const panel = [...document.documentElement.children].map((x) => x.shadowRoot?.textContent || "").join(" ");
-    return { prev: g("q_prev"), visa: document.querySelector("spl-autocomplete")?.dataset.v || "", visaDet: v("q_visa_det"), salary: v("q_salary"), notice: v("q_notice"), gov: g("q_gov"), rel: g("q_rel"), panel };
-  });
-  ok(q2.visa === "No", `sponsorship escolhido na lista com lupa: ${q2.visa || "vazio"}`);
-  ok(q2.notice === "1 month" && q2.salary === "€30,000 per year", `aviso prévio e pretensão das respostas prontas (${q2.notice} / ${q2.salary})`);
-  ok(q2.gov === "No" && q2.rel === "No", `servidor público e parentes: ${q2.gov}/${q2.rel}`);
-  ok(q2.prev === "", "“já trabalhou na Aramark?” fica para a pessoa (a fila não sabe)");
-  ok(q2.visaDet === "", "“se precisar de visto, conte qual” (opcional) fica em branco");
-  ok(/várias páginas/.test(q2.panel) && /pergunta/.test(q2.panel), `o painel mostra o que respondeu e explica as páginas (${q2.panel.replace(/\s+/g, " ").slice(0, 160)})`);
-  ok(submits.length === 0, "a página 2 também não envia");
-  await f1.evaluate(() => [...document.querySelectorAll("spl-radio-group")][0].shadowRoot.querySelector('input[value="No"]').click()); // a pessoa responde
-  await btn(f1);
-  await f1.waitForFunction(() => location.pathname.endsWith("/review"), null, { timeout: 5000 });
-  await f1.waitForTimeout(2000);
-  ok(submits.length === 0, "na revisão, nada é enviado sozinho");
-  const q = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
-  const it = q.items.find((x) => x.id === "sr1");
-  ok(it?.assist && it.st !== "sent" && !Object.keys(q.ledger || {}).length, `a fila não marca como enviada (${it?.st})`);
-  await f1.evaluate(() => document.querySelector("spl-button").shadowRoot.querySelector("button").click());
-  await f1.waitForTimeout(800);
-  ok(submits.length === 1 && submits[0].cv === files.cvName && submits[0].visa === "No" && submits[0].consent === "false", "quando a pessoa clica em Submit, o site recebe o CV e as respostas");
+  console.log("== B. Uma das 3 primeiras: a pessoa clica em Submit");
+  await sw.evaluate(async () => { const { q } = await chrome.storage.local.get("q"); q.rev = { smartrecruiters: 0 }; await chrome.storage.local.set({ q }); });
+  await add([mk("srB", 2)]);
+  const fB = await formOf(2);
+  await fB.waitForFunction(() => location.pathname.endsWith("/review"), null, { timeout: 40000 }).catch(() => {});
+  await fB.waitForTimeout(1500);
+  ok(/\/review$/.test(new URL(fB.url()).pathname), "percorre as páginas sozinho até a revisão");
+  ok(submits.length === 1, "e não clica em Submit sozinho");
+  ok(/clique em Submit/.test(await shadowTxt(fB)), "o aviso pede só o clique em Submit");
+  await fB.click("spl-button");
+  const itB = await waitSt("srB", ["sent", "unconfirmed", "needs_you"], 20000);
+  ok(itB?.st === "sent" && submits.length === 2 && submits[1].visa === "No", `quando a pessoa clica, envia e registra (${itB?.st})`);
+
+  console.log("== C. Pergunta que só a pessoa sabe");
+  await sw.evaluate(async () => { const { q } = await chrome.storage.local.get("q"); q.rev = { smartrecruiters: 5 }; await chrome.storage.local.set({ q }); });
+  const rC = await add([mk("srC", 3, { kit: null, company: "Sodexo" })]); // sem a empresa no kit: "já trabalhou na Aramark?" não dá para saber
+  ok(rC?.added?.length === 1, `a fila aceita (empresa diferente: no máximo 2 por empresa no mês) ${JSON.stringify(rC?.refused || "")}`);
+  const fC = await formOf(3);
+  const itC = await waitSt("srC", ["needs_you", "sent", "unconfirmed"]);
+  ok(itC?.st === "needs_you", `para e chama a pessoa (${itC?.st} ${itC?.why || ""} ${itC?.detail || ""})`);
+  ok(/Aramark/.test(itC?.detail || "") && /Falta você responder/.test(await shadowTxt(fC)), "diz qual pergunta falta, na fila e na página");
+  ok(submits.length === 2, "nada enviado");
 } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }
 ok(!outside.some((u) => /smartrecruiters/.test(u)), `nenhum site de vaga de verdade foi acessado${outside.length ? ": " + outside.slice(0, 3).join(" ") : ""}`);
 ok(!errs.length, `sem erros no navegador${errs.length ? ": " + errs.join(" · ") : ""}`);
 await ctx.close(); app.close();
 fs.rmSync(TMP, { recursive: true, force: true });
 if (fails) { console.log(`\n${fails} falha(s)`); process.exit(1); }
-console.log("\nSmartRecruiters (preenchida para você): tudo certo.");
+console.log("\nSmartRecruiters em 1 clique: tudo certo.");

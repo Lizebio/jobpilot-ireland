@@ -579,7 +579,7 @@ export function resolveSpec(spec, ctx = {}) {
 // Devolve { ok, why, needs: [chaves que faltam] }.
 // auto = index.auto do feed ({ greenhouse: true, workable: true }): chave de desligar por plataforma, sem nova versão do app.
 const ASSIST_ATS = ["smartrecruiters", "ashby"];
-export function laneOf(job, { answers = {}, ext = false, server = false, auto = null } = {}) {
+export function laneOf(job, { answers = {}, ext = false, server = false, auto = null, assistSend = [] } = {}) {
   if (job.apply_email && server) return { ok: true, lane: "email" };
   // Mesmas regras do Turbo (laneJob em public/app.js): vaga para quem é de fora fica de fora; Workable só com o feed ligando.
   if (job.mm) return { ok: false, why: "A vaga pede alguém de fora da Irlanda ou outro idioma" };
@@ -587,6 +587,9 @@ export function laneOf(job, { answers = {}, ext = false, server = false, auto = 
   // Não é "1 clique": ok fica false, para não entrar nas contas de envio automático.
   if (job.oc === "assist") {
     if (!ASSIST_ATS.includes(job.ats) || auto?.[job.ats] !== true) return { ok: false, why: "O formulário desta empresa ainda não foi analisado", needs: [] };
+    // Extensão 1.8+: SmartRecruiters e Ashby também saem em 1 clique. Sem a lista oficial de perguntas, a extensão responde
+    // na página com o kit de respostas e percorre as páginas; o que só a pessoa sabe faz a vaga parar e chamar a pessoa.
+    if (assistSend.includes(job.ats)) return ext ? { ok: true, lane: "form", via: "assist_send" } : { ok: false, why: "Instale a extensão do StampWise para enviar sozinho", needs: [] };
     return { ok: false, lane: "assist", why: ext ? "Preenchida para você: você confere e clica em Enviar" : "Instale a extensão do StampWise: ela preenche e você clica em Enviar", needs: [] };
   }
   if (job.oc === "form" && auto && job.ats && auto[job.ats] === false) return { ok: false, why: "O envio automático nesta plataforma está pausado. Use “Abrir e preencher”.", needs: [] };

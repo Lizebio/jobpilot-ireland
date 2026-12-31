@@ -170,7 +170,7 @@ export function viewFavorito() {
       ${x === "copy" ? `<button class="btn primary" data-bmcopy>${icon("copy")} Copiar código do favorito</button>` : ""}
       ${x === "test" ? `<button class="btn primary" data-bmtest>${icon("external")} Abrir formulário de treino</button>
         <p class="callout ok mt-10" id="bm-test-ok" ${bmReady() ? "" : "hidden"}>${icon("check")}<span><b>Funcionou!</b> O favorito está pronto. Agora é só usar em cada vaga.</span></p>` : ""}</li>`).join("")}</ol>`;
-  layout("help", `<div class="pagehead"><div><span class="eyebrow">Grátis · 1 minuto</span><h1 class="mt-6">Preencher formulários sem digitar</h1>
+  layout("help", `<div class="pagehead"><div><span class="eyebrow">Grátis · 1 minuto</span><h1 class="mt-6">Favorito: preencher num toque</h1>
     <p class="sub">Um favorito do navegador que preenche o formulário da vaga com o seu perfil, as suas respostas, o CV e a carta. Sem instalar nada. Você confere e clica em Enviar. Formulário de várias páginas (SmartRecruiters, Workday): cada página é preenchida quando você toca em Next.</p></div></div>
   ${EXT.on ? `<p class="callout ok">${icon("check")}<span>A extensão do StampWise já está neste navegador: ela faz isso e ainda envia sozinha pela fila. O favorito é para o celular e para outros navegadores.</span></p>` : ""}
   <div class="seg seg-wide" role="tablist" aria-label="Aparelho">${tabs.map((k) => `<button role="tab" data-bmdev="${k}" aria-selected="${k === dev}">${icon(STEPS[k].icon)} ${k === "pc" ? "Computador" : k === "android" ? "Android" : "iPhone"}</button>`).join("")}</div>

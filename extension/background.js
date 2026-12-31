@@ -197,7 +197,7 @@ async function onRunner(m, tab) {
     if (!mode) return { mode: null };
     const it = s.items.find((x) => x.id === id);
     const files = mode === "fill" ? (await chrome.storage.local.get(fileKey(id)))[fileKey(id)] : null;
-    return { mode, item: { id, fills: it.fills, title: it.title }, files };
+    return { mode, item: { id, fills: it.fills, title: it.title, kit: it.kit || null }, files };
   }
   const r = await withQ((s) => {
     const it = s.items.find((x) => x.id === id);

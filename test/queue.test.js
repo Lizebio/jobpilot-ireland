@@ -150,7 +150,7 @@ test("formulário longo: 'ainda preenchendo' estende o prazo, até 6 min", () =>
   Q.tick(s, T0 + Q.OPEN_MAX + 1); assert.equal(it.st, "needs_you");
 });
 
-test("plataforma nova começa conferida pela pessoa; SmartRecruiters sempre a pessoa clica em Enviar", () => {
+test("plataforma nova começa conferida pela pessoa; SmartRecruiters (1.8) também: 3 conferidas, depois sozinho", () => {
   const s = Q.init({ reviewed: 5, auto: true, gapMs: 0 });
   Q.add(s, [...co(1, "A", 1, "workable"), ...co(1, "B", 2), ...co(1, "C", 3, "sr")], { now: T0 });
   const w = Q.next(s, T0); assert.equal(w.ats, "workable"); assert.equal(w.mode, "review", "Workable: 0 conferidas");
@@ -159,8 +159,11 @@ test("plataforma nova começa conferida pela pessoa; SmartRecruiters sempre a pe
   assert.equal(s.rev.workable, 1); assert.equal(s.reviewed, 5);
   const g = Q.next(s, T0 + 1); assert.equal(g.ats, "greenhouse"); assert.equal(g.mode, "auto");
   Q.report(s, g.id, { ev: "filled", missing: [] }, T0 + 1); Q.report(s, g.id, { ev: "submitting" }, T0 + 1); Q.report(s, g.id, { ev: "sent", proof: {} }, T0 + 1);
-  const sr = Q.next(s, T0 + 2); assert.equal(sr.ats, "smartrecruiters"); assert.ok(sr.assist); assert.equal(sr.mode, "review");
-  Q.report(s, sr.id, { ev: "filled", missing: [] }, T0 + 2); assert.ok(sr.rel, "SmartRecruiters não segura a fila");
-  const s2 = Q.init({ reviewed: 0, rev: { smartrecruiters: 50 }, auto: true }); Q.add(s2, co(1, "C", 1, "sr"), { now: T0 });
-  assert.equal(Q.next(s2, T0).mode, "review", "nunca automático");
+  const sr = Q.next(s, T0 + 2); assert.equal(sr.ats, "smartrecruiters"); assert.ok(!sr.assist); assert.equal(sr.mode, "review", "SmartRecruiters: 0 conferidas");
+  Q.report(s, sr.id, { ev: "filled", missing: [] }, T0 + 2); Q.report(s, sr.id, { ev: "submitting" }, T0 + 2); Q.report(s, sr.id, { ev: "sent", proof: {} }, T0 + 2);
+  assert.equal(s.rev.smartrecruiters, 1);
+  const s2 = Q.init({ reviewed: 0, rev: { smartrecruiters: 3 }, auto: true }); Q.add(s2, co(1, "C", 1, "sr"), { now: T0 });
+  assert.equal(Q.next(s2, T0).mode, "auto", "depois de 3 conferidas, envia sozinho");
+  const s3 = Q.init({ reviewed: 0, rev: { smartrecruiters: 50 }, auto: true }); Q.add(s3, co(1, "C", 1, "sr").map((x) => ({ ...x, assist: true })), { now: T0 });
+  assert.equal(Q.next(s3, T0).mode, "review", "item marcado assist (extensão antiga no app) nunca vai sozinho");
 });

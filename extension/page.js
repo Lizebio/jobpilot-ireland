@@ -158,7 +158,7 @@
   // O kit vem do app (respostas prontas + perfil). A mesma regra das vagas com lista oficial (SWOC.kitAnswer, de
   // src/oneclick.js): visto, sponsorship, aviso prévio, pretensão, "já trabalhou aqui?". Consentimento, diversidade e texto
   // livre ficam sempre para a pessoa.
-  const kitOf = () => (globalThis.SWOC?.kitAnswer && (state.pending?.kit || state.profile?.kit)) || null;
+  const kitOf = () => (globalThis.SWOC?.kitAnswer && (globalThis.__swKit || state.pending?.kit || state.profile?.kit)) || null;
   const OTHER_LIST = ".iti__country-list"; // lista de países do telefone (Greenhouse): nunca é a lista da pergunta
   const SKIP_TXT = (n) => n.nodeType === 1 && (/^(STYLE|SCRIPT|NOSCRIPT|SVG|SELECT|OPTION|TEXTAREA)$/i.test(n.tagName) || n === host
     || n.getAttribute?.("role") === "option" || n.getAttribute?.("role") === "listbox"
@@ -289,7 +289,8 @@
       if (!rule || rule[0] === "skip" || rule[2] == null || rule[2] === "" || (["sponsor", "authorized"].includes(rule[0]) && !isList(el) && el.tagName === "INPUT" && el.type !== "radio" && comboish(el))) {
         if (kitFill(el, done, seenRadio)) continue;
         const empty = el.type === "radio" ? !rootOf(el).querySelector(`input[type=radio][name="${CSS.escape(el.name || "x")}"]:checked`) : !el.value;
-        if (required(el) && empty) { mark(el, false); attention.push(d.split("|")[0].trim().slice(0, 60)); }
+        // O nome da pergunta (não o rótulo da opção "Yes" do rádio), para a pessoa saber o que falta.
+        if (required(el) && empty) { mark(el, false); attention.push((questionFor(el).q || d.split("|")[0].trim()).slice(0, 80)); }
         continue;
       }
       const [key, , val] = rule;
@@ -410,7 +411,7 @@
   // Formulários de várias etapas (Workday, Ashby…) e páginas que mudam sem recarregar (LinkedIn).
   let t = null;
   new MutationObserver(async () => {
-    if (await globalThis.__swRunner && !globalThis.__swAssist) return;
+    if (globalThis.__swWalking || (await globalThis.__swRunner && !globalThis.__swAssist)) return; // o runner está percorrendo as páginas
     clearTimeout(t);
     t = setTimeout(() => {
       const moved = location.href !== state.lastUrl;
@@ -430,6 +431,6 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   // Quem chama pelo código (runner) espera também as listas de sugestão terminarem.
-  globalThis.__swPage = { fill: async () => { state.dismissed = false; await load(); if (!state.profile) return render(), { error: "noprofile" }; const r = fill(); await Promise.allSettled(state.tasks || []); return r; }, extract: () => SW.extractJob() };
+  globalThis.__swPage = { step: () => { state.step++; state.report = null; state.lastUrl = location.href; }, fill: async () => { state.dismissed = false; await load(); if (!state.profile) return render(), { error: "noprofile" }; const r = fill(); await Promise.allSettled(state.tasks || []); return r; }, extract: () => SW.extractJob() };
   start();
 })();

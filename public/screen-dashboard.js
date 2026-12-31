@@ -59,8 +59,8 @@ async function viewDashboard() {
     : { k: "1 passo seu", t: "Seu CV precisa de um ajuste", d: "Há pontos em português no perfil, e o CV sai em inglês. Fizemos um rascunho em inglês: confira e aceite.", a: `<a class="btn gold lg" href="#/pipeline/${b.id}">Ajustar o CV ${icon("arrow")}</a>` }; }
   else if (!s.applied) next = MOBILE
     ? { k: "Próximo passo", t: "Prepare seu primeiro CV sob medida", d: "Escolha uma vaga e o StampWise monta o CV e a carta em inglês, feitos para ela.", a: `<a class="btn gold lg" href="#/search">${icon("search")} Ver vagas ${icon("arrow")}</a>` }
-    : { k: "Próximo passo", t: "Envie as candidaturas que saem sozinhas", d: "Em parte das vagas (formulário Greenhouse ou Workable) o StampWise preenche e envia por você, com um CV feito para cada uma. O Modo Turbo separa essas vagas.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Abrir o Modo Turbo ${icon("arrow")}</a>` };
-  else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana.` : "Prepare candidaturas para as melhores vagas", d: "Escolha as vagas de melhor encaixe e prepare as candidaturas.", a: `<a class="btn gold lg" href="#/turbo">${icon("bolt")} Rodada Turbo ${icon("arrow")}</a>` };
+    : { k: "Próximo passo", t: "Envie as candidaturas que saem sozinhas", d: "Na maioria das vagas (formulários Greenhouse, Workable, SmartRecruiters e Ashby) o StampWise preenche todas as páginas e envia por você, com um CV feito para cada uma. A aba Vagas de 1 clique já traz essas vagas marcadas.", a: `<a class="btn gold lg" href="#/umclique">${icon("bolt")} Ver as vagas de 1 clique ${icon("arrow")}</a>` };
+  else next = { k: "Mantenha o ritmo", t: s.appliedThisWeek ? `${s.appliedThisWeek} enviada${s.appliedThisWeek > 1 ? "s" : ""} esta semana.` : "Prepare candidaturas para as melhores vagas", d: "Saem vagas novas todo dia. As de 1 clique já vêm marcadas: um toque e o StampWise envia.", a: `<a class="btn gold lg" href="#/umclique">${icon("bolt")} Vagas de 1 clique ${icon("arrow")}</a>` };
 
   const weeks = [];
   for (let i = 7; i >= 0; i--) {
@@ -90,7 +90,7 @@ async function viewDashboard() {
       <a class="ts${due.length ? "" : " zero"}" href="${due.length ? `#/pipeline/${due[0].id}` : "#/pipeline"}"><b>${due.length}</b><span>sem resposta</span></a></nav>` : ""}
     <div class="dash-main">
       <div class="card hero next"><div><span class="eyebrow">${next.k}</span><h2>${next.t}</h2><p class="sub">${next.d}</p></div><div>${next.a}</div></div>
-      ${EXT.on || localStorage.getItem("sw-bm-ok") === "1" ? "" : `<a class="card flat guia-tip setup-tip" href="#/favorito">${icon("bolt")}<span><b>Preencha formulários sem digitar</b><small>Grátis e sem instalar nada, no ${MOBILE ? "celular" : "computador"}. Leva 1 minuto para ativar.</small></span>${icon("arrow")}</a>`}
+      ${EXT.on || localStorage.getItem("sw-bm-ok") === "1" ? "" : `<a class="card flat guia-tip setup-tip" href="#/favorito">${icon("bolt")}<span><b>Favorito: preencha num toque</b><small>Grátis e sem instalar nada, no ${MOBILE ? "celular" : "computador"}. Leva 1 minuto para ativar.</small></span>${icon("arrow")}</a>`}
       ${tip ? `<a class="card flat guia-tip" href="#/guia">${icon("globe")}<span><b>${esc(tip.t)}</b><small>${esc(tip.d)}</small></span>${icon("arrow")}</a>` : ""}
       ${st.score >= 40 ? `<section class="hj" id="hoje" aria-labelledby="hj-h"><div class="hj-head"><h3 id="hj-h">Para você hoje</h3><a href="#/search">Buscar vagas</a></div>
         <div id="hoje-box" aria-busy="true">${skelCards(3)}</div></section>` : ""}

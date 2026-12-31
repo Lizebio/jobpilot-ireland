@@ -9,7 +9,8 @@
 //  - O limite diário conta pelo dia do relógio da pessoa (não o dia UTC).
 //  - Ordem: encaixe × frescor (vaga nova e com bom encaixe primeiro); empate = ordem de chegada.
 //  - Falha técnica antes de qualquer clique em Enviar (não abriu, não carregou): 1 nova tentativa sozinha, 1 h depois.
-//  - Ashby e SmartRecruiters: só preenche; quem clica em Enviar é sempre a pessoa.
+//  - Ashby e SmartRecruiters (1.8): enviam como Greenhouse e Workable. As 3 primeiras de cada plataforma a pessoa confere;
+//    o que só ela sabe para a vaga e chama a pessoa. Item marcado assist (app com extensão antiga) só preenche.
 (() => {
   const Q = {};
   Q.CAP_DEFAULT = 15;
@@ -22,7 +23,7 @@
   Q.REVIEW_OPEN_MAX = 3; // formulários abertos esperando a pessoa ao mesmo tempo (os outros seguem a fila)
   Q.RETRY_MS = 60 * 60e3; // falha técnica: tenta de novo 1 vez, 1 h depois
   Q.TECH = ["open", "timeout", "no_form", "script"]; // falhas do caminho (nada a ver com respostas da pessoa)
-  Q.ASSIST = ["smartrecruiters", "ashby"]; // plataformas em que a extensão só preenche
+  Q.ASSIST = []; // plataformas em que a extensão só preenche (desde a 1.8, nenhuma: SmartRecruiters e Ashby também enviam)
   const DONE = ["sent", "skipped", "removed"];
   const WAIT_USER = ["needs_you", "needs_code", "unconfirmed"];
   Q.DONE = DONE; Q.WAIT_USER = WAIT_USER;
@@ -72,7 +73,7 @@
       if (co && Q.companyCount(s, co, now) >= Q.CO_MAX) { if (old) s.items.push(old); refused.push({ id: x.id, why: "company_limit" }); continue; }
       const ats = x.ats || atsOf(x.url);
       s.items.push({ id: x.id, key: x.key, url: x.url, title: x.title || "", company: x.company || "", ats, assist: Q.ASSIST.includes(ats) || !!x.assist,
-        fills: x.fills || [], hasFiles: !!x.hasFiles, st: "queued", at: now, tries: 0,
+        fills: x.fills || [], hasFiles: !!x.hasFiles, st: "queued", at: now, tries: 0, ...(x.kit && typeof x.kit === "object" ? { kit: x.kit } : {}),
         ...(Number.isFinite(x.score) ? { score: x.score } : {}), ...(x.posted ? { posted: String(x.posted).slice(0, 30) } : {}) });
       added.push(x.id);
     }

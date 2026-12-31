@@ -39,7 +39,7 @@
     hide();
     give(data);
     // O código do favorito fica salvo no navegador: quando o StampWise tem uma versão nova, avisa como trocar.
-    if (data.bmv && data.bmv !== VER) setTimeout(() => note("tem uma versão nova do favorito, que preenche mais coisas. No StampWise, abra Ajuda › “Preencher formulários sem digitar” e salve o favorito de novo (1 minuto).", null, true), 2500);
+    if (data.bmv && data.bmv !== VER) setTimeout(() => note("tem uma versão nova do favorito, que preenche mais coisas. No StampWise, abra Ajuda › “Favorito: preencher num toque” e salve o favorito de novo (1 minuto).", null, true), 2500);
   });
   function ask(popup = false) {
     if (!popup && window.opener && window.opener !== window) {
@@ -66,7 +66,11 @@
       async sendMessage(m) {
         if (m?.type === "runner-hello") {
           const d = await got;
-          return d.item?.fills?.length ? { mode: "fill", item: { ...d.item, review: true }, files: d.files } : { mode: null };
+          // Com respostas da vaga (Greenhouse, Workable) ou num formulário de várias páginas (SmartRecruiters): o preenchedor da
+          // fila cuida, sempre no modo conferir (quem clica em Submit é a pessoa). Sem isso, o preenchimento pelo perfil.
+          const multi = location.hostname === "jobs.smartrecruiters.com";
+          const it = d.item?.fills?.length ? d.item : multi ? { ...(d.item || {}), id: d.item?.id || "favorito", fills: [], title: d.pending?.title || "" } : null;
+          return it ? { mode: "fill", item: { ...it, kit: d.pending?.kit || it.kit || null, review: true }, files: d.files || d.pending || null } : { mode: null };
         }
         if (m?.type === "runner") {
           if (m.ev === "filled") return { go: "review", rel: true };

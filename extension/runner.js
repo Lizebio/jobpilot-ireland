@@ -283,7 +283,7 @@
   // O quadro do Turnstile aparece enquanto ele se resolve sozinho: só conta como desafio na hora de enviar, depois de esperar o token.
   const isCf = (f) => /challenges\.cloudflare|cloudflare/i.test(f.src + " " + f.title) || f.closest(".cf-turnstile, [class*=turnstile]");
   function challenge({ cf = false } = {}) {
-    const frames = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='challenges.cloudflare'], iframe[title*='captcha' i], iframe[title*='challenge' i]")]
+    const frames = [...document.querySelectorAll("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='challenges.cloudflare'], iframe[src*='captcha-delivery'], iframe[title*='captcha' i], iframe[title*='challenge' i]")]
       .filter((f) => !/size=invisible/.test(f.src) && !f.closest(".grecaptcha-badge") && (cf ? !turnstileToken() : !isCf(f)));
     return frames.some(shown) || [...document.querySelectorAll(".g-recaptcha:not([data-size=invisible]), .h-captcha:not([data-size=invisible]), #captcha")].some(shown);
   }
@@ -295,8 +295,8 @@
   const THANKS = /thank you for (applying|your application|your interest)|thanks for applying|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|successfully submitted/i;
   function outcome() {
     if (codeInputs().length || /security code|verification code/i.test(document.body.innerText.slice(0, 20000)) && document.querySelector("input[maxlength='1'], #security_code")) return { ev: "code" };
-    const text = document.body.innerText || "";
-    const formGone = !document.querySelector("#application-form, #application_form") && !submitBtn();
+    const text = SITE === "sr" ? deepText() : document.body.innerText || "";
+    const formGone = SITE === "sr" ? !srBtn(SR_FINAL) && !srBtn(SR_NEXT) : !document.querySelector("#application-form, #application_form") && !submitBtn();
     if ((/\/confirmation/.test(location.pathname) || THANKS.test(text)) && (formGone || /\/confirmation/.test(location.pathname))) {
       const m = text.match(THANKS);
       return { ev: "sent", proof: { url: location.href, text: m ? text.slice(Math.max(0, m.index - 60), m.index + 140).replace(/\s+/g, " ").trim() : "", at: Date.now() } };
@@ -409,6 +409,7 @@
       return send(res || { ev: "error", why: "no_proof" });
     }
     if (mode === "code") { waitCode(); return; }
+    if (item?.kit) globalThis.__swKit = item.kit; // respostas desta vaga (sabe a empresa: "já trabalhou aqui?")
     await send({ ev: "filling" });
     lastBeat = Date.now();
     const hb = setInterval(beat, 10000);
@@ -422,6 +423,87 @@
     for (const el of root.querySelectorAll("*")) if (el.shadowRoot) deepAll(sel, el.shadowRoot, out);
     return out;
   };
+  // ---------- SmartRecruiters: várias páginas (dados → perguntas → revisão) ----------
+  // Preenche cada página (page.js + kit de respostas) e toca em Next sozinho. Para quando falta uma resposta que só a
+  // pessoa tem, quando aparece um captcha (a pessoa resolve; nunca mexemos) ou quando o site não aceita a página.
+  // Na última página: no modo automático clica em Submit e só conta como enviada com a página de "obrigado";
+  // nas primeiras de cada plataforma (e no favorito), deixa o Submit para a pessoa.
+  const SR_NEXT = /^(next|next step|continue|save (and|&) continue|proceed|seguinte|pr[oó]ximo|continuar|avan[cç]ar)$/i;
+  const SR_FINAL = /^(submit|submit (my |your )?application|apply|apply now|send( (my |your )?application)?|finish|enviar|candidatar)$/i;
+  const deepText = () => { const out = []; const go = (n) => { if (n.nodeType === 3) out.push(n.nodeValue); else if (n.nodeType === 1 && /^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.tagName)) return; else { if (n.shadowRoot) go(n.shadowRoot); for (const c of n.childNodes || []) go(c); } }; go(document.body); return out.join(" ").replace(/\s+/g, " "); };
+  const shownDeep = (el) => { if (!el.getClientRects().length) return false; for (let n = el; n && n.nodeType === 1; n = n.parentElement || n.getRootNode?.().host) { const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return false; } return true; };
+  const srBtn = (re) => deepAll("button, [role=button], input[type=submit]").find((b) => shownDeep(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && re.test(String(b.textContent || b.value || "").replace(/\s+/g, " ").trim()));
+  const pageSig = () => `${location.pathname}|${deepAll("input, select, textarea").filter(shownDeep).map((e) => e.name || e.id).join(",")}`;
+  const srErrors = () => deepAll("[role=alert], [class*=error], [aria-invalid=true]").filter((e) => shownDeep(e) && (e.getAttribute("aria-invalid") === "true" || e.textContent.trim())).map((e) => e.textContent.trim() || e.name || "").filter(Boolean);
+  async function srConsent() {
+    // Caixa obrigatória de privacidade: só marca se a pessoa ligou isso nas respostas prontas (como no Greenhouse).
+    const K = (await chrome.storage.local.get(["profile"])).profile?.kit;
+    for (const c of deepAll("input[type=checkbox]")) {
+      if (c.checked || !(c.required || c.getAttribute("aria-required") === "true")) continue;
+      const t = String(c.closest("label")?.textContent || c.getRootNode()?.host?.textContent || c.getAttribute("aria-label") || "");
+      if (K?.A?.consent_privacy === true && /privacy|personal data|data protection|gdpr|consent|processing/i.test(t) && !/marketing|newsletter|future (jobs|opportunit)|talent (pool|community)/i.test(t)) c.click();
+    }
+  }
+  async function srWalk(go) {
+    for (let page = 1; page <= 8; page++) {
+      const fin = srBtn(SR_FINAL);
+      if (fin) return { fin };
+      const nxt = srBtn(SR_NEXT);
+      if (!nxt) return { stop: "no_form" };
+      const before = pageSig();
+      nxt.click();
+      const moved = await waitFor(() => pageSig() !== before || srBtn(SR_FINAL), 15000, 300);
+      if (!moved) return { stop: challenge() ? "captcha" : "validation", detail: srErrors().slice(0, 3).join(" | ").slice(0, 300) };
+      await sleep(900); beat();
+      globalThis.__swPage?.step?.();
+      if (challenge()) return { stop: "captcha" };
+      const rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null);
+      await srConsent();
+      if (rep?.attention?.length) return { stop: "missing", missing: rep.attention };
+      if (go === "review" && srBtn(SR_FINAL)) return { fin: srBtn(SR_FINAL) };
+    }
+    return { stop: "no_form" };
+  }
+  async function srFinish(item, res, missing) {
+    const go = res?.go === "submit" ? "submit" : "review";
+    globalThis.__swWalking = true;
+    let w;
+    try { w = missing.length ? { stop: "missing", missing } : await srWalk(go); } finally { globalThis.__swWalking = false; }
+    if (w.stop) {
+      const msg = w.stop === "missing" ? `Falta você responder: ${w.missing.slice(0, 3).join("; ")}. Responda aqui e toque em Next; depois clique em Submit.`
+        : w.stop === "captcha" ? "O site pediu uma verificação de segurança. Resolva aqui e continue: as próximas páginas já estão com as suas respostas."
+          : w.stop === "validation" ? "O site não aceitou esta página. Confira o que está em vermelho e toque em Next." : "Confira esta página e continue no site.";
+      banner(msg);
+      watchSrSubmit();
+      if (go === "submit") send({ ev: "error", why: w.stop === "missing" ? "form_changed" : w.stop, detail: (w.missing || []).join(" | ") || w.detail || "" }).catch(() => {});
+      return;
+    }
+    if (go !== "submit") {
+      banner("Preenchemos todas as páginas. Confira o resumo e clique em Submit: o StampWise registra o envio sozinho.");
+      w.fin.scrollIntoView?.({ block: "center" });
+      watchSrSubmit();
+      return;
+    }
+    await sleep(700 + Math.random() * 900);
+    if (challenge()) { banner("O site pediu uma verificação de segurança. Resolva aqui e clique em Submit."); watchSrSubmit(); return send({ ev: "error", why: "captcha" }); }
+    const ok = await send({ ev: "submitting" });
+    if (!ok?.ok) return;
+    w.fin.click();
+    await watch(60000);
+  }
+  // Clique da pessoa no Submit (dentro de shadow DOM: o alvo do evento é o componente, então olha o caminho todo).
+  let srWatching = false;
+  const res0Missing = (m) => m.slice(0, 8);
+  function watchSrSubmit() {
+    if (srWatching) return; srWatching = true;
+    document.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      const b = e.composedPath().find((n) => n.nodeType === 1 && /^(BUTTON|INPUT)$/.test(n.tagName));
+      if (!b || !SR_FINAL.test(String(b.textContent || b.value || "").replace(/\s+/g, " ").trim())) return;
+      send({ ev: "submitting", byUser: true }).then(() => watch(60000)).catch(() => {});
+    }, true);
+  }
+
   async function fillAndGo(item, files) {
     // SmartRecruiters monta o formulário com componentes (shadow DOM aberto): procura dentro deles também.
     const ready = await waitFor(() => (SITE === "sr" ? deepAll(FIRST).length : document.querySelector(FIRST) && submitBtn()), 25000, 300);
@@ -429,7 +511,7 @@
     // Captcha na página: na fila automática, a pessoa resolve. Quando é a pessoa que envia (Abrir e preencher, favorito),
     // preenche tudo do mesmo jeito e o captcha fica para ela no fim, como sempre.
     if (challenge() && !item?.review) return send({ ev: "error", why: "captcha" });
-    let done = [], bad = [];
+    let done = [], bad = [], srMissing = [];
     if (SITE === "ab" && item.fills?.length) ({ done, bad } = await fillAll(item, files)); // Ashby com respostas prontas (n = path do campo na API)
     else if (SITE === "ab") {
       // Ashby (modo preenchida para você): preenche pelo perfil e anexa o CV no campo "Resume", nunca no "Autofill from resume"
@@ -443,10 +525,11 @@
       if (cvIn && files?.cv && !cvIn.files?.length && await attach(cvIn, files.cv, files.cvName)) done.push("CV");
     } else if (SITE === "sr") {
       // SmartRecruiters: sem a lista oficial de perguntas. Preenche pelo perfil e pelo kit de respostas (o mesmo do botão
-      // "Preencher"); o formulário tem várias páginas e o page.js preenche cada uma quando a pessoa toca em Next.
+      // "Preencher") e percorre as páginas sozinho (srFinish).
       globalThis.__swAssist = true;
       const rep = await Promise.resolve(globalThis.__swPage?.fill?.()).catch(() => null);
       done = rep?.done || [];
+      srMissing = rep?.attention || [];
       // Dois campos de arquivo (foto/carta e CV): o CV vai no último, como no site. Se o perfil já anexou, não repete.
       const fileIns = deepAll("input[type=file]"), cvIn = fileIns.at(-1);
       if (cvIn && files?.cv && !fileIns.some((i) => i.files?.length) && await attach(cvIn, files.cv, files.cvName)) done.push("CV");
@@ -454,6 +537,12 @@
     await sleep(500);
     const empty = SITE === "sr" ? [] : emptyRequired();
     const missing = [...new Set([...bad, ...empty])];
+    if (SITE === "sr") {
+      await srConsent();
+      // Falta da página 1 vai junto: a fila automática para e chama a pessoa; no modo conferir, ela responde aqui.
+      const res = await send({ ev: "filled", missing: res0Missing(srMissing), sig: signature(), answers: done.length });
+      return srFinish(item, res, srMissing);
+    }
     const res = await send({ ev: "filled", missing, sig: signature(), answers: done.length });
     watchUserSubmit();
     const btn = SITE === "gh" ? "Submit" : SITE === "wk" ? "Submit application" : SITE === "ab" ? "Submit Application" : "Enviar";
@@ -466,7 +555,8 @@
       submitBtn()?.scrollIntoView({ block: "center" });
       return;
     }
-    if (res?.go !== "submit" || SITE === "sr" || SITE === "ab") { if (missing.length) banner(`Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn}.`); return; }
+    // Ashby também envia (1.8): mesmo caminho do Greenhouse, com o que ficou vazio parando a vaga para a pessoa.
+    if (res?.go !== "submit" || item?.assist) { if (missing.length) banner(`Falta: ${missing.slice(0, 3).join("; ")}. Complete e clique em ${btn}.`); return; }
     await sleep(800 + Math.random() * 1200);
     if (emptyRequired().length) return send({ ev: "error", why: "form_changed", detail: emptyRequired().join(" | ") });
     // Turnstile: espera o token que ele entrega sozinho. Sem token, a pessoa resolve (nunca mexemos no desafio).

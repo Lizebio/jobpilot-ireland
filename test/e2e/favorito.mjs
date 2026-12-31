@@ -5,8 +5,8 @@
 //     preenche tudo com as respostas da vaga (cidade da lista, perguntas, CV e carta) e não envia sozinho.
 //  C. Página aberta sem o StampWise: o favorito abre a janelinha, a pessoa confirma a vaga e o formulário é preenchido.
 //  D. Celular (iPhone e Android): o passo a passo abre no aparelho certo e copia o código.
-//  F. Formulário de várias páginas (SmartRecruiters, feedback real de 30/12 na AECOM): o favorito preenche a página 1 e,
-//     quando a pessoa toca em Next, responde sozinho as perguntas da página 2 (sponsorship, aviso prévio, já trabalhou aqui?).
+//  F. Formulário de várias páginas (SmartRecruiters, feedback real de 30/12 na AECOM): um toque no favorito preenche a página 1,
+//     toca em Next sozinho, responde a página 2 (sponsorship, aviso prévio, já trabalhou aqui?) e para no Submit da revisão.
 // Uso: node test/e2e/favorito.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -133,21 +133,17 @@ try {
   const [sr] = await Promise.all([pg.waitForEvent("popup"), pg.click("#bmfill")]);
   await sr.waitForURL(/jobs\.smartrecruiters\.com/, { timeout: 15000 }); await sr.waitForSelector("spl-input");
   await sr.evaluate(await bmCode(pg));
-  await sr.waitForFunction(() => [...document.querySelectorAll("spl-dropzone")].some((x) => x.shadowRoot.querySelector("[name=resume]")?.files.length), null, { timeout: 30000 }).catch(() => {});
-  const a1 = await srState(sr);
-  R.check(a1.first === "Mariana" && /\.pdf$/.test(a1.cv), `página 1: nome e CV (${a1.first} / ${a1.cv})`, "páginas");
+  // Um toque no favorito: preenche a página 1, toca em Next sozinho, responde a página 2 e para na revisão.
+  await sr.waitForFunction(() => location.pathname.endsWith("/review"), null, { timeout: 40000 }).catch(() => {});
   await sr.waitForTimeout(1200);
-  await srNext(sr); // a pessoa confere e toca em Next
-  await sr.waitForFunction(() => document.querySelector("spl-autocomplete")?.dataset.v, null, { timeout: 20000 }).catch(() => {});
-  await sr.waitForTimeout(1500);
-  const a2 = await srState(sr);
-  R.check(/\/screening$/.test(a2.path), "a página 2 (Preliminary questions) abre sem recarregar", "páginas");
-  R.check(a2.visa === "Yes" && a2.notice === "1 month" && a2.gov === "No", `página 2 respondida sozinha (perfil Stamp 1G: precisa de visto no futuro): sponsorship=${a2.visa || "vazio"}, aviso=${a2.notice || "vazio"}, governo=${a2.gov || "vazio"}`, "páginas");
-  R.check(a2.prev === "No", `“já trabalhou na Aramark?” pelo CV (não trabalhou): ${a2.prev || "vazio"}`, "páginas");
-  R.check(a2.extra === 0, "o CV não vai de novo em “Additional attachments”", "páginas");
-  R.check(/várias páginas/.test(a2.panel), "o painel explica: confira e toque em Next, a próxima página é preenchida", "páginas");
-  await srNext(sr); await sr.waitForTimeout(1500);
-  R.check(srSubmits.length === 0, "o favorito nunca envia, em nenhuma página", "páginas");
+  const k = await sr.evaluate(() => ({ ...window.__kept, path: location.pathname, panel: [...document.documentElement.children].map((x) => x.shadowRoot?.textContent || "").join(" ") }));
+  R.check(/\/review$/.test(k.path), `um toque: percorre as páginas sozinho até a revisão (${k.path})`, "páginas");
+  R.check(k.first === "Mariana" && /\.pdf$/.test(k.cv), `página 1: nome e CV (${k.first} / ${k.cv})`, "páginas");
+  R.check(k.visa === "Yes" && k.notice === "1 month" && k.gov === "No", `página 2 respondida (perfil Stamp 1G: precisa de visto no futuro): sponsorship=${k.visa || "vazio"}, aviso=${k.notice || "vazio"}, governo=${k.gov || "vazio"}`, "páginas");
+  R.check(k.prev === "No", `“já trabalhou na Aramark?” pelo CV (não trabalhou): ${k.prev || "vazio"}`, "páginas");
+  R.check(k.extra === 0, "o CV não vai de novo em “Additional attachments”", "páginas");
+  R.check(/clique em Submit/.test(k.panel), "o aviso pede só o clique em Submit", "páginas");
+  R.check(srSubmits.length === 0, "o favorito nunca clica em Submit", "páginas");
   await srNext(sr); await sr.waitForTimeout(800);
   R.check(srSubmits.length === 1 && srSubmits[0].visa === "Yes" && srSubmits[0].prev === "No", "quando a pessoa toca em Submit, o site recebe as respostas", "páginas");
   await sr.close();

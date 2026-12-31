@@ -34,8 +34,12 @@ test("demonstração do Turbo é exemplo com empresas fictícias, nunca 'enviada
 test("promessa vem dos números do dia", () => {
   assert.equal(oneclickShare({ count: 2987, oneclick: 1063 }), "cerca de 1 em cada 3");
   assert.equal(oneclickShare({ count: 1000, oneclick: 500 }), "cerca de 1 em cada 2");
-  assert.equal(oneclickShare({ count: 1000, oneclick: 900 }), "quase todas as");
+  assert.equal(oneclickShare({ count: 1000, oneclick: 900 }), "cerca de 9 em cada 10");
+  assert.equal(oneclickShare({ count: 1000, oneclick: 970 }), "quase todas as");
   assert.equal(oneclickShare(null), "uma parte das");
+  // 1.8: SmartRecruiters e Ashby também saem em 1 clique (quando ligados no feed)
+  assert.equal(oneclickShare({ count: 2644, oneclick: 965, assist: 1363, auto: { smartrecruiters: true, ashby: true } }), "cerca de 9 em cada 10");
+  assert.equal(oneclickShare({ count: 2644, oneclick: 965, assist: 1363, auto: { greenhouse: true } }), "cerca de 1 em cada 3");
   const h = fillFeedNumbers(landingHtml({ local: true }), { count: 2987, oneclick: 1063 });
   assert.match(h, /<b data-feed-count>2\.987<\/b>/);
   assert.match(h, /<b data-feed-oneclick>1\.063<\/b>/);

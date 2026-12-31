@@ -1,4 +1,4 @@
-// Ashby "preenchida para você" e o resumo diário da extensão 1.4, num Chrome de verdade com a extensão carregada.
+// Ashby (preenchida para você e, desde a 1.8, 1 clique) e o resumo diário da extensão 1.4, num Chrome de verdade com a extensão carregada.
 // Formulário simulado (test/fixtures/ashby/form.html); feed de teste servido em localhost; nada sai para a internet.
 // Uso: node test/e2e/ashby.mjs
 // Confere: (1) a extensão abre o formulário do Ashby, preenche pelo perfil, anexa o CV no campo Resume (não no
@@ -80,7 +80,7 @@ try {
     window.postMessage({ source: "stampwise-app", type: "ready" }, location.origin);
     setTimeout(() => done(null), 3000);
   }));
-  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.7.0", `a extensão 1.7.0 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
+  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.8.0", `a extensão 1.8.0 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
 
   // ---------- 1. Ashby, preenchida para você ----------
   const reply = await ask("q-add", { items: [item], cap: 10, auto: true });
@@ -107,6 +107,20 @@ try {
   ok(await until(async () => (await sw.evaluate(async () => (await chrome.storage.local.get("q")).q)).items.find((x) => x.id === "ab1")?.st === "sent"), "depois do clique da pessoa: enviada, com a página de confirmação como prova");
   q = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
   ok(submits.length === 1 && submits[0].cv === files.cvName && /successfully submitted/i.test(q.items.find((x) => x.id === "ab1")?.proof?.text || ""), "o site recebeu o CV; a prova guarda o texto da confirmação");
+
+  // ---------- 1b. Extensão 1.8: Ashby em 1 clique (item sem assist, como o app novo manda) ----------
+  // A pergunta própria da empresa (“Why Wayflyer?”, texto livre e obrigatória) só a pessoa responde: a vaga para e chama a
+  // pessoa, sem enviar. Nada de inventar resposta.
+  const p2 = "https://jobs.ashbyhq.com/otherco/7a1b2c3d-0000-4000-8000-000000000001";
+  const r2 = await ask("q-add", { items: [{ ...item, id: "ab2", assist: false, company: "OtherCo", key: queueKey({ url: p2 }), url: ashbyApplyUrl(p2) }], cap: 10, auto: true });
+  ok(r2?.added?.length === 1, `fila aceita a vaga do Ashby sem assist (${JSON.stringify(r2?.refused || r2)})`);
+  ok(await until(async () => ["needs_you", "sent", "unconfirmed"].includes((await sw.evaluate(async () => (await chrome.storage.local.get("q")).q)).items.find((x) => x.id === "ab2")?.st), 40000), "a fila termina a vaga");
+  q = await sw.evaluate(async () => (await chrome.storage.local.get("q")).q);
+  const it2 = q.items.find((x) => x.id === "ab2");
+  ok(!it2.assist && it2.mode === "auto", `Ashby agora vai no modo automático (${it2.mode})`);
+  ok(it2.st === "needs_you" && /why/i.test((it2.missing || []).join(" ")), `pergunta que só a pessoa sabe: para e chama a pessoa (${it2.st}: ${(it2.missing || []).join(" | ")})`);
+  ok(submits.length === 1, "e nada é enviado");
+  await ask("q-remove", { ids: ["ab2"] }); // a parte 2 conta a fila do zero
 
   // ---------- 2. Resumo diário ----------
   const d0 = await ask("q-daily", { on: true, roles: ["Customer Success Manager"], places: ["Dublin"], apps: [{ id: "77", title: "Account Manager", company: "Beta", at: new Date(Date.now() - 8 * 864e5).toISOString() }] });

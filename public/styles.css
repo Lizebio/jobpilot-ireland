@@ -135,6 +135,14 @@ input[type="range"] { padding: 0; border: 0; accent-color: var(--forest-2); box-
 .shell > main { position: relative; min-width: 0; background: var(--paper); margin: 10px 10px 10px 0; border-radius: var(--r-lg); min-height: calc(100vh - 20px);
   padding: 36px max(clamp(20px, 4vw, 48px), calc((100% - 1120px) / 2)) 80px; }
 .topbar, .tabbar, .sheet { display: none; }
+.parts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 12px 0 0; }
+.parts dt { font-weight: 700; }
+.parts dt a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.parts dd { align-self: center; }
+.parts dd { margin: 0; color: var(--ink-2); }
+@media (max-width: 560px) { .parts { grid-template-columns: 1fr; gap: 2px; } .parts dd { margin-bottom: 8px; } }
+.what { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 4px; font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); max-width: 64ch; }
+.what svg { flex: none; margin-top: 2px; width: 15px; height: 15px; opacity: .75; }
 .pagehead { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
 .pagehead > div:first-child { flex: 1; min-width: min(240px, 100%); }
 .netbar { display: flex; gap: 10px; align-items: center; margin: -12px 0 18px; padding: 10px 14px; border-radius: 12px; background: var(--warn-soft); color: var(--warn-ink); font-size: var(--t-sm); }

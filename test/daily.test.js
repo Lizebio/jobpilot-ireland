@@ -102,10 +102,13 @@ test("fila: falha técnica volta sozinha 1 vez, 1 h depois; nunca se já clicou 
   Q.tick(v, T0 + 2 * Q.RETRY_MS); assert.notEqual(v.items[0].st, "queued");
 });
 
-test("fila: Ashby entra só no modo preenchida (a pessoa clica em Enviar)", () => {
+test("fila: Ashby (1.8) envia sozinho depois das 3 conferidas; item assist só preenche", () => {
   const s = Q.init({ reviewed: 9, rev: { ashby: 9 } });
   const r = Q.add(s, [{ id: "a", key: "ab:wayflyer:6326ad30-84e0-43a8-860b-6b2eb720aec5", url: "https://jobs.ashbyhq.com/wayflyer/6326ad30-84e0-43a8-860b-6b2eb720aec5/application", company: "Wayflyer" }], { auto: true, now: Date.now() });
   assert.deepEqual(r.added, ["a"]);
-  const it = Q.next(s); assert.equal(it.ats, "ashby"); assert.ok(it.assist); assert.equal(it.mode, "review");
-  Q.report(s, "a", { ev: "filled", missing: [] }); assert.equal(it.st, "review"); assert.ok(it.rel, "fica aberto esperando a pessoa e a fila segue");
+  const it = Q.next(s); assert.equal(it.ats, "ashby"); assert.ok(!it.assist); assert.equal(it.mode, "auto");
+  const s2 = Q.init({ reviewed: 9, rev: { ashby: 9 } });
+  Q.add(s2, [{ id: "b", assist: true, key: "ab:wayflyer:6326ad30-84e0-43a8-860b-6b2eb720aec5", url: "https://jobs.ashbyhq.com/wayflyer/6326ad30-84e0-43a8-860b-6b2eb720aec5/application", company: "Wayflyer" }], { auto: true, now: Date.now() });
+  const it2 = Q.next(s2); assert.ok(it2.assist); assert.equal(it2.mode, "review");
+  Q.report(s2, "b", { ev: "filled", missing: [] }); assert.equal(it2.st, "review"); assert.ok(it2.rel, "fica aberto esperando a pessoa e a fila segue");
 });
