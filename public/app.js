@@ -677,6 +677,8 @@ const needTerms = () => Boolean(state.me?.guest) && !localStorage.getItem(TERMS_
 // Devolve true se pode seguir; senão mostra a linha do aceite ao lado do botão e repete o clique quando a pessoa marca.
 function termsGate(btn) {
   if (!needTerms()) return true;
+  // O aviso já está colado no botão (linha "Ao tocar em Enviar todas, você aceita…"): o toque é o aceite.
+  if (btn?.dataset.terms === "inline") { localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; }
   const host = btn?.closest(".row, .s, .tfoot, div") || btn?.parentElement;
   if (host && !host.parentElement.querySelector(".termsln")) {
     host.insertAdjacentHTML("afterend", `<label class="termsln"><input type="checkbox" class="terms-ck"><span>Aceito os <a href="terms.html" target="_blank">termos de uso</a> e a <a href="privacy.html" target="_blank">privacidade</a> do StampWise.</span></label>`);
@@ -975,7 +977,7 @@ function frActs(got) {
     </div><div class="row fr-more">
     ${more > 0 && got ? `<button class="btn ghost" id="fr-more">${icon("bolt")} Preparar mais ${more}${cost}</button>` : ""}
     ${!ext && localStorage.getItem("sw-bm-ok") !== "1" ? `<a class="btn ghost" id="fr-bm" href="#/favorito">${icon("bolt")} No iPhone: favorito que preenche num toque (grátis)</a>` : ""}
-    <a class="btn ${ext && !got ? "primary lg" : "ghost"}" id="fr-turbo" href="#/umclique">${icon("bolt")} Ver as vagas de 1 clique</a></div>`;
+    <a class="btn ${ext && !got ? "primary lg" : "ghost"}" id="fr-turbo" href="#/umclique">${icon("bolt")} ${MOBILE && !ext ? "No computador: vagas de 1 clique" : "Ver as vagas de 1 clique"}</a></div>`;
   // Tocou no botão ao lado do aviso: aceite registrado (vale também para o PDF dentro da candidatura).
   const okTerms = () => { if ($("#fr-terms")) localStorage.setItem(TERMS_KEY, new Date().toISOString()); return true; };
   if ($("#fr-send")) $("#fr-send").onclick = (e) => { okTerms(); busy(e.currentTarget, () => sendApp(got.a)); };
@@ -1346,7 +1348,8 @@ window.addEventListener("message", (e) => {
 // O que a pessoa respondeu uma vez e vale para todo formulário. Sem resposta aqui = a vaga espera por ela.
 function answersOf(p = state.profile || {}) {
   const visa = p.ireland?.visaStatus || "";
-  return { ...(OC.VISA_DEFAULTS?.[visa] || {}), ...(p.answers || {}), visa, marketing: false, eeo: "decline" };
+  // "Como soube da vaga": sempre verdade (achou pelo StampWise, um site de vagas). Não para a fila por isso.
+  return { how_heard: "job_board", ...(OC.VISA_DEFAULTS?.[visa] || {}), ...(p.answers || {}), visa, marketing: false, eeo: "decline" };
 }
 const YN = [["true", "Sim"], ["false", "Não"]];
 const ANS = [
@@ -1761,5 +1764,6 @@ const GUARANTEE = { apps: 30, days: 30 };
 
 // O que as telas usam do núcleo (live bindings: as telas leem o valor atual).
 export {
+  needTerms,
   formItem, answerKit, assistSends, WHAT, qTrust, ANDROID, FIREFOX, autoHere, autoFixPt, fixAllPt, sendApp, $, $$, ACCEPT, ANS, EXT, FR, GUARANTEE, KIND_PT, LOCAL, MOBILE, NEED_FIELDS, OC, PDF_STOP, PLACES, PREFS, ROLE_SUGGESTIONS, SITE, STATUS, STATUS_COLOR, VISA, YN, addByLink, addManual, ago, ansForm, answersOf, api, app, applicationFiles, applyTheme, backupNow, batchBar, billing, bindBatch, bindJobList, bindShareApp, brandLockup, busy, cancelSave, cfg, closeModal, companyKey, confetti, countUp, cvEngine, cvPdfBytes, cvPrinted, daysLeft, docUrl, download, empty, errlog, esc, extPost, extProfile, extQ, extSync, fail, firstName, fitClass, flushSave, fmtDay, frActs, frError, frNext, frPlan, frShell, frStep, frStepsHtml, getPath, goAuth, guaranteeOn, hasPortuguese, hojeCtx, homePlaces, icon, isFree, jobList, laneJob, layout, loadSample, local, mark, markSaved, markSeen, normTitle, offField, offline, onboardKey, oneClick, openApplication, openJob, openModal, pdfName, pdfReady, pickFiles, pl, plan, prefOwner, price, profileEmpty, profileScore, qAppId, qAuto, qCap, qid, qItems, qWaiting, queueSave, rankReady, readAns, readCvText, refreshBadge, refreshMe, refusedText, renderLanding, resetFR, ring, route, safeUrl, saveProfile, screen, setPath, shareAppBtn, shareP, showUpgrade, skelCards, sourceLabel, state, strength, termsGate, themeNow, toDate, toast, turbo, turboScan, updateBatchBar, wstepKey,
 };

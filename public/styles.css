@@ -1461,3 +1461,4 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .side :focus-visible, .topbar :focus-visible, .tabbar :focus-visible { outline-color: var(--gold); }
 .jcard, .trow { content-visibility: auto; contain-intrinsic-size: auto 96px; }
+p.termsln, #fr-terms { display: block; }
