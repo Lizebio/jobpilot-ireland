@@ -306,12 +306,18 @@
     if (errs.length && submitBtn()) { const detail = errs.map((e) => e.textContent.trim()).join(" | ").slice(0, 300); return { ev: "error", why: /captcha|robot|automated|bot\b/i.test(detail) ? "captcha" : "validation", detail }; }
     return null;
   }
+  let outcomeBusy = false;
   async function watch(ms = 40000) {
+    if (outcomeBusy) return; outcomeBusy = true;
+    try { return await watchOnce(ms); } finally { outcomeBusy = false; }
+  }
+  async function watchOnce(ms) {
     await sleep(1200);
     const t0 = Date.now();
     // Erro na página só conta depois de 4 s (o site às vezes mostra e some enquanto envia).
     const r = await waitFor(() => { const o = outcome(); return o && (o.ev !== "error" || Date.now() - t0 > 4000) ? o : null; }, ms, 400);
     if (!r) return send({ ev: "error", why: "no_proof" });
+    if (r.ev === "error" && r.why === "captcha") { if (await human()) return watchOnce(ms); return; } // nunca clica de novo
     await send(r);
     if (r.ev === "code") return waitCode();
   }
@@ -398,7 +404,7 @@
       if (!e.isTrusted || !e.target.closest?.(SUBMIT + ", button")) return;
       const b = e.target.closest("button, input[type=submit]");
       if (b !== submitBtn()) return;
-      send({ ev: "submitting", byUser: true }).then(() => watch(60000)).catch(() => {});
+      send({ ev: "submitting", byUser: true }).then((r) => r?.ok !== false && watch(60000)).catch(() => {});
     }, true);
   }
 
@@ -429,7 +435,7 @@
   // Na última página: no modo automático clica em Submit e só conta como enviada com a página de "obrigado";
   // nas primeiras de cada plataforma (e no favorito), deixa o Submit para a pessoa.
   const SR_NEXT = /^(next|next step|continue|save (and|&) continue|proceed|seguinte|pr[oó]ximo|continuar|avan[cç]ar)$/i;
-  const SR_FINAL = /^(submit|submit (my |your )?application|apply|apply now|send( (my |your )?application)?|finish|enviar|candidatar)$/i;
+  const SR_FINAL = /^(submit|submit (my |your )?application|apply|send( (my |your )?application)?|finish|enviar|candidatar)$/i;
   const deepText = () => { const out = []; const go = (n) => { if (n.nodeType === 3) out.push(n.nodeValue); else if (n.nodeType === 1 && /^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.tagName)) return; else { if (n.shadowRoot) go(n.shadowRoot); for (const c of n.childNodes || []) go(c); } }; go(document.body); return out.join(" ").replace(/\s+/g, " "); };
   const shownDeep = (el) => { if (!el.getClientRects().length) return false; for (let n = el; n && n.nodeType === 1; n = n.parentElement || n.getRootNode?.().host) { const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return false; } return true; };
   const srBtn = (re) => deepAll("button, [role=button], input[type=submit]").find((b) => shownDeep(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && re.test(String(b.textContent || b.value || "").replace(/\s+/g, " ").trim()));
@@ -504,7 +510,7 @@
       if (!e.isTrusted) return;
       const b = e.composedPath().find((n) => n.nodeType === 1 && /^(BUTTON|INPUT)$/.test(n.tagName));
       if (!b || !SR_FINAL.test(String(b.textContent || b.value || "").replace(/\s+/g, " ").trim())) return;
-      send({ ev: "submitting", byUser: true }).then(() => watch(60000)).catch(() => {});
+      send({ ev: "submitting", byUser: true }).then((r) => r?.ok !== false && watch(60000)).catch(() => {});
     }, true);
   }
 

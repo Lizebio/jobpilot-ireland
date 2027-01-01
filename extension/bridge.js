@@ -17,7 +17,11 @@
     const { captured } = await chrome.storage.local.get("captured");
     if (captured && Date.now() - captured.at < 60 * 60e3) post({ type: "captured", job: captured });
   }
+  // Aba aberta por outra página do mesmo domínio (outro projeto do GitHub Pages): ela poderia rodar código aqui.
+  // Nessa aba a extensão só diz oi; não aceita perfil, fila nem candidatura.
+  const foreign = (() => { try { const o = window.opener; return !!o && o.location.pathname.replace(/[^/]*$/, "") !== location.pathname.replace(/[^/]*$/, ""); } catch { return true; } })();
   window.addEventListener("message", async (e) => {
+    if (foreign && e.data?.type !== "ready") return;
     if (e.source !== window || e.origin !== location.origin || e.data?.source !== "stampwise-app") return;
     const d = e.data;
     if (d.type === "ready") { post({ type: "hello", version: V, queue: true, sr: true, srSend: true, ashby: true, daily: true }); sendCaptured(); pushQueue(); }

@@ -80,7 +80,7 @@ try {
     window.postMessage({ source: "stampwise-app", type: "ready" }, location.origin);
     setTimeout(() => done(null), 3000);
   }));
-  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.9.1", `a extensão 1.9.1 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
+  ok(hello?.ashby === true && hello?.daily === true && hello?.version === "1.9.2", `a extensão 1.9.2 avisa o app: Ashby e resumo diário (${JSON.stringify(hello)})`);
 
   // ---------- 1. Ashby, preenchida para você ----------
   const reply = await ask("q-add", { items: [item], cap: 10, auto: true });

@@ -136,13 +136,13 @@ export function landingHtml({ firefoxAddonUrl = "", price = "a partir de €4,90
       <div class="price pro"><span class="pro-badge">${icon("star")} Pro, por passe</span>
         <div class="pass-rows">${passes.map((p) => `<div class="${p.best ? "best" : ""}"><span>${esc(p.name || `${p.days} dias`)}${p.best ? ` <em>sugerido</em>` : ""}</span><b>${esc(p.price)}</b></div>`).join("")}</div>
         <p class="muted">Pagamento único. Sem renovação automática.</p>
-        <ul>${["Tudo do plano grátis", "<b>CV e carta ilimitados</b>, sob medida para cada vaga", "<b>Envio automático</b> nas vagas de formulário Greenhouse e Workable", ...(local ? [] : ["Envio por e-mail, com o CV em PDF", ...(guarantee ? ["<b>Garantia de resposta</b> ou seu dinheiro de volta"] : [])]), "Treino de entrevista e follow-up em todas"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
+        <ul>${["Tudo do plano grátis", "<b>CV e carta ilimitados</b>, sob medida para cada vaga", "<b>Envio em 1 clique</b> nas vagas que aceitam, no computador com a extensão", ...(local ? [] : ["Envio por e-mail, com o CV em PDF", ...(guarantee ? ["<b>Garantia de resposta</b> ou seu dinheiro de volta"] : [])]), "Treino de entrevista e follow-up em todas"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Testar grátis primeiro</button></div>
     </div>
     <p class="muted small center">Pagamento seguro pelo Stripe. Quando o passe acaba, a conta volta ao grátis e nada é apagado. <a href="terms.html">Regras de reembolso</a>.</p></section>` : `<section class="lp-sec" id="precos"><span class="eyebrow">Preços</span><h2 class="lp-h2">Grátis durante o lançamento.</h2>
     <div class="prices prices-one">
       <div class="price pro"><span class="free-badge">Grátis no lançamento</span><div class="amount">€0</div><p class="muted">Sem cartão e sem cadastro de pagamento</p>
-        <ul>${["Perfil, busca de vagas e quadro de candidaturas", "<b>CV e carta sob medida</b> para cada vaga, sem limite", "<b>Envio automático</b> nas vagas de formulário Greenhouse e Workable, no computador com a extensão", "Treino de entrevista e follow-up em todas", "Piloto automático que busca vagas todo dia"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
+        <ul>${["Perfil, busca de vagas e quadro de candidaturas", "<b>CV e carta sob medida</b> para cada vaga, sem limite", "<b>Envio em 1 clique</b> nas vagas que aceitam, no computador com a extensão, no computador com a extensão", "Treino de entrevista e follow-up em todas", "Piloto automático que busca vagas todo dia"].map((x) => `<li>${icon("check")}<span>${x}</span></li>`).join("")}</ul>
         <button class="btn primary block lg" data-go="start">Começar grátis</button></div>
     </div>
     <p class="muted small center">Se um dia houver um plano pago, o preço aparece aqui antes. Nada é cobrado sem você escolher, e o que você fez continua seu.</p></section>`}

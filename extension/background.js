@@ -186,7 +186,7 @@ async function pendingRunner(m, tab) {
     return { mode: "fill", item: { id: "pending", fills: pending.fills, title: pending.title, review: true }, files: { cv, cvName, coverPdf, coverName } };
   }
   if (m.ev === "filled") return { go: "review", rel: true };
-  if (m.ev === "sent" && pending) chrome.storage.local.set({ pendingSent: { url: pending.url, appId: pending.appId || null, proof: m.proof || null, at: Date.now() } });
+  if (m.ev === "sent" && ok) chrome.storage.local.set({ pendingSent: { url: pending.url, appId: pending.appId || null, proof: m.proof || null, at: Date.now() } });
   return { ok: true };
 }
 async function onRunner(m, tab) {

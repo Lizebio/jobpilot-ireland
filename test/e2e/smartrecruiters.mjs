@@ -127,7 +127,7 @@ try {
   ok(/Resolva só ela/.test(await shadowTxt(fD)) && submits.length === 2, "o aviso pede só a verificação; nada enviado ainda");
   await fD.evaluate(() => document.getElementById("cap").remove()); // a pessoa resolveu
   const itD = await waitSt("srD", ["sent", "unconfirmed"]);
-  ok(itD?.st === "sent" && submits.length === 3 && submits[2].visa === "No", `depois da verificação, continua e envia sozinho, sem outro clique (${itD?.st})`);
+  ok(itD?.st === "sent" && submits.length === 3 && submits[2].visa === "No", `depois da verificação, continua e envia sozinho, sem outro clique (${itD?.st} ${itD?.why||""} envios=${submits.length} visa=${submits[2]?.visa})`);
 } catch (e) { ok(false, `falhou: ${e.message.split("\n")[0]}`); }
 ok(!outside.some((u) => /smartrecruiters/.test(u)), `nenhum site de vaga de verdade foi acessado${outside.length ? ": " + outside.slice(0, 3).join(" ") : ""}`);
 ok(!errs.length, `sem erros no navegador${errs.length ? ": " + errs.join(" · ") : ""}`);

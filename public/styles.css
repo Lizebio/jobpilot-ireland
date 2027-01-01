@@ -14,7 +14,7 @@
   --forest: #123826; --forest-2: #1d5439; --on-forest: #f4f1ea; --on-forest-2: #a9c4b3;
   --moss: #1d5439; --moss-soft: #e3ede4; --moss-ink: #12402a;
   --gold: #e9b949; --gold-soft: #fbf0d1; --gold-ink: #6e500a;
-  --good: #2e7d4f; --good-soft: #e1f0e5; --warn: #a86d12; --warn-soft: #fbf1dc; --warn-ink: #6b4a10; --bad: #b43c2a; --bad-soft: #f8e3de; --bad-ink: #8a2c1d;
+  --good: #2e7d4f; --good-soft: #e1f0e5; --warn: #8a5a0c; --focus: #1d5439; --warn-soft: #fbf1dc; --warn-ink: #6b4a10; --bad: #b43c2a; --bad-soft: #f8e3de; --bad-ink: #8a2c1d;
   --btn: #1d5439; --btn-hover: #123826; --on-btn: #f4f1ea;
   --r-xs: 6px; --r: 16px; --r-sm: 10px; --r-lg: 24px; --r-pill: 99px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
@@ -33,7 +33,7 @@
   --ink: #ece8de; --ink-2: #c3beb2; --ink-3: #9a9588; --line: #28312b; --line-2: #3a453d;
   --forest: #0b1f15; --forest-2: #1d5439; --on-forest-2: #b5cdbe;
   --moss: #7cc49a; --moss-soft: #1b2d22; --moss-ink: #a9dcbd;
-  --gold-soft: #2e2716; --gold-ink: #e9c46a; --good: #7cc49a; --good-soft: #1b2d22; --warn: #e0a64a; --warn-soft: #2d2415; --warn-ink: #e8c27f; --bad: #e07a66; --bad-soft: #2f1a16; --bad-ink: #f0a596;
+  --gold-soft: #2e2716; --gold-ink: #e9c46a; --good: #7cc49a; --good-soft: #1b2d22; --warn: #e0a64a; --focus: #e9b949; --warn-soft: #2d2415; --warn-ink: #e8c27f; --bad: #e07a66; --bad-soft: #2f1a16; --bad-ink: #f0a596;
   --btn: #2f7a52; --btn-hover: #378a5d;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -14px rgba(0, 0, 0, .7); --shadow-lg: 0 24px 60px -24px rgba(0, 0, 0, .8);
   color-scheme: dark;
@@ -46,7 +46,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-size: var(--
 a { color: var(--moss); text-underline-offset: 3px; }
 ::selection { background: rgba(233, 185, 73, .35); }
 button, input, select, textarea { font: inherit; color: inherit; }
-:focus-visible { outline: 2.5px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
+:focus-visible { outline: 2.5px solid var(--focus, var(--gold)); outline-offset: 2px; border-radius: 6px; }
 svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 svg.i.lg { width: 22px; height: 22px; }
 [hidden] { display: none !important; }
@@ -79,7 +79,7 @@ input[type="range"] { padding: 0; border: 0; accent-color: var(--forest-2); box-
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 18px; border: 1.5px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--ink); font-weight: 560; font-size: var(--t-md); cursor: pointer; transition: background-color .15s, border-color .15s; }
 .seg input:checked + span { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
-.seg input:focus-visible + span { outline: 2.5px solid var(--gold); outline-offset: 2px; }
+.seg input:focus-visible + span { outline: 2.5px solid var(--focus, var(--gold)); outline-offset: 2px; }
 .seg-wide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 420px; }
 .seg-wide span { justify-content: center; width: 100%; }
 .ynq { border: 0; padding: 0; margin: 18px 0 0; min-width: 0; }
@@ -1456,3 +1456,8 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 
 .w-full { width: 100%; justify-content: center; }
 .big-ok { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--btn); color: var(--on-btn); margin: 10px auto; }
 .big-ok .i { width: 32px; height: 32px; }
+
+/* Foco visível nos campos (contraste 3:1 no mínimo) e no menu escuro (dourado contrasta com o verde). */
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.side :focus-visible, .topbar :focus-visible, .tabbar :focus-visible { outline-color: var(--gold); }
+.jcard, .trow { content-visibility: auto; contain-intrinsic-size: auto 96px; }

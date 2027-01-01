@@ -29,10 +29,10 @@ test("1ª tela não carrega o motor do CV, a busca, o PDF nem o OCR", async () =
 
 test("leitor de PDF: pré-carga só com rede boa e sem economia de dados (app e service worker)", () => {
   const app = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8");
-  const warm = app.slice(app.indexOf("function warmReader"), app.indexOf("function warmReader") + 1200);
+  const warm = app.slice(app.indexOf("function warmReader"), app.indexOf("function warmReader") + 1700);
   assert.match(warm, /saveData/);
   assert.match(warm, /effectiveType === "4g"/);
-  assert.match(warm, /if \(fast\) \{\s*await cf\?\.warmPdf/); // o worker do PDF baixa e prepara o pdf.js (public/cv-file.js)
+  assert.match(warm, /if \(fast[^{]*\{\s*await cf\?\.warmPdf/); // o worker do PDF baixa e prepara o pdf.js (public/cv-file.js)
   assert.match(warm, /KEEP_READER/); // e o service worker guarda o que desceu antes de ele controlar a página
   // Só para o cache: nada de import()/JSON.parse do pdf.js ou do índice do feed na página (quem lê são os workers).
   assert.doesNotMatch(warm, /import\(u\)[^\n]*unpdf|unpdf[^\n]*import\(u\)/);

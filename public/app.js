@@ -206,7 +206,9 @@ function openModal(html, { narrow = false, refresh = true } = {}) {
   $("#modal").hidden = false; modalRefresh = refresh; document.body.style.overflow = "hidden";
   $("#modal").scrollTop = 0; $(".modal-box").scrollTop = 0; // após uma ação, mostra o topo (situação atualizada)
   const box = $(".modal-box"), title = $("#modal-body").querySelector("h1, h2, h3");
-  if (title) { title.id ||= "modal-title"; box.setAttribute("aria-labelledby", title.id); } else box.removeAttribute("aria-labelledby");
+  if (title) { title.id ||= "modal-title"; box.setAttribute("aria-labelledby", title.id); } else { box.removeAttribute("aria-labelledby"); box.setAttribute("aria-label", "Janela"); }
+  // Fundo fora do alcance do teclado e do leitor de tela enquanto a janela está aberta.
+  for (const el of document.querySelectorAll("#main, .tabbar, .side, .topbar")) el.inert = true;
   linkLabels($("#modal-body"));
   const first = $("#modal-body").querySelector("[autofocus]") || $("#modal-body").querySelector("input:not([type=hidden]):not([type=checkbox]), select, textarea");
   box.tabIndex = -1; (first || box).focus({ preventScroll: true });
@@ -220,6 +222,7 @@ const openerKey = (el) => {
 };
 function closeModal() {
   $("#modal").hidden = true; document.body.style.overflow = "";
+  for (const el of document.querySelectorAll("#main, .tabbar, .side, .topbar")) el.inert = false;
   const opener = modalOpener, key = openerKey(opener);
   modalOpener = null;
   // Candidatura aberta por link (#/pipeline/ID): fechar mostra o quadro; senão o redesenho a abriria de novo.
@@ -351,7 +354,7 @@ function showUpgrade(reason = "") {
       <h2 class="fs-2xl mx-0 mt-6 mb-8">${done ? `Você já preparou ${done} candidatura${done > 1 ? "s" : ""} completa${done > 1 ? "s" : ""}.` : "Candidaturas sob medida, sem limite."}</h2>
       <p class="sub mx-auto mt-0 mb-6">${esc(reason || "Continue gerando CVs e cartas sob medida para cada vaga. É o que faz o recrutador responder.")}</p></div>
     <div class="compare"><div><span class="free-badge">Grátis</span>${list(["Perfil, busca e quadro de candidaturas", "Painel com seus números"])}${list([`Só ${p.freeCredits ?? 3} CVs + cartas sob medida`, "Entrevista e follow-up só nessas"], true)}</div>
-      <div class="pro"><span class="pro-badge">${icon("star")} Pro</span>${list(["<b>CV + carta ilimitados</b>", "<b>Modo Turbo</b>: dezenas de vagas de uma vez", "Envio automático por e-mail", "Treino de entrevista e follow-up em todas", "Suporte por e-mail"])}</div></div>
+      <div class="pro"><span class="pro-badge">${icon("star")} Pro</span>${list(["<b>CV + carta ilimitados</b>", "<b>Envio em 1 clique</b>: várias vagas de uma vez, no computador", "Envio automático por e-mail", "Treino de entrevista e follow-up em todas", "Suporte por e-mail"])}</div></div>
     ${action}
     ${LOCAL || !guaranteeOn() ? "" : `<p class="center tiny muted mt-12">${icon("shield")} <b>Garantia de resposta:</b> envie ${GUARANTEE.apps} candidaturas em ${GUARANTEE.days} dias; se nenhuma empresa responder, devolvemos 100%.</p>`}`, { narrow: true, refresh: false });
   if ($("#upbk")) $("#upbk").onclick = () => backupNow();
@@ -1656,7 +1659,8 @@ function warmReader() {
   const go = async () => {
     import("./share.js").catch(() => {});
     const cf = await import("./cv-file.js").catch(() => null);
-    if (fast) {
+    // Quem já tem perfil não vai soltar CV agora: não gasta 1,4 MB de rede disputando com o feed das vagas.
+    if (fast && profileEmpty(state.profile)) {
       await cf?.warmPdf?.();
       // 1ª visita: o pdf.js pode ter descido antes do service worker controlar a página. Ele copia do cache do
       // navegador (sem rede) para o CV abrir sem internet depois (sw.js › keepReader).
@@ -1688,12 +1692,12 @@ function laneJob(j) {
   if (turbo.recentTitle?.has(companyKey(j.company) + "|" + normTitle(j.title))) return { lane: "done", why: "Você já se candidatou a este cargo nesta empresa (últimos 90 dias)" };
   if (!LOCAL && j.apply_email && !["manual", "import", "extension"].includes(j.source)) return { lane: "ready", via: "email" }; // vaga à mão: o servidor não envia
   if (ap.mm) return { lane: "out", why: "Pede alguém de fora da Irlanda ou outro idioma" };
-  // Preenchida para você (SmartRecruiters): a extensão preenche e você confere e clica em Enviar. Nunca conta como 1 clique.
+  // SmartRecruiters/Ashby: com a extensão 1.8+ preenche todas as páginas e envia (1 clique); extensão antiga só preenche.
   if (ap.oc === "assist" && autoNorm(turbo.auto)[ap.ats] && assistSends().includes(ap.ats)) return !EXT.on || !EXT.queue ? { lane: "ext", via: "form" } : { lane: "ready", via: "form" };
   if (ap.oc === "assist" && OC.laneOf({ ...ap, apply_email: null }, { ext: true, auto: autoNorm(turbo.auto) }).lane === "assist") return { lane: "assist", via: "assist", noExt: !(EXT.on && EXT.sr) };
   const autoAts = ap.ats === "greenhouse" || (ap.ats === "workable" && turbo.auto?.workable === true);
   if (ap.oc !== "form" || !autoAts) {
-    return { lane: "out", why: ap.ats === "lever" ? "O site da vaga exige captcha" : ap.ats === "greenhouse" ? "Pergunta própria da empresa que só você pode responder" : ["workable", "smartrecruiters", "ashby"].includes(ap.ats) ? "Formulário que o StampWise ainda não envia sozinho" : ap.ats ? "Candidatura no site da empresa" : j.apply_email ? "Pede o CV por e-mail (envio automático só na versão com servidor)" : "Candidatura no site da empresa, com cadastro" };
+    return { lane: "out", why: ap.ats === "lever" ? "O site da empresa pede uma verificação “não sou um robô” que só você pode fazer" : ap.ats === "greenhouse" ? "Pergunta própria da empresa que só você pode responder" : ["workable", "smartrecruiters", "ashby"].includes(ap.ats) ? "Formulário que o StampWise ainda não envia sozinho" : ap.ats ? "Candidatura no site da empresa" : j.apply_email ? "Pede o CV por e-mail (envio automático só na versão com servidor)" : "Candidatura no site da empresa, com cadastro" };
   }
   // A mesma regra do plano da primeira vez (src/firstrun.js): OC.laneOf. Assim os números batem entre as telas.
   const L = OC.laneOf({ ...ap, apply_email: null }, { answers: A, ext: true, auto: autoNorm(turbo.autoOn === false ? { greenhouse: false } : turbo.auto) });

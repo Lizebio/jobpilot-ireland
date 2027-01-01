@@ -241,7 +241,7 @@ async function saveFile(file, sh) {
 function confirmSent(a, id) {
   const j = a.job || {};
   openModal(`<h2>Enviou a candidatura${j.company ? ` para a ${esc(j.company)}` : ""}?</h2>
-    <p class="sub">Marque só se você tocou em “Submit” (ou “Enviar”) no site e apareceu a confirmação, ou se chegou o e-mail da empresa. O StampWise não vê o site da empresa: quem confirma é você.</p>
+    <p class="sub">Marque só se você tocou no botão de enviar do site (pode estar escrito “Submit” ou “Apply”) e apareceu a confirmação, ou se chegou o e-mail da empresa. O StampWise não vê o site da empresa: quem confirma é você.</p>
     <div class="row mt-14"><button type="button" class="btn ghost" id="ce-no">Ainda não</button><span class="spacer"></span><button type="button" class="btn primary" id="ce-yes">${icon("check")} Sim, enviei</button></div>`, { narrow: true, refresh: false });
   $("#ce-no").onclick = () => closeModal();
   $("#ce-yes").onclick = (e) => busy(e.currentTarget, async () => {
